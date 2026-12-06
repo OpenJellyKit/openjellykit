@@ -1,0 +1,31 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('pdf/extract-pdf-pages', {
+  mode: 'Selected pages',
+  keep: 'Keep only these',
+  remove: 'Remove these',
+  select: 'Pages',
+  typedList: 'Typed list',
+  odd: 'Odd',
+  even: 'Even',
+  all: 'All',
+  pageList: 'Page list',
+  pageListHelp: 'Commas between groups. "10-" runs to the end; odd, even and last work too.',
+  reverse: 'Reverse the page order',
+  reverseHelp: 'Last page first, as needed to print the second side of a manual duplex job.',
+  action: 'Make PDF',
+  dropTitle: 'Drop a PDF here',
+  reading: 'Reading PDF',
+  copying: 'Copying pages',
+  pageCount: (count: number) => pluralize(count, 'page'),
+  removesEverything: 'That would remove every page.',
+  keepOne: 'A PDF needs at least one page. Leave at least one out of the list.',
+  suffixExtracted: 'extracted',
+  suffixOdd: 'odd-pages',
+  suffixEven: 'even-pages',
+  suffixReversed: 'reversed',
+  suffixCopy: 'copy',
+  suffixRemoved: 'pages-removed',
+  suffixReversedAfter: (suffix: string) => `${suffix}-reversed`,
+});

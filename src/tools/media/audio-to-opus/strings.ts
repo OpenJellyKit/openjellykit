@@ -1,0 +1,38 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('media/audio-to-opus', {
+  bitrate: 'Bit rate',
+  bitrateHelp: 'For both channels together. Speech needs far less than music.',
+  speechSmall: '24 kbps: speech, smallest',
+  speech: '32 kbps: speech',
+  speechClear: '48 kbps: speech, podcasts',
+  musicSmall: '64 kbps: music, compact',
+  music: '96 kbps: music, recommended',
+  musicHigh: '128 kbps: music, high quality',
+  musicVeryHigh: '192 kbps: music, very high',
+  musicMax: '256 kbps: music, archive',
+  channels: 'Channels',
+  keepChannels: 'Keep as they are',
+  mono: 'Mono',
+  stereo: 'Stereo',
+  container: 'Save as',
+  ogg: 'Ogg (.opus)',
+  webm: 'WebM (.webm)',
+  containerHelp: '.opus is what most players and phones expect. WebM suits web pages.',
+  action: 'Convert to Opus',
+  dropTitle: 'Drop audio or video files here',
+  decoding: 'Decoding',
+  resampling: (from: string) => `Resampling ${from} to 48 kHz`,
+  encoding: 'Encoding Opus',
+  writing: 'Writing the file',
+  rateKept: (rate: string) => `${rate}, encoded at this rate`,
+  rateResampled: (rate: string) => `${rate}, resampled to 48 kHz for Opus`,
+  kilohertz: (value: string) => `${value} kHz`,
+  noEncoder:
+    'This browser cannot encode Opus, so it cannot make Opus files here. An updated or different browser may be able to.',
+  noEncoderDetail:
+    'The tool needs the WebCodecs audio encoder with Opus, which this browser lacks.',
+  encoderFailed: 'The browser’s Opus encoder stopped with an error.',
+  badPacket: 'The encoder produced an Opus packet this tool cannot read.',
+  badChannels: 'Opus files from this tool hold one or two channels.',
+});

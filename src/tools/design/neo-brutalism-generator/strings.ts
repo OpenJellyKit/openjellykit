@@ -1,0 +1,32 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('design/neo-brutalism-generator', {
+  px: 'px',
+  component: 'Component',
+  card: 'Card',
+  button: 'Button',
+  input: 'Input',
+  tag: 'Tag',
+  label: 'Text',
+  sampleLabel: 'Ship it',
+  fill: 'Fill color',
+  ink: 'Border and shadow color',
+  autoText: 'Choose the text color for me',
+  textColor: 'Text color',
+  borderWidth: 'Border width',
+  shadowX: 'Shadow offset right',
+  shadowY: 'Shadow offset down',
+  radius: 'Corner radius',
+  motion: 'Interaction',
+  press: 'Press in',
+  lift: 'Lift and press',
+  still: 'None',
+  page: 'Page color',
+  normal: 'Normal',
+  hovered: 'Hover',
+  pressed: 'Pressed',
+  focused: 'Focused',
+  cardBody: 'Thick borders, flat color and a hard shadow.',
+  alt: (component: string, label: string) =>
+    `A neo-brutalist ${component} reading “${label}”, shown in each of its states`,
+});

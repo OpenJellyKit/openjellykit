@@ -1,0 +1,45 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('media/audio-to-mp3', {
+  mode: 'Bitrate mode',
+  cbr: 'Constant (CBR)',
+  vbr: 'Variable (VBR)',
+  modeHelp:
+    'CBR keeps a fixed bitrate for maximum compatibility. VBR saves space on quiet passages.',
+  bitrate: 'Bitrate',
+  bitrateHelp:
+    '192 kbps is clear for almost all music; 128 kbps keeps speech and voice notes small.',
+  kbps128: '128 kbps — Small file',
+  kbps192: '192 kbps — Standard',
+  kbps256: '256 kbps — High quality',
+  kbps320: '320 kbps — Maximum MP3',
+  quality: 'VBR quality',
+  qualityHelp:
+    '0 gives the highest fidelity (~245 kbps average); 2 is transparent for most listening; 9 is smallest.',
+  v0: 'V0 — Highest (~245 kbps)',
+  v1: 'V1 — Very high (~225 kbps)',
+  v2: 'V2 — Transparent (~190 kbps)',
+  v3: 'V3 — High (~175 kbps)',
+  v4: 'V4 — Standard (~165 kbps)',
+  v5: 'V5 — Medium (~130 kbps)',
+  v6: 'V6 — Speech (~115 kbps)',
+  v7: 'V7 — Small (~100 kbps)',
+  v8: 'V8 — Smaller (~85 kbps)',
+  v9: 'V9 — Smallest (~65 kbps)',
+  channels: 'Channels',
+  keepChannels: 'Keep original',
+  mono: 'Mono',
+  stereo: 'Stereo',
+  sampleRate: 'Sample rate',
+  sampleRateHelp:
+    'Keep original uses the file’s rate (or the nearest MP3 rate); 44.1 kHz matches audio CDs.',
+  original: 'Keep original',
+  rate441: '44.1 kHz (CD standard)',
+  rate48: '48 kHz (Video standard)',
+  action: 'Convert to MP3',
+  dropTitle: 'Drop audio files here',
+  dropHint: 'WAV, M4A, AAC, FLAC, OGG, Opus, WebM, AIFF or MP3 — converted locally with LAME',
+  decoding: 'Decoding audio',
+  resampling: 'Resampling audio',
+  encoding: 'Encoding MP3',
+});

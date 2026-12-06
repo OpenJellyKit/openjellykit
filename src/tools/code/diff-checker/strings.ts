@@ -1,0 +1,68 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('code/diff-checker', {
+  view: 'View',
+  sideBySide: 'Side by side',
+  inline: 'Inline',
+  ignoreCase: 'Ignore case',
+  ignoreWhitespace: 'Ignore whitespace changes',
+  asJson: 'Compare as JSON',
+  asJsonHelp: 'Formats both sides and sorts their keys first, so only changes in the data show.',
+  showUnchanged: 'Show all unchanged lines',
+  original: 'Original',
+  originalText: 'Original text',
+  originalPlaceholder: 'Paste the original version',
+  changed: 'Changed',
+  changedText: 'Changed text',
+  changedPlaceholder: 'Paste the changed version',
+  openFiles: 'Open or drop two files to compare',
+  openFilesHint: 'The first file becomes the original, the second the changed version.',
+  loadSample: 'Load sample',
+  swap: 'Swap original and changed',
+  clear: 'Clear both texts',
+  differences: 'Differences',
+  nothingYet: 'Nothing to compare yet',
+  nothingYetHint: 'Paste a text on each side, or open two files, and the differences appear here.',
+  comparing: 'Comparing…',
+  comparingLabel: 'Comparing the texts',
+  identical: 'The two texts are identical.',
+  identicalIgnoring: 'The two texts are the same with the current settings.',
+  summary: (added: number, removed: number, changed: number) =>
+    `${pluralize(added, 'line')} added, ${pluralize(removed, 'line')} removed, ${pluralize(changed, 'line')} changed.`,
+  hiddenLines: (count: number) => `${pluralize(count, 'unchanged line')} hidden`,
+  truncated: (shown: number, total: number) =>
+    `Showing the first ${shown} of ${total} rows. Turn off "Show all unchanged lines" or compare shorter sections to see the rest.`,
+  originalLine: 'Original line',
+  changedLine: 'Changed line',
+  status: 'Change',
+  text: 'Text',
+  removedLabel: 'Removed',
+  addedLabel: 'Added',
+  changedLabel: 'Changed',
+  unchangedLabel: 'Unchanged',
+  tableCaption: 'Line-by-line comparison of the original and changed texts',
+  originalNotJson: 'The original text is not valid JSON.',
+  changedNotJson: 'The changed text is not valid JSON.',
+  jsonHint: 'Turn off "Compare as JSON" to compare it as plain text.',
+  originalTooDeep: 'The original JSON is nested too deeply to compare.',
+  changedTooDeep: 'The changed JSON is nested too deeply to compare.',
+  fileRefused: (name: string) => `${name} could not be read as text.`,
+  sampleOriginal: `{
+  "name": "checkout-service",
+  "version": "2.3.1",
+  "port": 8080,
+  "features": ["cart", "coupons"],
+  "database": { "host": "db.internal", "pool": 10 },
+  "logLevel": "info"
+}`,
+  sampleChanged: `{
+  "name": "checkout-service",
+  "version": "2.4.0",
+  "port": 8080,
+  "features": ["cart", "coupons", "gift-cards"],
+  "database": { "host": "db.internal", "pool": 20, "ssl": true },
+  "logLevel": "warn"
+}`,
+});

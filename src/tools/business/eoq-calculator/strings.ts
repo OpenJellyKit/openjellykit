@@ -1,0 +1,62 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('business/eoq-calculator', {
+  annualDemand: 'Annual demand',
+  annualDemandHelp: 'Units you expect to sell or use in a year.',
+  orderCost: 'Cost per order',
+  orderCostHelp: 'Fixed cost of placing and receiving one order: admin, delivery, inspection.',
+  holdingCost: 'Holding cost per unit per year',
+  holdingCostHelp: 'Storage, insurance, capital and spoilage for one unit kept for a year.',
+  daysPerYear: 'Days of demand per year',
+  daysPerYearHelp: 'Days the item is sold or used: 365 for every day, about 250 for working days.',
+  leadTime: 'Lead time',
+  leadTimeHelp: 'Days between placing an order and having the stock to use.',
+  days: 'days',
+  units: 'units',
+  demandSd: 'Daily demand variation',
+  demandSdHelp:
+    'Standard deviation of demand per day, in units. Zero means demand is perfectly steady.',
+  serviceLevel: 'Service level',
+  serviceLevelHelp: 'Chance of not running out while waiting for an order to arrive.',
+  form: 'Demand and costs',
+  result: 'Order plan',
+
+  enterDemand: 'Enter an annual demand greater than zero.',
+  enterOrderCost: 'Enter a cost per order greater than zero.',
+  enterHoldingCost: 'Enter a holding cost greater than zero.',
+  enterDays: 'Enter between 1 and 366 days of demand per year.',
+  enterLeadTime: 'Enter a lead time of zero days or more, up to 3,650.',
+  enterSd: 'Enter a daily demand variation of zero or more.',
+  tooLarge: 'Those amounts are too large to calculate.',
+
+  eoq: 'Economic order quantity',
+  eoqHint: (exact: string) => `Exactly ${exact} units`,
+  reorderPoint: 'Reorder point',
+  reorderHint: 'Order again when stock falls to this level',
+  safetyStock: 'Safety stock',
+  safetyHint: (z: string) => `z = ${z}`,
+  totalCost: 'Annual ordering and holding cost',
+  summary: (quantity: string, reorder: string) =>
+    `Order ${quantity} units at a time, and reorder when stock falls to ${reorder} units.`,
+
+  schedule: 'Ordering schedule',
+  ordersPerYear: 'Orders per year',
+  daysBetween: 'Days between orders',
+  dailyDemand: 'Average daily demand',
+  leadDemand: 'Average demand during lead time',
+  averageStock: 'Average stock, including safety stock',
+  annualOrdering: 'Annual ordering cost',
+  annualHolding: 'Annual holding cost of cycle stock',
+  safetyHolding: 'Annual holding cost of safety stock',
+
+  compare: 'Cost of other order sizes',
+  orderSize: 'Order size',
+  shareOfEoq: 'Share of EOQ',
+  ordering: 'Ordering cost',
+  holding: 'Holding cost',
+  total: 'Total cost',
+  extra: 'Extra over EOQ',
+  percent: (value: string) => `${value}%`,
+  noSafety:
+    'Daily demand variation is zero, so no safety stock is held. Real demand is rarely that steady.',
+});

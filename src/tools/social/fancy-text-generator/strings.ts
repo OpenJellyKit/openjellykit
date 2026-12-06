@@ -1,0 +1,58 @@
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('social/fancy-text-generator', {
+  show: 'Show',
+  groupAll: 'All styles',
+  groupBold: 'Bold',
+  groupItalic: 'Italic',
+  groupCursive: 'Cursive',
+  groupBubble: 'Bubble and boxed',
+  groupSmall: 'Small caps and tiny',
+  groupLines: 'Strikethrough and underline',
+  groupUpsideDown: 'Upside down',
+  groupOther: 'Gothic, outline and typewriter',
+
+  bold: 'Bold serif',
+  italic: 'Italic serif',
+  boldItalic: 'Bold italic serif',
+  sans: 'Sans serif',
+  sansBold: 'Bold sans',
+  sansItalic: 'Italic sans',
+  sansBoldItalic: 'Bold italic sans',
+  script: 'Script',
+  boldScript: 'Bold script',
+  fraktur: 'Gothic (fraktur)',
+  boldFraktur: 'Bold gothic',
+  doubleStruck: 'Outline (double-struck)',
+  monospace: 'Typewriter (monospace)',
+  circled: 'Circled',
+  negativeCircled: 'Circled, filled',
+  squared: 'Squared',
+  negativeSquared: 'Squared, filled',
+  parenthesized: 'In brackets',
+  fullwidth: 'Wide (fullwidth)',
+  smallCaps: 'Small caps',
+  superscript: 'Tiny (superscript)',
+  upsideDown: 'Upside down',
+  strikethrough: 'Strikethrough',
+  underline: 'Underline',
+  doubleUnderline: 'Double underline',
+  slash: 'Slashed',
+  overline: 'Overline',
+
+  inputLabel: 'Your text',
+  inputPlaceholder: 'Type or paste the text to style',
+  loadSample: 'Load sample text',
+  clear: 'Clear text',
+  sample: 'Fresh coffee, slow mornings. Open 7 days!',
+  results: 'Styles',
+  nothingYet: 'Nothing to style yet',
+  typeSomething: 'Type above and every style appears here, ready to copy.',
+  ready: (count: number) =>
+    count === 1 ? '1 style ready to copy.' : `${count} styles ready to copy.`,
+  keptAsTyped: (characters: readonly string[]) =>
+    `This style has no form for ${characters.join(', ')}, so they stay as typed.`,
+  readerWarning:
+    'Screen readers may spell these characters out one by one or skip them, and search may not find them. Keep names, links and anything important in plain text.',
+});

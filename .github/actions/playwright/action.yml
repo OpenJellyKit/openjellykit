@@ -1,0 +1,46 @@
+name: Playwright browsers
+description: Installs browsers for Playwright, reusing a cached download when the Playwright version has not changed.
+
+inputs:
+  browsers:
+    description: The browsers to install, separated by spaces (chromium, webkit, firefox).
+    required: false
+    default: chromium
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Playwright version
+      id: version
+      shell: bash
+      run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    - name: Name the cache after the browsers
+      id: names
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: echo "key=${BROWSERS// /-}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the browsers
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.version }}-${{ steps.names.outputs.key }}
+
+    - name: Download the browsers and their system libraries
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: pnpm exec playwright install --with-deps $BROWSERS
+
+    # The browsers came from the cache, but the libraries they link against
+    # are installed on the runner itself and are not part of it.
+    - name: Install system libraries
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: pnpm exec playwright install-deps $BROWSERS

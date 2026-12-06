@@ -1,0 +1,40 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('image/image-resizer', {
+  dimensions: (width: number, height: number) => `${width} × ${height} px`,
+  openedAt: (dimensions: string, width: number, height: number) =>
+    `${dimensions}; this device can open it only at ${width} × ${height} px`,
+  sameFallback: (format: string) =>
+    `With “Same as original”, ${format} pictures are saved as JPEG here, or as PNG where they have transparency.`,
+  resize: 'Resize',
+  fitWithin: 'Fit within',
+  exactSize: 'Exact size',
+  percentage: 'Percentage',
+  width: 'Width',
+  px: 'px',
+  height: 'Height',
+  scale: 'Scale',
+  ifTheShapeDiffers: 'If the shape differs',
+  stretch: 'Stretch',
+  fillAndCrop: 'Fill and crop',
+  padToFit: 'Pad',
+  fitHelp:
+    'Stretch distorts the picture to the size. Fill covers the size and trims the centred overflow. Pad fits the whole picture inside and adds borders.',
+  transparentBorders: 'Transparent borders',
+  transparentBordersHelp: 'JPEG has no transparency, so JPEG results use the border colour.',
+  borderColour: 'Border colour',
+  allowEnlarging: 'Allow enlarging',
+  saveAs: 'Save as',
+  sameAsOriginal: 'Same as original',
+  webp: 'WebP',
+  quality: 'Quality',
+  resizeImages: 'Resize images',
+  dropImagesHere: 'Drop images here',
+  thatSizeIsTooLarge: 'That size is too large.',
+  imagesCanBeAt: (MAX_SIDE: string) => `Images can be at most ${MAX_SIDE} pixels on a side.`,
+  thatImageHasNoPixels: 'That image has no pixels.',
+  enterAPercentageGreaterThan: 'Enter a percentage greater than zero.',
+  enterBothAWidth: 'Enter both a width and a height.',
+  useFitWithinIf: 'Use "Fit within" if you only want to set one of them.',
+  enterAMaximumWidth: 'Enter a maximum width, a maximum height, or both.',
+});

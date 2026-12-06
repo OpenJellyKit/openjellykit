@@ -1,0 +1,26 @@
+name: Built site
+description: Puts the static export from the build job into out/, ready to be served and tested, and what to test into e2e-selection.json.
+
+runs:
+  using: composite
+  steps:
+    - name: Download the build
+      uses: actions/download-artifact@v8
+      with:
+        name: site
+        path: out
+
+    # Which routes to test (scripts/e2e-affected.mjs), or that every route is.
+    - name: Download the selection
+      uses: actions/download-artifact@v8
+      with:
+        name: e2e-selection
+        path: .
+
+    # The engines (about 85 MB) are left out of the artifact. They are copied
+    # from node_modules, so every job can recreate exactly the same files.
+    - name: Restore engine files
+      shell: bash
+      run: |
+        node scripts/copy-vendor.mjs --quiet
+        cp -R public/vendor out/vendor

@@ -1,0 +1,52 @@
+import { formatNumber, pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('data/statistics-calculator', {
+  formTitle: 'Your data',
+  resultTitle: 'Statistics',
+  data: 'Numbers',
+  dataHelp:
+    'Separated by spaces, commas, semicolons or new lines. Paste a column from a spreadsheet.',
+  dataPlaceholder: '12, 15, 15, 18, 21',
+  method: 'Quartile method',
+  inclusive: 'Inclusive (Excel QUARTILE.INC)',
+  exclusive: 'Exclusive (Excel QUARTILE.EXC)',
+  nearest: 'Nearest rank',
+  enterNumbers: 'Enter at least one number to see its statistics.',
+  summary: (count: number, mean: string, median: string) =>
+    `${pluralize(count, 'value')}: mean ${mean}, median ${median}.`,
+  mean: 'Mean',
+  median: 'Median',
+  mode: 'Mode',
+  noMode: 'None',
+  noModeHint: 'Every value occurs once.',
+  modeHint: (count: number) => `Occurs ${count} times`,
+  sampleSd: 'Standard deviation',
+  sampleSdHint: 'Sample (n − 1)',
+  range: 'Range',
+  centre: 'Centre and size',
+  count: 'Count',
+  sum: 'Sum',
+  minimum: 'Minimum',
+  maximum: 'Maximum',
+  spread: 'Spread',
+  sampleVariance: 'Variance (sample, n − 1)',
+  populationVariance: 'Variance (population, n)',
+  sampleSdLong: 'Standard deviation (sample, n − 1)',
+  populationSd: 'Standard deviation (population, n)',
+  needTwo: 'Needs at least two values.',
+  quartiles: 'Quartiles and outliers',
+  q1: 'First quartile (Q1)',
+  q3: 'Third quartile (Q3)',
+  iqr: 'Interquartile range (IQR)',
+  lowerFence: 'Lower fence (Q1 − 1.5 × IQR)',
+  upperFence: 'Upper fence (Q3 + 1.5 × IQR)',
+  outliers: 'Outliers',
+  noOutliers: 'None',
+  outlierList: (shown: string, rest: number) =>
+    rest > 0 ? `${shown} and ${formatNumber(rest)} more` : shown,
+  outlierCount: (count: number) => pluralize(count, 'value'),
+  notEnoughForQuartiles:
+    'The exclusive method needs more values before it can place both quartiles; try the inclusive method.',
+  modes: (list: string, rest: number) => (rest > 0 ? `${list} and ${rest} more` : list),
+});

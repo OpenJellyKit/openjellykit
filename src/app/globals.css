@@ -1,0 +1,1106 @@
+@import 'tailwindcss';
+
+/*
+ * Upstream licence texts and checksums are prose and hashes, not markup. Left
+ * in the scan, a word such as "blur" in one of them becomes a utility class in
+ * the stylesheet every page loads.
+ */
+@source not '../../third-party';
+@source not '../../vendor';
+@source not '../../vendor-manifest.json';
+
+/*
+ * Design tokens.
+ *
+ * Every color in the UI is a semantic token that has a light and a dark value.
+ * Tailwind's default palette is switched off on purpose: there is no `bg-gray-100`
+ * or `text-blue-600`, only `bg-surface`, `text-ink-soft`, `border-line` and so on.
+ * A component written with tokens is correct in both themes with no `dark:`
+ * variants. Arbitrary colors that are *data* (a swatch, a chart series) belong in
+ * inline styles.
+ */
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* A touch screen with no mouse or trackpad: no hover, and a finger for a pointer.
+   Keyboard shortcut hints are hidden there, and some controls grow to 44 px. */
+@custom-variant touch (@media (hover: none) and (pointer: coarse));
+
+/*
+ * While a file is held over the window. The file listener only ever shows and
+ * hides the drop surface (#file-drop); everything that answers a drag (the home
+ * page's hero rising to meet it, the rest of the page stepping back) follows
+ * from that in CSS, so the script every page carries stays as small as it was.
+ */
+@custom-variant dragging (:root:has(#file-drop:not([hidden])) &);
+/* On the page that has the hero: there the hero is the drop target people see. */
+@custom-variant on-home (:root:has([data-hero]) &);
+
+:root {
+  color-scheme: light;
+
+  /*
+   * The neutrals are paper, not screen grey: a trace of warmth (hue 90) under
+   * ink that stays blue-black, so the teal reads as the one colour on the page.
+   * Only hue and chroma differ from a plain grey; the lightness steps, and so
+   * every contrast figure, are what they would be without it.
+   */
+  --canvas: oklch(0.984 0.004 90);
+  --surface: oklch(1 0 0);
+  --sunken: oklch(0.962 0.006 90);
+  --line: oklch(0.912 0.008 90);
+  --line-strong: oklch(0.83 0.012 90);
+  /* Boundary of form controls: 3:1 against the surface (WCAG 1.4.11). */
+  --field: oklch(0.6 0.008 90);
+
+  --ink: oklch(0.21 0.02 255);
+  --ink-soft: oklch(0.4 0.02 255);
+  --ink-faint: oklch(0.5 0.02 255);
+
+  --accent: oklch(0.5 0.095 187);
+  --accent-strong: oklch(0.43 0.085 187);
+  --accent-soft: oklch(0.955 0.028 187);
+  --accent-line: oklch(0.8 0.07 187);
+  --accent-text: oklch(0.42 0.09 187);
+  --on-accent: oklch(1 0 0);
+
+  --ok: oklch(0.47 0.12 152);
+  --ok-soft: oklch(0.955 0.04 152);
+  --warn: oklch(0.48 0.11 68);
+  --warn-soft: oklch(0.96 0.05 85);
+  --danger: oklch(0.5 0.19 27);
+  --danger-soft: oklch(0.96 0.03 25);
+
+  --mark-add: oklch(0.9 0.09 152);
+  --mark-remove: oklch(0.9 0.07 25);
+  --mark-hit: oklch(0.9 0.11 95);
+
+  --shadow-color: 240 22% 16%;
+  /* The lit top edge of a raised surface: what makes a hairline box a thing. */
+  --lit: hsl(0 0% 100% / 0.8);
+
+  /*
+   * Motion. One small set of times, curves, distances and scales, the same in
+   * both themes. The rules for using them are in docs/SHELLS.md, "Motion", and
+   * src/lib/motion.test.ts holds the stylesheet and the components to them.
+   */
+  --motion-instant: 80ms; /* feedback under the finger: a press, a shade */
+  --motion-quick: 120ms; /* anything leaving, and small changes of state */
+  --motion-short: 180ms; /* small things arriving or moving; the page cross-fade */
+  --motion-long: 260ms; /* a larger surface arriving: the palette, a sheet */
+  --motion-linger: 600ms; /* the fade of a "this changed" mark; nothing waits for it */
+  --motion-enter: cubic-bezier(0.2, 0.8, 0.2, 1); /* arrives fast, settles gently */
+  --motion-exit: cubic-bezier(0.4, 0, 1, 1); /* leaves without lingering */
+  --motion-move: cubic-bezier(0.4, 0, 0.2, 1); /* from one place on screen to another */
+  --motion-shift: 6px; /* how far a small thing travels as it arrives */
+  --motion-grow: 0.96; /* the size a surface starts from */
+  --motion-press: 0.97; /* a button under the finger */
+  --motion-press-small: 0.92; /* an icon button: a small target needs more to be felt */
+
+  --cat-bg-l: 0.945;
+  --cat-bg-c: 0.04;
+  --cat-fg-l: 0.44;
+  --cat-fg-c: 0.13;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --canvas: oklch(0.172 0.012 255);
+  --surface: oklch(0.214 0.014 255);
+  --sunken: oklch(0.148 0.012 255);
+  --line: oklch(0.295 0.016 255);
+  --line-strong: oklch(0.4 0.02 255);
+  --field: oklch(0.58 0.02 250);
+
+  --ink: oklch(0.955 0.005 250);
+  --ink-soft: oklch(0.8 0.012 250);
+  --ink-faint: oklch(0.68 0.016 250);
+
+  --accent: oklch(0.78 0.12 187);
+  --accent-strong: oklch(0.85 0.11 187);
+  --accent-soft: oklch(0.275 0.04 187);
+  --accent-line: oklch(0.43 0.07 187);
+  --accent-text: oklch(0.82 0.11 187);
+  --on-accent: oklch(0.17 0.03 190);
+
+  --ok: oklch(0.8 0.14 152);
+  --ok-soft: oklch(0.27 0.05 152);
+  --warn: oklch(0.82 0.12 82);
+  --warn-soft: oklch(0.28 0.05 80);
+  --danger: oklch(0.76 0.14 25);
+  --danger-soft: oklch(0.27 0.06 25);
+
+  --mark-add: oklch(0.36 0.08 152);
+  --mark-remove: oklch(0.36 0.09 25);
+  --mark-hit: oklch(0.42 0.09 95);
+
+  --shadow-color: 250 60% 2%;
+  --lit: hsl(0 0% 100% / 0.055);
+  --cat-bg-l: 0.29;
+  --cat-bg-c: 0.05;
+  --cat-fg-l: 0.84;
+  --cat-fg-c: 0.11;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-field: var(--field);
+
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-accent-text: var(--accent-text);
+  --color-on-accent: var(--on-accent);
+
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --color-mark-add: var(--mark-add);
+  --color-mark-remove: var(--mark-remove);
+  --color-mark-hit: var(--mark-hit);
+
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    var(--font-geist-mono), ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  /*
+   * Elevation, three steps and no more. `lift` is a thing resting on the
+   * bench (a pane, a button, a chip); `raise` is the one surface a page is
+   * about (the hero); `pop` floats over the page (the palette, a menu). Each
+   * is a tight contact shadow under a wider, softer one, so an edge stays
+   * crisp at any size. The insets are the other half: `well` for what is cut
+   * into a surface (a field, a track), `lit` and `key` for the top edge of
+   * what stands on it, `cap` for the foot of a keycap.
+   */
+  --shadow-pop:
+    0 28px 56px -20px hsl(var(--shadow-color) / 0.3),
+    0 8px 18px -8px hsl(var(--shadow-color) / 0.14), 0 1px 2px hsl(var(--shadow-color) / 0.06);
+  --shadow-raise:
+    0 14px 32px -16px hsl(var(--shadow-color) / 0.2),
+    0 3px 8px -3px hsl(var(--shadow-color) / 0.08), 0 1px 1px hsl(var(--shadow-color) / 0.04);
+  --shadow-lift:
+    0 1px 2px hsl(var(--shadow-color) / 0.07), 0 1px 1px hsl(var(--shadow-color) / 0.04);
+  --shadow-cap: 0 1px 0 var(--line-strong);
+  --inset-shadow-well: inset 0 1px 2px hsl(var(--shadow-color) / 0.08);
+  --inset-shadow-lit: inset 0 1px 0 var(--lit);
+  --inset-shadow-key:
+    inset 0 1px 0 hsl(0 0% 100% / 0.26), inset 0 -1px 0 hsl(var(--shadow-color) / 0.24);
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  --ease-enter: var(--motion-enter);
+  --ease-exit: var(--motion-exit);
+  --ease-move: var(--motion-move);
+
+  /*
+   * Arriving. These end in the element's own resting style and keep nothing
+   * afterwards, so an element that has arrived is exactly as if it had never
+   * moved.
+   */
+  --animate-rise: rise var(--motion-short) var(--motion-enter);
+  --animate-fade: fade var(--motion-short) var(--motion-enter);
+  --animate-pop-in: pop-in var(--motion-long) var(--motion-enter);
+  --animate-row-in: rise var(--motion-short) var(--motion-enter);
+  --animate-star: star var(--motion-short) var(--motion-enter);
+  --animate-draw: draw var(--motion-long) var(--motion-move);
+  /* Leaving: always quicker than arriving. The last frame holds until the element is removed. */
+  --animate-fade-out: fade-out var(--motion-quick) var(--motion-exit) both;
+  --animate-pop-out: pop-out var(--motion-quick) var(--motion-exit) both;
+  --animate-sink: sink var(--motion-quick) var(--motion-exit) both;
+  /* Marking a change, after the fact. */
+  --animate-highlight: highlight var(--motion-linger) var(--motion-exit);
+  /* Work of unknown length. The only loops on the site. */
+  --animate-progress: progress 1.4s ease-in-out infinite;
+  /* An answer arriving under the hero, and each of its rows after it. */
+  --animate-answer: answer var(--motion-long) var(--motion-enter);
+  --animate-row: answer var(--motion-short) var(--motion-enter) backwards;
+  /* The launcher's sheet coming up from the bottom edge of a phone. */
+  --animate-sheet: sheet var(--motion-long) var(--motion-enter);
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(var(--motion-shift));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(var(--motion-grow));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pop-out {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: scale(var(--motion-grow));
+    }
+  }
+  @keyframes sink {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(var(--motion-shift));
+    }
+  }
+  @keyframes star {
+    from {
+      opacity: 0.4;
+      transform: scale(0.6);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes highlight {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes answer {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--motion-shift) * -1));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes sheet {
+    from {
+      opacity: 0;
+      transform: translateY(2.5rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes progress {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(250%);
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    scroll-padding-top: 5rem;
+    font-feature-settings:
+      'ss01' on,
+      'cv11' on;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--accent) 28%, transparent);
+  }
+
+  button,
+  [role='button'],
+  summary,
+  label[for],
+  select {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-feature-settings: normal;
+  }
+
+  /* Native widgets that should pick up the accent. */
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='range'],
+  progress {
+    accent-color: var(--accent);
+  }
+
+  dialog {
+    color: inherit;
+  }
+
+  dialog::backdrop {
+    background: hsl(var(--shadow-color) / 0.45);
+  }
+
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* A native checkbox or radio gives under the finger like every other control. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    transition: transform var(--motion-instant) var(--motion-move);
+  }
+  input[type='checkbox']:active:not(:disabled),
+  input[type='radio']:active:not(:disabled) {
+    transform: scale(var(--motion-press-small));
+  }
+
+  /*
+   * Reduced motion. The system preference and the switch in Settings do the
+   * same thing: every animation and transition becomes instant, loops stop,
+   * and scrolling jumps. Nothing here is a slower or smaller motion, because
+   * Settings promises that the switch turns motion off. A loop that would be
+   * left looking broken has a still form of its own (see `progress-run`).
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after,
+    ::backdrop {
+      animation-duration: 0.001ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation-duration: 0.001ms !important;
+      animation-delay: 0s !important;
+    }
+  }
+
+  [data-motion='reduce'] *,
+  [data-motion='reduce'] ::before,
+  [data-motion='reduce'] ::after,
+  [data-motion='reduce'] ::backdrop {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  [data-motion='reduce']::view-transition-group(*),
+  [data-motion='reduce']::view-transition-old(*),
+  [data-motion='reduce']::view-transition-new(*) {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+  }
+}
+
+@layer components {
+  /* Small uppercase mono label used for pane titles and section eyebrows. */
+  .label-caps {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  /* Category accent mark. Set `--hue` inline from the category metadata. */
+  .cat-tint {
+    background: oklch(var(--cat-bg-l) var(--cat-bg-c) var(--hue, 250));
+    color: oklch(var(--cat-fg-l) var(--cat-fg-c) var(--hue, 250));
+  }
+  .cat-dot {
+    background: oklch(0.66 0.14 var(--hue, 250));
+  }
+
+  /*
+   * A section's chip in the strip under the header. The one you are in wears
+   * its section's own tint, the colour of the mark at the top of its pages, so
+   * the strip says where you are in colour as well as in weight. Its words stay
+   * in ink: the tint is a ground, never the text colour.
+   */
+  .cat-chip {
+    color: var(--ink-soft);
+  }
+  .cat-chip:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+  .cat-chip[aria-current='page'] {
+    background: oklch(var(--cat-bg-l) var(--cat-bg-c) var(--hue, 250));
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px oklch(var(--cat-fg-l) var(--cat-fg-c) var(--hue, 250) / 0.22);
+  }
+  /*
+   * Forced colours drop the tint and the shadow, so the chip you are in is outlined instead. An
+   * outline takes no room, so its neighbours do not move; a border kept on every chip would not do,
+   * as forced colours paint even a transparent border. The focus ring wins while it shows.
+   */
+  @media (forced-colors: active) {
+    .cat-chip[aria-current='page']:not(:focus-visible) {
+      outline: 1px solid currentColor;
+      outline-offset: -1px;
+    }
+  }
+
+  /*
+   * An index tab on a drop target: one family of file, like the tab of a
+   * folder in a drawer. At rest it sits tucked behind the target's top edge.
+   * It comes up when a file is held over the window, and the tab for what is
+   * being held (marked `data-on` by the file layer) comes up furthest, in its
+   * family's color.
+   */
+  .kind-tab {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.375rem;
+    height: 1.375rem;
+    padding-inline: 0.5rem;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 6px 6px 0 0;
+    background: var(--sunken);
+    color: var(--ink-faint);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transform: translateY(5px);
+    transition: transform var(--motion-short) var(--motion-enter);
+  }
+  :root:has(#file-drop:not([hidden])) .kind-tab {
+    transform: translateY(2px);
+  }
+  :root:has(#file-drop:not([hidden])) .kind-tab[data-on] {
+    transform: none;
+    border-color: transparent;
+    background: oklch(var(--cat-bg-l) var(--cat-bg-c) var(--hue, 250));
+    color: oklch(var(--cat-fg-l) var(--cat-fg-c) var(--hue, 250));
+  }
+
+  /*
+   * The bench: a faint measuring grid behind a hero, and over it the one soft
+   * light on the site, a wash of the accent that falls where the hero's card
+   * stands. Both fade out before the section ends, so nothing has an edge.
+   */
+  .bench-grid {
+    background-image:
+      radial-gradient(
+        ellipse 46rem 24rem at 50% 58%,
+        color-mix(in oklch, var(--accent) 9%, transparent),
+        transparent 70%
+      ),
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--line) 75%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--line) 75%, transparent) 1px,
+        transparent 1px
+      );
+    background-size:
+      100% 100%,
+      32px 32px,
+      32px 32px;
+    background-position: 50% 0;
+    mask-image: radial-gradient(ellipse 85% 95% at 50% 0%, black 35%, transparent 78%);
+  }
+
+  /* The ground of a drop well: the accent's tint, deepest at the top where a file lands. */
+  .well-wash {
+    background-image: linear-gradient(
+      to bottom,
+      color-mix(in oklch, var(--accent-soft) 70%, transparent),
+      color-mix(in oklch, var(--accent-soft) 22%, transparent)
+    );
+  }
+
+  /* Transparency checkerboard behind image and CSS previews. */
+  .checker {
+    background-color: var(--sunken);
+    background-image:
+      linear-gradient(45deg, var(--line) 25%, transparent 25%, transparent 75%, var(--line) 75%),
+      linear-gradient(45deg, var(--line) 25%, transparent 25%, transparent 75%, var(--line) 75%);
+    background-size: 16px 16px;
+    background-position:
+      0 0,
+      8px 8px;
+  }
+
+  /*
+   * The bar for work of unknown length: a short run that crosses the track.
+   * It is one of the few loops, so it has a still form of its own: with motion
+   * off it fills the track with a hatch, which reads as "working, length not
+   * known" rather than as a bar stuck part of the way.
+   */
+  .progress-run {
+    width: 40%;
+    animation: var(--animate-progress);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress-run {
+      width: 100%;
+      animation: none;
+      background-image: repeating-linear-gradient(
+        -45deg,
+        transparent 0 5px,
+        color-mix(in oklch, var(--surface) 60%, transparent) 5px 10px
+      );
+    }
+  }
+  [data-motion='reduce'] .progress-run {
+    width: 100%;
+    animation: none;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent 0 5px,
+      color-mix(in oklch, var(--surface) 60%, transparent) 5px 10px
+    );
+  }
+
+  /* Long-form copy on content pages. */
+  .prose-site {
+    color: var(--ink-soft);
+    font-size: 1rem;
+    line-height: 1.7;
+    max-width: 68ch;
+  }
+  .prose-site > * + * {
+    margin-top: 1.1em;
+  }
+  .prose-site h2 {
+    color: var(--ink);
+    font-size: 1.25rem;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin-top: 2.2em;
+  }
+  .prose-site h3 {
+    color: var(--ink);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    margin-top: 1.8em;
+  }
+  .prose-site ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .prose-site ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+  .prose-site li + li {
+    margin-top: 0.4em;
+  }
+  .prose-site a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  .prose-site a:hover {
+    text-decoration-thickness: 2px;
+  }
+  .prose-site strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .prose-site code {
+    font-size: 0.875em;
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+  }
+}
+
+/*
+ * Motion utilities. See docs/SHELLS.md, "Motion".
+ */
+
+/*
+ * A colour change that answers the pointer: hover, focus, selection. Opacity is
+ * left out on purpose, here and in `press`: a control that becomes available
+ * (disabled controls are drawn at half strength) is available at once, at full
+ * contrast, not after a fade.
+ */
+@utility shade {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: var(--motion-instant);
+  transition-timing-function: var(--motion-move);
+}
+
+/* A control that gives under the finger. Includes `shade`. */
+@utility press {
+  transition-property: color, background-color, border-color, box-shadow, transform;
+  transition-duration: var(--motion-instant);
+  transition-timing-function: var(--motion-move);
+  &:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(var(--motion-press));
+  }
+}
+
+/* The same for a small target such as an icon button. */
+@utility press-small {
+  transition-property: color, background-color, border-color, box-shadow, transform;
+  transition-duration: var(--motion-instant);
+  transition-timing-function: var(--motion-move);
+  &:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(var(--motion-press-small));
+  }
+}
+
+/* A part that moves between two states of its control: a switch thumb, a chevron. */
+@utility glide {
+  /* The framework's translate, scale and rotate utilities set those properties, not `transform`. */
+  transition-property: transform, translate, scale, rotate, opacity;
+  transition-duration: var(--motion-short);
+  transition-timing-function: var(--motion-move);
+}
+
+/*
+ * A link drawn as a cell or a card says it goes somewhere: a small chevron in
+ * its top corner that is there only under the pointer or the keyboard. It is
+ * drawn by the stylesheet, so a page with a hundred cells carries no mark-up
+ * for it, and it moves by transform and opacity alone.
+ */
+@utility go-arrow {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 1.15rem;
+    right: 1rem;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-top: 1.5px solid var(--accent-text);
+    border-right: 1.5px solid var(--accent-text);
+    opacity: 0;
+    transform: translateX(-4px) rotate(45deg);
+    transition-property: opacity, transform;
+    transition-duration: var(--motion-quick);
+    transition-timing-function: var(--motion-enter);
+  }
+  &:focus-visible::after {
+    opacity: 1;
+    transform: rotate(45deg);
+  }
+  /* Not where a tap leaves a hover behind it. */
+  @media (hover: hover) {
+    &:hover::after {
+      opacity: 1;
+      transform: rotate(45deg);
+    }
+  }
+}
+
+@utility scrollbar-slim {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Moving between pages. Following a link cross-fades the page in browsers
+ * with view transitions (the layout wraps <main> in a ViewTransition that
+ * answers only to a navigation marked as a page move). Keeping #main out of
+ * its own snapshot group lets :root (which the spec clips to the viewport)
+ * carry the page fade rather than rasterizing an entire unclipped document
+ * several thousand pixels tall. The header is a group of its own that does not
+ * animate, so it holds still, and it is opaque for the length of the fade
+ * because a captured header has lost what its blur was blurring. Nothing here
+ * runs on a first load.
+ */
+#main {
+  view-transition-name: none !important;
+}
+::view-transition {
+  /* The live page stays usable under the fade. */
+  pointer-events: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(.page-move),
+::view-transition-new(.page-move) {
+  animation-duration: var(--motion-short);
+  animation-timing-function: var(--motion-move);
+}
+/*
+ * The page fades; it does not travel. Left to itself the browser would slide
+ * the old page from where it was scrolled to up to where the new one starts.
+ * So the group takes its new place at once, and a page that had been scrolled
+ * (noted on <html> by notePageMove in src/lib/motion.ts) is cut rather than
+ * shown in the wrong place: the new page fades in over the bare canvas.
+ */
+::view-transition-group(.page-move) {
+  animation: none;
+}
+[data-page-move='cut']::view-transition-old(root),
+[data-page-move='cut']::view-transition-old(.page-move) {
+  display: none;
+}
+/* A tool's title travels from the card that was followed to the top of its page. */
+::view-transition-group(.title-move),
+::view-transition-old(.title-move),
+::view-transition-new(.title-move) {
+  animation-duration: var(--motion-short);
+  animation-timing-function: var(--motion-move);
+}
+::view-transition-old(.title-move),
+::view-transition-new(.title-move) {
+  /* Both are one line of the same words: keep their shape as the size changes. */
+  height: 100%;
+  width: auto;
+}
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 1;
+  background: var(--canvas);
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+/*
+ * The copy of a surface that has just been closed, for the moment it takes to
+ * fade (`fadeAway` in src/lib/motion-flip.ts places it and fades it). It has
+ * lost its backdrop with the top layer, so it carries a shadow of the same
+ * colour, which fades with it. Outside the layers so that it wins over the
+ * utilities on the element.
+ */
+dialog[data-leaving] {
+  z-index: 50;
+  box-shadow: 0 0 0 100vmax hsl(var(--shadow-color) / 0.45);
+  animation: none;
+}
+
+/* Hairlines between the cells of a grid with a 1 px gap. Each cell draws the
+   line around itself, into the gaps, so the empty cells of a short last row
+   stay clear; a grid painted in the line colour would show them as solid
+   blocks. The grid's own border draws the outer edge. */
+@utility grid-ruled {
+  & > * {
+    box-shadow: 0 0 0 1px var(--line);
+  }
+}
+
+/* A Paste button reads the clipboard when it is pressed. Where the browser has
+   no way to do that, the boot script says so and the button is not offered:
+   Ctrl/Cmd+V still works there, as it does everywhere. */
+html[data-nopaste] [data-file-paste] {
+  display: none;
+}
+
+/* Space reserved before hydration for the "your tools" strip on the home page,
+   so returning visitors do not see the page jump. Set by the boot script. */
+html[data-pins] [data-pins-slot]:not([data-ready]) {
+  min-height: 4.5rem;
+}
+html[data-pins='2'] [data-pins-slot]:not([data-ready]) {
+  min-height: 7.125rem;
+}
+
+/* While the palette is open, the page behind it stays where it is: scrolling
+   past the end of its list, or over the backdrop, would otherwise move the page. */
+:root:has(dialog[data-scroll-lock][open]) {
+  overflow: hidden;
+  /* Keeps the space of a classic scrollbar, so the page does not shift sideways. */
+  scrollbar-gutter: stable;
+}
+
+/* Edges of the category strip that have more chips beyond them (see CategoryNav). */
+[data-more-start]:not([data-more-end]) {
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000);
+}
+[data-more-end]:not([data-more-start]) {
+  mask-image: linear-gradient(to right, #000, #000 calc(100% - 24px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000, #000 calc(100% - 24px), transparent);
+}
+[data-more-start][data-more-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+
+/* Route-level error fallback (src/app/error.tsx). Styled in CSS so the root
+   error boundary adds as little JavaScript as possible to every page. */
+[data-route-reloading] {
+  min-height: 26rem;
+}
+[data-route-error] {
+  margin-inline: auto;
+  max-width: 36rem;
+  padding: 4rem 1rem;
+  text-align: center;
+}
+[data-route-error] > [role='alert'] {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  padding: 1.5rem;
+}
+[data-route-error] h1 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+[data-route-error] p {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+[data-route-error] [role='alert'] > div {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+[data-route-error] button {
+  display: inline-flex;
+  height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.375rem;
+  border: 1px solid var(--field);
+  background: var(--surface);
+  padding-inline: 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+[data-route-error] button:hover {
+  background: var(--sunken);
+}
+[data-route-error] button[data-primary] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+[data-route-error] button[data-primary]:hover {
+  background: var(--accent-strong);
+}
+
+/*
+ * Print. A tool page on paper is the result and not the page around it: the
+ * site's header and footer, the breadcrumb, the page's blurb, the article,
+ * related tools and toasts are left out. Buttons leave themselves out
+ * (src/ui/Button.tsx), and a shell adds what paper lacks: the inputs as a
+ * list and a line saying where and when (src/ui/PrintSheet.tsx).
+ *
+ * The page is laid out by the browser on the device and handed to the
+ * system's print dialog. Nothing is sent anywhere.
+ */
+@media print {
+  /* Paper is white: a dark theme prints with the light tokens. */
+  :root[data-theme='dark'] {
+    color-scheme: light;
+
+    --canvas: oklch(1 0 0);
+    --surface: oklch(1 0 0);
+    --sunken: oklch(0.962 0.006 90);
+    --line: oklch(0.912 0.008 90);
+    --line-strong: oklch(0.83 0.012 90);
+    --field: oklch(0.6 0.008 90);
+
+    --ink: oklch(0.21 0.02 255);
+    --ink-soft: oklch(0.4 0.02 255);
+    --ink-faint: oklch(0.5 0.02 255);
+
+    --accent: oklch(0.5 0.095 187);
+    --accent-strong: oklch(0.43 0.085 187);
+    --accent-soft: oklch(0.955 0.028 187);
+    --accent-line: oklch(0.8 0.07 187);
+    --accent-text: oklch(0.42 0.09 187);
+    --on-accent: oklch(1 0 0);
+
+    --ok: oklch(0.47 0.12 152);
+    --ok-soft: oklch(0.955 0.04 152);
+    --warn: oklch(0.48 0.11 68);
+    --warn-soft: oklch(0.96 0.05 85);
+    --danger: oklch(0.5 0.19 27);
+    --danger-soft: oklch(0.96 0.03 25);
+
+    --mark-add: oklch(0.9 0.09 152);
+    --mark-remove: oklch(0.9 0.07 25);
+    --mark-hit: oklch(0.9 0.11 95);
+
+    --shadow-color: 240 22% 16%;
+    --lit: hsl(0 0% 100% / 0.8);
+  }
+
+  html {
+    background: #fff;
+  }
+
+  /*
+   * Around the page: the header, the footer, the skip link, toasts, the palette.
+   * Every selector here is wrapped in :where(), which gives it no weight, so a
+   * tool that prints a sheet of its own (an invoice, a calendar) still decides
+   * what its print rules show.
+   */
+  :where(body:has([data-tool])) > :where(:not(main)) {
+    display: none !important;
+  }
+
+  /* Around the tool: the breadcrumb before it, the article and related tools after it. */
+  :where(:has(> [data-tool]) > nav),
+  :where(:has(> [data-tool]) > [data-tool] ~ *) {
+    display: none !important;
+  }
+
+  /* Of the page's heading, the title is printed; its blurb, facts and Favorite button are not. */
+  :where(:has(> [data-tool]) > header) :where(p, ul, button, svg),
+  :where(:has(> [data-tool]) > header > div > span) {
+    display: none !important;
+  }
+
+  /* The result bar is all actions: nothing in it belongs on paper. */
+  :where([data-tool] [data-result-bar]) {
+    display: none !important;
+  }
+
+  /* A table is printed whole, and a row is never cut across two sheets. */
+  [data-tool] tr {
+    break-inside: avoid;
+  }
+  [data-tool] thead {
+    display: table-header-group;
+  }
+}

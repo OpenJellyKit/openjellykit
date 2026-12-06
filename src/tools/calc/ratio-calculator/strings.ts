@@ -1,0 +1,38 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('calc/ratio-calculator', {
+  mode: 'Calculation',
+  simplify: 'Simplify A : B',
+  solve: 'Solve A : B = C : D',
+  a: 'A',
+  b: 'B',
+  c: 'C',
+  d: 'D',
+  termA: 'First term (A)',
+  termB: 'Second term (B)',
+  termC: 'Third term (C)',
+  termD: 'Fourth term (D)',
+  missing: 'Unknown term',
+  ratio: 'Ratio',
+  result: 'Result',
+  simplest: 'Simplest form',
+  oneToN: 'As 1 : n',
+  nToOne: 'As n : 1',
+  shares: 'Shares of the total',
+  shareOf: (term: string) => `${term} as a share of A + B`,
+  pair: (left: string, right: string) => `${left} : ${right}`,
+  proportion: (a: string, b: string, c: string, d: string) => `${a} : ${b} = ${c} : ${d}`,
+  unknownIs: (term: string) => `${term} =`,
+  working: 'Working',
+  formula: 'Formula',
+  product: (term: string, left: string, right: string, divisor: string) =>
+    `${term} = ${left} × ${right} ÷ ${divisor}`,
+  exactFraction: 'Exact fraction',
+  percent: (value: string) => `${value}%`,
+  roundedNote: 'The decimal is rounded to ten places; the exact value is the fraction shown.',
+  enterAll: 'Enter a number for every term.',
+  positive: 'Both terms of a ratio to simplify must be greater than zero.',
+  divideByZero: (term: string) =>
+    `${term} cannot be zero here: the unknown is found by dividing by it.`,
+  tooPrecise: 'Use numbers with at most 10 decimal places and 15 digits before the point.',
+});

@@ -1,0 +1,70 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('business/saas-metrics-calculator', {
+  startMrr: 'MRR at the start of the month',
+  startMrrHelp: 'Monthly recurring revenue from the customers you had on day one.',
+  newMrr: 'New MRR',
+  newMrrHelp: 'Recurring revenue from customers who signed up this month.',
+  expansionMrr: 'Expansion MRR',
+  expansionHelp: 'Extra revenue from existing customers: upgrades, more seats, add-ons.',
+  contractionMrr: 'Contraction MRR',
+  contractionHelp: 'Revenue lost from customers who stayed but downgraded.',
+  churnedMrr: 'Churned MRR',
+  churnedHelp: 'Revenue lost from customers who cancelled.',
+  startCustomers: 'Customers at the start of the month',
+  newCustomers: 'New customers',
+  lostCustomers: 'Customers who cancelled',
+  grossMargin: 'Gross margin',
+  grossMarginHelp:
+    'The share of revenue left after hosting, support and other costs of serving it.',
+  salesMarketing: 'Sales and marketing spend this month',
+  salesMarketingHelp: 'Everything spent to win new customers: ads, salaries, tools, commissions.',
+  form: 'This month’s figures',
+  result: 'SaaS metrics',
+  enterAmounts: 'Enter revenue amounts of zero or more.',
+  enterCounts: 'Enter customer counts as whole numbers of zero or more.',
+  enterMargin: 'Enter a gross margin from 0 to 100 percent.',
+  enterSpend: 'Enter a sales and marketing spend of zero or more.',
+  tooLarge: 'Those amounts are too large to calculate.',
+  tooMuchLost: 'Contraction and churned MRR together cannot be more than the MRR you started with.',
+  tooManyLost: 'More customers cancelled than you had at the start of the month.',
+  mrr: 'MRR at month end',
+  arr: 'ARR',
+  arrHint: 'Month-end MRR × 12',
+  netNewMrr: 'Net new MRR',
+  growth: (value: string) => `${value} on the month`,
+  customerChurn: 'Customer churn',
+  ltv: 'Customer lifetime value',
+  cac: 'Customer acquisition cost',
+  ltvCac: 'LTV:CAC',
+  cacPayback: 'CAC payback',
+  months: (value: string) => `${value} months`,
+  ratio: (value: string) => `${value} : 1`,
+  percent: (value: string) => `${value}%`,
+  notAvailable: 'Not available',
+  detail: 'More detail',
+  revenueChurn: 'Gross revenue churn',
+  nrr: 'Net revenue retention',
+  quickRatio: 'Quick ratio',
+  arpa: 'Average revenue per customer (ARPA)',
+  endCustomers: 'Customers at month end',
+  lifetime: 'Expected customer lifetime',
+  summaryHealthy: (ratio: string) =>
+    `LTV:CAC is ${ratio}. Each new customer is expected to bring in at least three times what it cost to win.`,
+  summaryThin: (ratio: string) =>
+    `LTV:CAC is ${ratio}. Customers pay back what they cost to win, but with little to spare; 3 : 1 is a common target.`,
+  summaryLosing: (ratio: string) =>
+    `LTV:CAC is ${ratio}. On these figures each new customer is expected to bring in less than it cost to win.`,
+  summaryNoRatio: (mrr: string, arr: string) => `MRR at month end is ${mrr}, or ${arr} a year.`,
+  noChurn:
+    'No customers cancelled this month, so churn is zero and lifetime value cannot be estimated from one month. Enter a typical month to see it.',
+  noNewCustomers:
+    'No new customers this month, so acquisition cost and the ratios that use it cannot be worked out.',
+  noStartCustomers:
+    'With no customers at the start of the month, churn and lifetime value cannot be worked out.',
+  noEndCustomers:
+    'There are no customers at month end, so average revenue per customer cannot be worked out.',
+  noStartMrr:
+    'With no MRR at the start of the month, revenue churn and retention cannot be worked out.',
+  noLosses: 'No revenue lost this month: the quick ratio is unbounded.',
+});

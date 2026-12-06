@@ -1,0 +1,31 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('calc/logarithm-calculator', {
+  x: 'Number (x)',
+  base: 'Base',
+  base10: '10',
+  base2: '2',
+  baseE: 'e (natural)',
+  custom: 'Other',
+  customBase: 'Base (b)',
+  customBaseHelp: 'Any positive number except 1.',
+  inputTitle: 'Logarithm',
+  resultTitle: 'Result',
+  enterX: 'Enter a number.',
+  enterBase: 'Enter a base.',
+  notPositive: 'Logarithms are defined only for positive numbers.',
+  zeroDetail: 'As x approaches 0 the logarithm heads to minus infinity, but never reaches a value.',
+  negativeDetail:
+    'No real power of a positive base is negative. Use the absolute value if that is what you need.',
+  badBase: 'The base must be a positive number other than 1.',
+  badBaseDetail: 'Every power of 1 is 1, so base 1 cannot reach any other number.',
+  answer: 'Answer',
+  ln: 'Natural log, ln x',
+  log10: 'Common log, log₁₀ x',
+  log2: 'Binary log, log₂ x',
+  working: 'Working',
+  changeOfBase: 'Change of base',
+  check: 'Check',
+  exact: 'Exact',
+  rounded: 'Rounded to 15 significant digits.',
+});

@@ -1,0 +1,82 @@
+/**
+ * Device capture: microphone, camera and screen, recorded with the browser's
+ * own MediaRecorder. No library. See README.md.
+ */
+export {
+  captureProblem,
+  detectCapture,
+  type CaptureEnvironment,
+  type CaptureNeeds,
+  type CaptureSupport,
+} from './detect';
+export {
+  AUDIO_CANDIDATES,
+  SILENT_VIDEO_CANDIDATES,
+  SNIFF_BYTES,
+  VIDEO_CANDIDATES,
+  blobTypeFor,
+  browserTypeSupport,
+  captureFileName,
+  containerOf,
+  extensionFor,
+  pickRecordingFormat,
+  settleFormat,
+  sniffContainer,
+  type Container,
+  type RecordingFormat,
+  type RecordingKind,
+} from './format';
+export {
+  audioConstraints,
+  listDevices,
+  mapCaptureError,
+  openStream,
+  sortDevices,
+  stopStream,
+  videoConstraints,
+  watchDevices,
+  wrapStream,
+  type CaptureDevice,
+  type CaptureHandle,
+  type CaptureSource,
+  type DeviceKind,
+  type DeviceList,
+  type Facing,
+  type OpenDeps,
+  type OpenRequest,
+  type Resolution,
+} from './stream';
+export {
+  ElapsedClock,
+  STOP_GRACE_MS,
+  createRecorder,
+  type MediaRecorderFactory,
+  type MediaRecorderLike,
+  type Recording,
+  type RecorderController,
+  type RecorderOptions,
+  type RecorderState,
+  type StopReason,
+} from './recorder';
+export {
+  MAX_TAP_SIZE,
+  MIN_TAP_SIZE,
+  NO_SOUND_MS,
+  NO_SOUND_NOTICE,
+  SILENCE_DB,
+  SilenceWatch,
+  bytesToSamples,
+  combineStreams,
+  createAudioTap,
+  createLevelMeter,
+  meterFraction,
+  peakOf,
+  recordingToWav,
+  rmsOf,
+  toDbfs,
+  type AudioTap,
+  type Level,
+  type LevelMeter,
+  type MixedStream,
+} from './audio';
+export { MAX_FRAME_PIXELS, MAX_FRAME_SIDE, fitFrame, grabFrame, type FrameSource } from './frame';

@@ -1,0 +1,30 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('media/rotate-flip-video', {
+  rotate: 'Rotate',
+  none: 'None',
+  right: '90° right',
+  half: '180°',
+  left: '90° left',
+  flip: 'Flip',
+  noFlip: 'None',
+  horizontal: 'Left to right',
+  vertical: 'Top to bottom',
+  flipHelp: 'Flipping re-encodes the picture.',
+  how: 'Rotate by',
+  setting: 'Rotation setting',
+  pixels: 'Turning the picture',
+  howHelp:
+    'The setting is instant and lossless, and players follow it; turning the picture re-encodes it, for the few players and sites that ignore the setting.',
+  action: 'Rotate or flip',
+  dropTitle: 'Drop videos here',
+  dropHint: 'MP4 and MOV rotate without re-encoding; flipping needs a browser with WebCodecs',
+  reading: 'Reading the video',
+  checking: 'Checking what this browser can encode',
+  copying: 'Writing the rotation setting',
+  reencoding: 'Re-encoding the picture',
+  reencodingSlow: 'Re-encoding the picture while it plays (slower)',
+  nothingToDo: 'Choose a rotation or a flip first.',
+  length: (length: string) => length,
+  turned: (length: string, degrees: number) => `${length}, shown turned ${degrees}°`,
+});

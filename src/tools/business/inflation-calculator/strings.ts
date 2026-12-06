@@ -1,0 +1,36 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('business/inflation-calculator', {
+  amount: 'Amount today',
+  rate: 'Inflation rate',
+  aYear: '% a year',
+  rateHelp: 'Your own assumption. Use a negative number for deflation.',
+  years: 'Years ahead',
+  yearsUnit: 'years',
+  form: 'Assumptions',
+  result: 'Projection',
+  enterAmount: 'Enter an amount greater than zero.',
+  enterRate: 'Enter an inflation rate.',
+  rateTooLow: 'Prices cannot fall by 100% or more in a year.',
+  rateTooHigh: 'Enter an inflation rate of 1,000% a year or less.',
+  enterYears: 'Enter a number of years greater than zero.',
+  tooManyYears: 'Enter 100 years or fewer.',
+  tooLarge: 'That amount is too large to project.',
+  futureCost: 'Future cost',
+  futureCostHint: (years: string) => `What the same goods cost in ${years}`,
+  realValue: 'Real value of the amount',
+  realValueHint: (years: string) => `What it buys in ${years}, in today's prices`,
+  purchasingPowerLost: 'Purchasing power lost',
+  purchasingPowerGained: 'Purchasing power gained',
+  cumulative: 'Cumulative price change',
+  percent: (value: string) => `${value}%`,
+  yearCount: (count: number) => pluralize(count, 'year'),
+  summary: (amount: string, cost: string, years: string) =>
+    `What ${amount} buys today would cost ${cost} in ${years}.`,
+  byYear: 'Year by year',
+  year: 'Year',
+  priceLevel: 'Cost of the same goods',
+  value: 'Real value',
+  partYearNote: 'The table shows whole years; the headline figures use the exact period entered.',
+});

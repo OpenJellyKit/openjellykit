@@ -1,0 +1,27 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('social/social-image-resizer', {
+  size: 'Size',
+  framing: 'Framing',
+  fillAndCrop: 'Fill and crop',
+  fitInside: 'Fit inside',
+  zoom: 'Zoom',
+  horizontalPosition: 'Horizontal position',
+  verticalPosition: 'Vertical position',
+  background: 'Background',
+  shownWhereverTheImage: 'Shown wherever the image does not cover the frame.',
+  chooseAnImage: 'Choose an image',
+  yourImageFramedAs: (label: string) => `Your image framed as: ${label}`,
+  instagramPostSquare: 'Instagram post, square',
+  instagramPostPortrait: 'Instagram post, portrait',
+  instagramOrTiktokStory: 'Instagram or TikTok story',
+  xPost: 'X post',
+  xHeader: 'X header',
+  facebookPost: 'Facebook post',
+  facebookCover: 'Facebook cover',
+  linkedinPost: 'LinkedIn post',
+  linkedinProfileBanner: 'LinkedIn profile banner',
+  youtubeThumbnail: 'YouTube thumbnail',
+  pinterestPin: 'Pinterest pin',
+  linkPreviewOpenGraph: 'Link preview (Open Graph)',
+});

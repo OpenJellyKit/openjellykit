@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+pnpm-lock.yaml
+src/generated
+public/vendor
+public/notices
+# Written by scripts and kept byte for byte: upstream licence texts and checksums.
+third-party/texts
+third-party/texts.lock.json
+vendor-manifest.json
+playwright-report
+test-results
+coverage
+next-env.d.ts

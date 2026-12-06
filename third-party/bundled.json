@@ -1,0 +1,230 @@
+{
+  "next": {
+    "version": "16.5.0",
+    "title": "Inside Next.js",
+    "summary": "Next.js, the framework the site is built with, carries its own copies of other projects and puts some of them into the scripts every page loads. The browser runs these copies, not the separately installed packages of the same name, so they are listed here with the versions that ship.",
+    "components": [
+      {
+        "id": "react",
+        "name": "react",
+        "version": "19.3.0-canary-89d7b2b4-20261123",
+        "license": "MIT",
+        "role": "The React that runs the site's pages, from next/dist/compiled/react.",
+        "versionSource": "The version string inside next/dist/compiled/react.",
+        "packageTexts": ["dist/compiled/react/LICENSE"],
+        "markers": [
+          {
+            "file": "dist/compiled/react/cjs/react.production.js",
+            "text": "\"19.3.0-canary-89d7b2b4-20261123\""
+          }
+        ]
+      },
+      {
+        "id": "react-dom",
+        "name": "react-dom",
+        "version": "19.3.0-canary-89d7b2b4-20261123",
+        "license": "MIT",
+        "role": "React's renderer for the browser, from next/dist/compiled/react-dom.",
+        "versionSource": "The version string inside next/dist/compiled/react-dom.",
+        "packageTexts": ["dist/compiled/react-dom/LICENSE"],
+        "markers": [
+          {
+            "file": "dist/compiled/react-dom/cjs/react-dom-client.production.js",
+            "text": "\"19.3.0-canary-89d7b2b4-20261123\""
+          }
+        ]
+      },
+      {
+        "id": "scheduler",
+        "name": "scheduler",
+        "version": "0.28.0-canary-89d7b2b4-20261123",
+        "license": "MIT",
+        "role": "React's task scheduler, from next/dist/compiled/scheduler.",
+        "versionSource": "The scheduler version that next/dist/compiled/react-dom/package.json names.",
+        "packageTexts": ["dist/compiled/scheduler/LICENSE"],
+        "markers": [
+          {
+            "file": "dist/compiled/react-dom/package.json",
+            "text": "\"scheduler\": \"0.28.0-canary-89d7b2b4-20261123\""
+          }
+        ]
+      },
+      {
+        "id": "react-server-dom-turbopack",
+        "name": "react-server-dom-turbopack",
+        "version": "19.3.0-canary-89d7b2b4-20261123",
+        "license": "MIT",
+        "role": "The part of React that reads each page's server-rendered data, from next/dist/compiled/react-server-dom-turbopack.",
+        "versionSource": "The version string inside next/dist/compiled/react-server-dom-turbopack.",
+        "packageTexts": ["dist/compiled/react-server-dom-turbopack/LICENSE"],
+        "markers": [
+          {
+            "file": "dist/compiled/react-server-dom-turbopack/cjs/react-server-dom-turbopack-client.browser.development.js",
+            "text": "\"19.3.0-canary-89d7b2b4-20261123\""
+          }
+        ]
+      },
+      {
+        "id": "buffer",
+        "name": "buffer",
+        "version": "5.6.0",
+        "license": "MIT",
+        "role": "Node's Buffer for the browser, from next/dist/compiled/buffer. It contains ieee754 and base64-js.",
+        "versionSource": "The copy in next records no version; packages/next/package.json in the Next.js repository pins buffer 5.6.0 at the tag v16.5.0.",
+        "packageTexts": ["dist/compiled/buffer/LICENSE"],
+        "markers": [{ "file": "dist/compiled/buffer/index.js", "text": "readFloatLE" }]
+      },
+      {
+        "id": "ieee754",
+        "name": "ieee754",
+        "version": "1.2.1",
+        "license": "BSD-3-Clause",
+        "role": "Reads and writes floating-point numbers, as part of buffer.",
+        "versionSource": "The copy in next records no version; the pnpm-lock.yaml of the Next.js repository at the tag v16.5.0 resolves buffer 5.6.0's ieee754 to 1.2.1.",
+        "repository": "https://github.com/feross/ieee754",
+        "ref": "v1.2.1",
+        "refType": "tag",
+        "commit": "b60d148be9cad718f9ff007c211c2427cdc180a4",
+        "texts": ["LICENSE"],
+        "markers": [
+          {
+            "file": "dist/compiled/buffer/index.js",
+            "text": "ieee754. BSD-3-Clause License. Feross Aboukhadijeh"
+          }
+        ]
+      },
+      {
+        "id": "base64-js",
+        "name": "base64-js",
+        "version": "1.5.1",
+        "license": "MIT",
+        "role": "Base64 encoding and decoding, as part of buffer.",
+        "versionSource": "The copy in next records no version; the pnpm-lock.yaml of the Next.js repository at the tag v16.5.0 resolves buffer 5.6.0's base64-js to 1.5.1.",
+        "repository": "https://github.com/beatgammit/base64-js",
+        "ref": "v1.5.1",
+        "refType": "tag",
+        "commit": "f3ea7adb089960fefdba11bf3ec4bd3c907ecf8a",
+        "texts": ["LICENSE"],
+        "markers": [{ "file": "dist/compiled/buffer/index.js", "text": "toByteArray" }]
+      },
+      {
+        "id": "process",
+        "name": "process",
+        "version": "0.11.10",
+        "license": "MIT",
+        "role": "Node's process object for the browser, from next/dist/compiled/process.",
+        "versionSource": "The copy in next records no version; packages/next/package.json in the Next.js repository pins process 0.11.10 at the tag v16.5.0.",
+        "packageTexts": ["dist/compiled/process/LICENSE"],
+        "markers": [
+          { "file": "dist/compiled/process/browser.js", "text": "process.binding is not supported" }
+        ]
+      },
+      {
+        "id": "events",
+        "name": "events",
+        "version": "3.3.0",
+        "license": "MIT",
+        "role": "Node's EventEmitter for the browser, from next/dist/compiled/events.",
+        "versionSource": "The copy in next records no version; packages/next/package.json in the Next.js repository pins events 3.3.0 at the tag v16.5.0.",
+        "packageTexts": ["dist/compiled/events/LICENSE"],
+        "markers": [
+          { "file": "dist/compiled/events/events.js", "text": "MaxListenersExceededWarning" }
+        ]
+      },
+      {
+        "id": "setimmediate",
+        "name": "setimmediate",
+        "version": "1.0.5",
+        "license": "MIT",
+        "role": "Node's setImmediate for the browser, from next/dist/compiled/setimmediate.",
+        "versionSource": "The copy in next records no version; packages/next/package.json in the Next.js repository pins setimmediate 1.0.5 at the tag v16.5.0.",
+        "repository": "https://github.com/YuzuJS/setImmediate",
+        "ref": "1.0.5",
+        "refType": "tag",
+        "commit": "f1ccbfdf09cb93aadf77c4aa749ea554503b9234",
+        "texts": ["LICENSE.txt"],
+        "markers": [
+          { "file": "dist/compiled/setimmediate/setImmediate.js", "text": "function setImmediate" }
+        ]
+      },
+      {
+        "id": "stream-browserify",
+        "name": "stream-browserify",
+        "version": "3.0.0",
+        "license": "MIT",
+        "role": "Node's stream module for the browser, from next/dist/compiled/stream-browserify.",
+        "versionSource": "The copy in next records no version; packages/next/package.json in the Next.js repository pins stream-browserify 3.0.0 at the tag v16.5.0.",
+        "packageTexts": ["dist/compiled/stream-browserify/LICENSE"],
+        "markers": [
+          { "file": "dist/compiled/stream-browserify/index.js", "text": "Stream.Readable" }
+        ]
+      },
+      {
+        "id": "util",
+        "name": "util",
+        "version": "0.12.4",
+        "license": "MIT",
+        "role": "Node's util module for the browser, from next/dist/compiled/util.",
+        "versionSource": "The copy in next records no version; packages/next/package.json in the Next.js repository pins util 0.12.4 at the tag v16.5.0.",
+        "packageTexts": ["dist/compiled/util/LICENSE"],
+        "markers": [
+          { "file": "dist/compiled/util/util.js", "text": "Function(\"return function*() {}\")" }
+        ]
+      },
+      {
+        "id": "core-js",
+        "name": "core-js",
+        "version": "3.38.1",
+        "license": "MIT",
+        "role": "Polyfills for older browsers, in next/dist/build/polyfills/polyfill-nomodule.js. Every page loads it with nomodule, so only a browser without JavaScript modules runs it.",
+        "versionSource": "The version string inside the polyfill file, and the version packages/next-polyfill-nomodule/package.json pins at the tag v16.5.0.",
+        "repository": "https://github.com/zloirock/core-js",
+        "ref": "v3.38.1",
+        "refType": "tag",
+        "commit": "d1e7889678f9d09ee4bb1d6bbd3184462567c730",
+        "texts": ["LICENSE"],
+        "markers": [
+          {
+            "file": "dist/build/polyfills/polyfill-nomodule.js",
+            "text": "core-js/blob/v3.38.1/LICENSE"
+          }
+        ]
+      },
+      {
+        "id": "whatwg-fetch",
+        "name": "whatwg-fetch",
+        "version": "3.0.0",
+        "license": "MIT",
+        "role": "A fetch polyfill, in the same nomodule polyfill file.",
+        "versionSource": "The version packages/next-polyfill-nomodule/package.json pins at the tag v16.5.0.",
+        "repository": "https://github.com/JakeChampion/fetch",
+        "ref": "v3.0.0",
+        "refType": "tag",
+        "commit": "cc84bc284bd2d8eeddaf1c6a68e02e5329482f97",
+        "texts": ["LICENSE"],
+        "markers": [
+          { "file": "dist/build/polyfills/polyfill-nomodule.js", "text": "Network request failed" }
+        ]
+      },
+      {
+        "id": "object-assign",
+        "name": "object-assign",
+        "version": "4.1.1",
+        "license": "MIT",
+        "role": "An Object.assign polyfill, in the same nomodule polyfill file.",
+        "versionSource": "The version packages/next-polyfill-nomodule/package.json pins at the tag v16.5.0.",
+        "repository": "https://github.com/sindresorhus/object-assign",
+        "ref": "v4.1.1",
+        "refType": "tag",
+        "commit": "a89774b252c91612203876984bbd6addbe3b5a0e",
+        "texts": ["license"],
+        "markers": [
+          {
+            "file": "dist/build/polyfills/polyfill-nomodule.js",
+            "text": "Object.assign cannot be called with null or undefined"
+          }
+        ]
+      }
+    ]
+  }
+}

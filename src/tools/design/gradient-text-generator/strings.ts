@@ -1,0 +1,41 @@
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('design/gradient-text-generator', {
+  previewText: 'Preview text',
+  sampleWord: 'Gradient',
+  type: 'Gradient type',
+  linear: 'Linear',
+  radial: 'Radial',
+  conic: 'Conic',
+  angle: 'Angle',
+  angleHelp:
+    'Linear: 0° runs bottom to top, 90° left to right. Conic: where the sweep starts, 0° at the top, turning clockwise.',
+  shape: 'Shape',
+  circle: 'Circle',
+  ellipse: 'Ellipse',
+  stops: 'Colors',
+  two: '2',
+  three: '3',
+  four: '4',
+  color1: 'First color',
+  color2: 'Second color',
+  color3: 'Third color',
+  color4: 'Fourth color',
+  hard: 'Hard color bands',
+  hardHelp: 'Each color fills its own band with no blending.',
+  fallback: 'Fallback color',
+  fallbackHelp: 'Used where the browser cannot clip a background to text.',
+  fontSize: 'Font size',
+  weight: 'Font weight',
+  regular: 'Regular',
+  semibold: 'Semibold',
+  bold: 'Bold',
+  heavy: 'Black',
+  background: 'Background',
+  px: 'px',
+  deg: 'deg',
+  gradientValue: 'Gradient value',
+  alt: (text: string, colors: number) =>
+    `The text “${text}” filled with a gradient of ${colors} colors`,
+});

@@ -1,0 +1,33 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('design/type-scale-generator', {
+  px: 'px',
+  rem: 'rem',
+  base: 'Base font size',
+  baseHelp: 'Step 0: usually your body text size.',
+  ratio: 'Ratio',
+  minorSecond: 'Minor second (1.067)',
+  majorSecond: 'Major second (1.125)',
+  minorThird: 'Minor third (1.2)',
+  majorThird: 'Major third (1.25)',
+  perfectFourth: 'Perfect fourth (1.333)',
+  augmentedFourth: 'Augmented fourth (1.414)',
+  perfectFifth: 'Perfect fifth (1.5)',
+  golden: 'Golden ratio (1.618)',
+  custom: 'Custom',
+  customRatio: 'Custom ratio',
+  above: 'Steps above the base',
+  below: 'Steps below the base',
+  unit: 'Write sizes in',
+  root: 'Root font size',
+  prefix: 'Variable name',
+  prefixHelp:
+    'Lowercase letters, digits and hyphens. Steps are named prefix-0, prefix-1, prefix-n1…',
+  sampleText: 'Preview text',
+  sampleDefault: 'Sphinx of black quartz, judge my vow',
+  stepLabel: (step: string, size: string, px: string) => `Step ${step} · ${size} (${px})`,
+  previewLabel: 'Type scale preview',
+  cssVariables: 'CSS custom properties',
+  scssVariables: 'SCSS variables',
+  jsonTokens: 'Design tokens (JSON)',
+});

@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { synonymGroups } from '@/content/synonyms';
+import { createSearcher, type SearchDoc } from '@/lib/search';
+import { toolId } from '@/lib/tool';
+import { allTools } from './registry';
+
+/*
+ * Phrasings people really typed into the home search that found the wrong tool
+ * or nothing, and that a keyword in the right meta.ts fixes. The matcher itself
+ * (filler words, "2" for "to", popularity) is tested in src/lib/search.test.ts.
+ */
+const docs: SearchDoc[] = allTools.map((tool) => ({
+  id: toolId(tool),
+  title: tool.title,
+  description: tool.description,
+  keywords: [...tool.keywords],
+}));
+const search = createSearcher(docs, synonymGroups);
+
+const PHRASES: [query: string, expected: string][] = [
+  ['how many words', 'text/word-counter'],
+  ['number of words', 'text/word-counter'],
+  ['mp4 to mp3', 'media/video-to-mp3'],
+  ['video to mp3', 'media/video-to-mp3'],
+  ['audio to mp3', 'media/audio-to-mp3'],
+  ['wav to mp3', 'media/wav-to-mp3'],
+  ['m4a to mp3', 'media/m4a-to-mp3'],
+  ['sign pdf', 'pdf/sign-pdf'],
+  ['esign pdf', 'pdf/sign-pdf'],
+  ['add signature to pdf', 'pdf/sign-pdf'],
+  ['redact pdf', 'pdf/redact-pdf'],
+  ['black out text in pdf', 'pdf/redact-pdf'],
+  ['crop image', 'image/batch-crop-to-ratio'],
+  ['crop photo', 'image/batch-crop-to-ratio'],
+];
+
+describe('search phrases fixed by keywords', () => {
+  it.each(PHRASES)('"%s" finds %s first', (query, expected) => {
+    expect(search(query, 3)[0]?.doc.id).toBe(expected);
+  });
+
+  it('documents both WAV and MP3 output on extract-audio-from-video', () => {
+    const tool = allTools.find((entry) => toolId(entry) === 'media/extract-audio-from-video');
+    const faq = tool?.faq.map((item) => item.a).join(' ') ?? '';
+    expect(faq).toContain('Pick MP3 under Save as');
+    expect(faq).toContain('WAV 16-bit stays the default');
+  });
+});

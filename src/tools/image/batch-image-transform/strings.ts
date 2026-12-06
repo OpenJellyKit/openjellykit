@@ -1,0 +1,47 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('image/batch-image-transform', {
+  rotate: 'Rotate',
+  noTurn: 'None',
+  right: '90° right',
+  halfTurn: '180°',
+  left: '90° left',
+  flip: 'Then mirror',
+  noFlip: 'None',
+  horizontal: 'Left to right',
+  vertical: 'Top to bottom',
+  both: 'Both',
+  flipHelp: 'Applied to the picture as it looks after the rotation.',
+  ratio: 'Crop to ratio',
+  original: 'Keep as is',
+  square: '1:1 square',
+  ratioHelp: 'Width to height. Cuts the largest centred area of that shape; nothing is stretched.',
+  padToRatio: 'Pad to ratio',
+  padRatioHelp:
+    'Width to height. Extends the canvas around the whole picture to that shape; nothing is cut or scaled.',
+  reachRatio: 'Reach the ratio by',
+  byCropping: 'Cropping',
+  byPadding: 'Padding out',
+  reachRatioHelp:
+    'Padding keeps the whole picture and extends the canvas to the ratio with the padding colour.',
+  padding: 'Padding',
+  px: 'px',
+  paddingHelp: 'A border of this width added on every side, after cropping.',
+  transparentPadding: 'Transparent padding',
+  paddingColor: 'Padding colour',
+  format: 'Save as',
+  keepFormat: 'Same as input',
+  webp: 'WebP',
+  formatHelp:
+    'Same as input keeps JPEG, PNG, WebP or AVIF where this browser can write it, and uses PNG otherwise.',
+  quality: 'Quality',
+  qualityHelp: 'Lower makes smaller files with more visible compression.',
+  transformImages: 'Transform images',
+  dropImagesHere: 'Drop images here',
+  decoding: 'Opening the image',
+  encoding: 'Saving',
+  dimensions: (width: number, height: number) => `${width} × ${height} px`,
+  dimensionsAnimated: (width: number, height: number) =>
+    `${width} × ${height} px, animated: only the first frame is kept`,
+  badPadding: 'Padding must be a whole number of pixels from 0 to 2000.',
+});

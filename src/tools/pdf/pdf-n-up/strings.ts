@@ -1,0 +1,31 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('pdf/pdf-n-up', {
+  perSheet: 'Pages per sheet',
+  sheet: 'Sheet size',
+  letter: 'Letter',
+  legal: 'Legal',
+  tabloid: 'Tabloid',
+  sameAsPages: 'Same as the first page',
+  orientation: 'Orientation',
+  auto: 'Best fit',
+  portrait: 'Portrait',
+  landscape: 'Landscape',
+  order: 'Page order',
+  across: 'Across, then down',
+  down: 'Down, then across',
+  acrossRtl: 'Across from the right, then down',
+  downRtl: 'Down, then across from the right',
+  margin: 'Sheet margin',
+  gap: 'Gap between pages',
+  mm: 'mm',
+  border: 'Frame each page',
+  action: 'Put pages together',
+  dropTitle: 'Drop a PDF here',
+  reading: 'Reading PDF',
+  placing: (done: number, total: number) => `Sheet ${done} of ${total}`,
+  saving: 'Saving PDF',
+  pageCount: (count: number) => pluralize(count, 'page'),
+  suffix: (perSheet: number) => `${perSheet}-up`,
+});

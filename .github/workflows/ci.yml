@@ -1,0 +1,309 @@
+name: CI
+
+# One build, tested by as many parallel jobs as the catalogue needs.
+#
+#   check       lint, typecheck, unit tests            (no build needed)
+#   build       the static export, page-weight budgets (uploads out/ for the jobs below)
+#   e2e         the default Playwright suite (Chromium), sharded
+#   offline     the reload-offline check for every tool route, sharded
+#   browsers    every route and the tool interaction tests in WebKit (desktop
+#               and iPhone) and Firefox, sharded
+#   analytics   a second build with page-view counting and error reports on, and their tests
+#   ci          passes only if every job above passed; the one check to require
+#
+# The number of shards is computed from the number of tools (scripts/ci-shards.mjs),
+# so this file does not need editing as tools are added.
+#
+# What the browser jobs test: on a pull request, the routes its changes can
+# affect (scripts/e2e-affected.mjs: the tools it touches, the tools that use an
+# engine it touches, their presets, the pages that show a changed tool's card),
+# the site's own pages, and every site-level spec in Chromium; a change to
+# anything shared (src/lib, src/ui, scripts, e2e, configuration, the lockfile…)
+# tests everything. A push to main, a manual run and the nightly sweep
+# (nightly.yml) always test everything. The build job writes the choice to
+# e2e-selection.json, and the browser jobs read it through E2E_SELECTION.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The nightly full sweep (nightly.yml) runs this workflow as it is.
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A newer push to a pull request replaces the run in progress. Runs on main
+  # are left to finish, so every merged commit gets a result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  # Node 24 defaults to a 2 GB V8 heap on ubuntu-latest, which Next.js builds
+  # and tsc can exhaust as the tool catalogue grows.
+  NODE_OPTIONS: '--max-old-space-size=6144'
+
+defaults:
+  run:
+    # Named explicitly so that steps run with `-eo pipefail`: a failing command
+    # on the left of a pipe (`pnpm weight | tee …`) must fail the step.
+    shell: bash
+
+jobs:
+  check:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Lint and format check
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Licence gate
+        run: pnpm licenses:check
+
+      - name: Unit tests
+        run: pnpm test
+
+  build:
+    name: Build and page weight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      e2e: ${{ steps.shards.outputs.e2e }}
+      offline: ${{ steps.shards.outputs.offline }}
+      browsers: ${{ steps.shards.outputs.browsers }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history, so a pull request can be compared with its base.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - name: Restore the build cache
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'next.config.ts') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - name: Build static export
+        run: pnpm build
+
+      - name: Page-weight budgets
+        run: |
+          pnpm --silent weight | tee "$RUNNER_TEMP/weight.txt"
+          {
+            echo '### Page weight'
+            echo '```'
+            cat "$RUNNER_TEMP/weight.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # After the build: which pages show a changed tool's card is read from it.
+      - name: Choose what the browser jobs test
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            node scripts/e2e-affected.mjs --plan --base "origin/$BASE_REF" --out e2e-selection.json | tee "$RUNNER_TEMP/selection.txt"
+          else
+            node scripts/e2e-affected.mjs --plan --full "a $EVENT run always tests everything" --out e2e-selection.json | tee "$RUNNER_TEMP/selection.txt"
+          fi
+          {
+            echo '### What the browser jobs test'
+            echo '```'
+            cat "$RUNNER_TEMP/selection.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Decide how many shards to run
+        id: shards
+        run: node scripts/ci-shards.mjs --selection e2e-selection.json | tee -a "$GITHUB_OUTPUT"
+
+      - name: Upload the selection
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-selection
+          path: e2e-selection.json
+          retention-days: 1
+          if-no-files-found: error
+
+      # The engines under out/vendor are recreated from node_modules by the
+      # jobs that need them, which keeps the artifact small.
+      - name: Upload the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: |
+            out
+            !out/vendor
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e:
+    name: e2e ${{ matrix.shard }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.e2e) }}
+    env:
+      # Written by the build job; the site action downloads it.
+      E2E_SELECTION: e2e-selection.json
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - uses: ./.github/actions/site
+
+      - uses: ./.github/actions/playwright
+
+      - name: End-to-end tests
+        run: pnpm e2e:only --shard=${{ matrix.shard }}
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: traces-e2e-${{ strategy.job-index }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  offline:
+    name: offline ${{ matrix.shard }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.offline) }}
+    env:
+      # Written by the build job; the site action downloads it.
+      E2E_SELECTION: e2e-selection.json
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - uses: ./.github/actions/site
+
+      - uses: ./.github/actions/playwright
+
+      - name: Every tool route reloads offline
+        run: pnpm e2e:offline --shard=${{ matrix.shard }}
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: traces-offline-${{ strategy.job-index }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  browsers:
+    name: browsers ${{ matrix.shard }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.browsers) }}
+    env:
+      # Written by the build job; the site action downloads it.
+      E2E_SELECTION: e2e-selection.json
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - uses: ./.github/actions/site
+
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: webkit firefox
+
+      - name: Every route and tool test in WebKit and Firefox
+        run: pnpm e2e:browsers --shard=${{ matrix.shard }}
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: traces-browsers-${{ strategy.job-index }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  analytics:
+    name: Build with page-view counting and error reports on
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - uses: ./.github/actions/playwright
+        with:
+          browsers: chromium webkit firefox
+
+      # Builds with page-view counting and error reports on, as production on
+      # Vercel does, then checks what the counter and the error reports send,
+      # error reports in every browser engine.
+      - name: Build and test the counter and error reports
+        run: pnpm e2e:analytics
+
+      # The budgets are set against this build: it is the heavier of the two.
+      # Measured even when a test above failed: the build is there either way,
+      # and a failing test once hid budgets exceeded for several pushes.
+      - name: Page-weight budgets
+        if: ${{ !cancelled() && hashFiles('out/index.html') != '' }}
+        run: pnpm --silent weight
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: traces-analytics
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  ci:
+    name: CI
+    if: always()
+    needs: [check, build, e2e, offline, browsers, analytics]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A job did not succeed ($result)."
+              exit 1
+            fi
+          done

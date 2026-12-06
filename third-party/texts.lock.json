@@ -1,0 +1,277 @@
+{
+  "_standard/0BSD.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/0BSD.txt",
+    "bytes": 643,
+    "sha256": "e3f18c71e10d673590eb9856c1d79dd3b4b0d65404efb5e8584dbede7edd608b"
+  },
+  "_standard/Apache-2.0.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Apache-2.0.txt",
+    "bytes": 10280,
+    "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+  },
+  "_standard/BSD-2-Clause.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/BSD-2-Clause.txt",
+    "bytes": 1267,
+    "sha256": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df"
+  },
+  "_standard/BSD-3-Clause.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/BSD-3-Clause.txt",
+    "bytes": 1460,
+    "sha256": "5a93d5831e1297ab10fe643e1a631e83be392896da14ee2951285a79012df69d"
+  },
+  "_standard/CC0-1.0.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/CC0-1.0.txt",
+    "bytes": 7048,
+    "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+  },
+  "_standard/GPL-3.0-or-later.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/GPL-3.0-or-later.txt",
+    "bytes": 34674,
+    "sha256": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0"
+  },
+  "_standard/ISC.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/ISC.txt",
+    "bytes": 737,
+    "sha256": "521c6f0ed8e64736684f89843d16a4df6b4b7449acbcfc6ca6630a3037ca8c53"
+  },
+  "_standard/LGPL-3.0-or-later.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/LGPL-3.0-or-later.txt",
+    "bytes": 42098,
+    "sha256": "996af0513df21f7496288951c41428a03c174e9e4a9d63665c57d670f845ccb1"
+  },
+  "_standard/MIT.txt": {
+    "url": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+    "bytes": 1078,
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  "heif/emscripten/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/67fa4c16496b157a7fc3377afd69ee0445e8a6e3/LICENSE",
+    "bytes": 5093,
+    "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+  },
+  "heif/emscripten/compiler-rt-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/67fa4c16496b157a7fc3377afd69ee0445e8a6e3/system/lib/compiler-rt/LICENSE.TXT",
+    "bytes": 16708,
+    "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+  },
+  "heif/emscripten/libcxx-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/67fa4c16496b157a7fc3377afd69ee0445e8a6e3/system/lib/libcxx/LICENSE.TXT",
+    "bytes": 16703,
+    "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+  },
+  "heif/emscripten/libcxxabi-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/67fa4c16496b157a7fc3377afd69ee0445e8a6e3/system/lib/libcxxabi/LICENSE.TXT",
+    "bytes": 16706,
+    "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+  },
+  "heif/emscripten/musl-COPYRIGHT.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/67fa4c16496b157a7fc3377afd69ee0445e8a6e3/system/lib/libc/musl/COPYRIGHT",
+    "bytes": 6204,
+    "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+  },
+  "heif/libde265/COPYING.txt": {
+    "url": "https://raw.githubusercontent.com/strukturag/libde265/17bb8d9fcea62db8cdeb0fc7ef8d15dbd19a22e4/COPYING",
+    "bytes": 44339,
+    "sha256": "02cc1585a20677992e0ba578fa692635dc193735f2691dc81de924b51c4e8020"
+  },
+  "heif/libheif/COPYING.txt": {
+    "url": "https://raw.githubusercontent.com/strukturag/libheif/413e2a87e6a70b3eccc3a3adc5801179dd2d9e00/COPYING",
+    "bytes": 44366,
+    "sha256": "fa81ce652315b013359d6e8e4744335f31a50c7c192907176d3632f78a3b4596"
+  },
+  "mp3/emscripten/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/7b87f0b97aaf0a213d8d164d042e6bbc53fd0f7a/LICENSE",
+    "bytes": 5093,
+    "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+  },
+  "mp3/emscripten/compiler-rt-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/7b87f0b97aaf0a213d8d164d042e6bbc53fd0f7a/system/lib/compiler-rt/LICENSE.TXT",
+    "bytes": 16708,
+    "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+  },
+  "mp3/emscripten/musl-COPYRIGHT.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/7b87f0b97aaf0a213d8d164d042e6bbc53fd0f7a/system/lib/libc/musl/COPYRIGHT",
+    "bytes": 5927,
+    "sha256": "70ca142d257e2690a1f8eda8a296e64a6d1b16d8aee6784f8ddcf67f3163635d"
+  },
+  "mp3/lame/COPYING.txt": {
+    "url": "https://raw.githubusercontent.com/arseneyr/lame/98db548e8e851defbba3184125ce10725355c332/COPYING",
+    "bytes": 25284,
+    "sha256": "bfe4a52dc4645385f356a8e83cc54216a293e3b6f1cb4f79f5fc0277abf937fd"
+  },
+  "mp3/lame/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/arseneyr/lame/98db548e8e851defbba3184125ce10725355c332/LICENSE",
+    "bytes": 487,
+    "sha256": "7a40cbd8818c57e5285e83c772a459a996d1662c824a879836b97b473c07cae4"
+  },
+  "mp3/lame/README.txt": {
+    "url": "https://raw.githubusercontent.com/arseneyr/lame/98db548e8e851defbba3184125ce10725355c332/README",
+    "bytes": 1715,
+    "sha256": "687ad59451fddafba33340222a5c5820a99b62249d69b25a3667b396bd623d10"
+  },
+  "mp3/wasm-media-encoders/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/arseneyr/wasm-media-encoders/4a45333baadbab312d1cc0911151dfad23157c51/LICENSE",
+    "bytes": 1070,
+    "sha256": "7f766c19bc26ca14d9dad1bf102211f12b0a5c139f66e1132a9867fcfa04bdf0"
+  },
+  "next/base64-js/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/beatgammit/base64-js/f3ea7adb089960fefdba11bf3ec4bd3c907ecf8a/LICENSE",
+    "bytes": 1081,
+    "sha256": "5b37224c080cdcc97c871ada971c224e9926370fe74f11b539aa1cf9f3b1aca1"
+  },
+  "next/core-js/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/zloirock/core-js/d1e7889678f9d09ee4bb1d6bbd3184462567c730/LICENSE",
+    "bytes": 1064,
+    "sha256": "51aff0fa92ac49e01ce6ba0fed992b0a34f8afe15203dd5f38c43f9e88b0167b"
+  },
+  "next/ieee754/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/feross/ieee754/b60d148be9cad718f9ff007c211c2427cdc180a4/LICENSE",
+    "bytes": 1465,
+    "sha256": "18d45466ba3253deae04667e267a91ea8de8548f18c1125264d1c9db28194cc1"
+  },
+  "next/object-assign/license.txt": {
+    "url": "https://raw.githubusercontent.com/sindresorhus/object-assign/a89774b252c91612203876984bbd6addbe3b5a0e/license",
+    "bytes": 1119,
+    "sha256": "6fb9754611c20f6649f68805e8c990e83261f29316e29de9e6cedae607b8634c"
+  },
+  "next/setimmediate/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/YuzuJS/setImmediate/f1ccbfdf09cb93aadf77c4aa749ea554503b9234/LICENSE.txt",
+    "bytes": 1103,
+    "sha256": "c4b4ad3a5746f1f5249a6dd90396ec519264e1bb02e01e48a6522c48a3a97cb4"
+  },
+  "next/whatwg-fetch/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/JakeChampion/fetch/cc84bc284bd2d8eeddaf1c6a68e02e5329482f97/LICENSE",
+    "bytes": 1061,
+    "sha256": "05a4adff1d99954f18ed2ef89d47b4567cdba599635ddbe9393a95b9d48b2643"
+  },
+  "qpdf/emscripten/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5/LICENSE",
+    "bytes": 5093,
+    "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+  },
+  "qpdf/emscripten/compiler-rt-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5/system/lib/compiler-rt/LICENSE.TXT",
+    "bytes": 16708,
+    "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+  },
+  "qpdf/emscripten/libcxx-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5/system/lib/libcxx/LICENSE.TXT",
+    "bytes": 16703,
+    "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+  },
+  "qpdf/emscripten/libcxxabi-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5/system/lib/libcxxabi/LICENSE.TXT",
+    "bytes": 16706,
+    "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+  },
+  "qpdf/emscripten/musl-COPYRIGHT.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5/system/lib/libc/musl/COPYRIGHT",
+    "bytes": 6204,
+    "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+  },
+  "qpdf/libjpeg-turbo/LICENSE.md.txt": {
+    "url": "https://raw.githubusercontent.com/ImageMagick/jpeg-turbo/7aa2a898c564041a24b09d0a6e780aaa632d08d3/LICENSE.md",
+    "bytes": 5213,
+    "sha256": "7d8683a7f048e715e08b4cada8b7f0d9a6ab8afad88ed09c1143ef764ecbc0f2"
+  },
+  "qpdf/libjpeg-turbo/README.ijg.txt": {
+    "url": "https://raw.githubusercontent.com/ImageMagick/jpeg-turbo/7aa2a898c564041a24b09d0a6e780aaa632d08d3/README.ijg",
+    "bytes": 12732,
+    "sha256": "4b7b9f8c03bb8d60270dfd12684e70ab21e4abfd27e73905cd1a7c4cae6f5cdb"
+  },
+  "qpdf/qpdf-wasm/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/neslinesli93/qpdf-wasm/a9a7f0aafa4ce373517fcdb3999e6311e76490c0/LICENSE",
+    "bytes": 746,
+    "sha256": "68f98c117f69f4e2838603ebef2b05187a6fd2a1aefe0d4d4806a8fb5d3407b7"
+  },
+  "qpdf/qpdf/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/856d32c610334855d30e96d25eb5f9636fb62f08/LICENSE.txt",
+    "bytes": 11358,
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "qpdf/qpdf/NOTICE.md.txt": {
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/856d32c610334855d30e96d25eb5f9636fb62f08/NOTICE.md",
+    "bytes": 2729,
+    "sha256": "d590610848429da713cef608a0183dbf3c7726d738c3be6fa5b36c507444b645"
+  },
+  "qpdf/zlib/README.txt": {
+    "url": "https://raw.githubusercontent.com/madler/zlib/21767c654d31d2dccdde4330529775c6c5fd5389/README",
+    "bytes": 5368,
+    "sha256": "fc2c3368901700f0acdeb1d8afeaca5923296768ec6824ecdf627aac396001fd"
+  },
+  "tesseract/emscripten/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/09f52557f0d48b65b8c724853ed8f4e8bf80e669/LICENSE",
+    "bytes": 5093,
+    "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+  },
+  "tesseract/emscripten/compiler-rt-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/09f52557f0d48b65b8c724853ed8f4e8bf80e669/system/lib/compiler-rt/LICENSE.TXT",
+    "bytes": 16708,
+    "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+  },
+  "tesseract/emscripten/libcxx-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/09f52557f0d48b65b8c724853ed8f4e8bf80e669/system/lib/libcxx/LICENSE.TXT",
+    "bytes": 16703,
+    "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+  },
+  "tesseract/emscripten/libcxxabi-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/09f52557f0d48b65b8c724853ed8f4e8bf80e669/system/lib/libcxxabi/LICENSE.TXT",
+    "bytes": 16706,
+    "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+  },
+  "tesseract/emscripten/musl-COPYRIGHT.txt": {
+    "url": "https://raw.githubusercontent.com/emscripten-core/emscripten/09f52557f0d48b65b8c724853ed8f4e8bf80e669/system/lib/libc/musl/COPYRIGHT",
+    "bytes": 6204,
+    "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+  },
+  "tesseract/giflib/COPYING.txt": {
+    "url": "https://raw.githubusercontent.com/mirrorer/giflib/fa37672085ce4b3d62c51627ab3c8cf2dda8009a/COPYING",
+    "bytes": 1088,
+    "sha256": "0c9b7990ecdca88b676db232c226548ac408b279f550d424d996f0d83591dd8e"
+  },
+  "tesseract/leptonica/leptonica-license.txt": {
+    "url": "https://raw.githubusercontent.com/DanBloomberg/leptonica/4af068b56a9674da915debea4ed7e1b9885b17e8/leptonica-license.txt",
+    "bytes": 1521,
+    "sha256": "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806"
+  },
+  "tesseract/libjpeg/README.txt": {
+    "url": "https://raw.githubusercontent.com/LuaDist/libjpeg/6c0fcb8ddee365e7abc4d332662b06900612e923/README",
+    "bytes": 19110,
+    "sha256": "c791da525733040e622ed257c7b096b8f5191b332604ead0c6bc2b54cbd8e0d1"
+  },
+  "tesseract/libpng/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/glennrp/libpng/a37d4836519517bdce6cb9d956092321eca3e73b/LICENSE",
+    "bytes": 5345,
+    "sha256": "33ba4e187d8b0c8d7ab2bc2e522bb095219e03089e9aa0122b4fb9eb2b7de82b"
+  },
+  "tesseract/libtiff/COPYRIGHT.txt": {
+    "url": "https://gitlab.com/libtiff/libtiff/-/raw/b51bb157123264e26d34c09cc673d213aea61fc7/COPYRIGHT",
+    "bytes": 1146,
+    "sha256": "fbd6fed7938541d2c809c0826225fc85e551fdbfa8732b10f0c87e0847acafd7"
+  },
+  "tesseract/libwebp/COPYING.txt": {
+    "url": "https://raw.githubusercontent.com/webmproject/libwebp/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/COPYING",
+    "bytes": 1496,
+    "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+  },
+  "tesseract/libwebp/PATENTS.txt": {
+    "url": "https://raw.githubusercontent.com/webmproject/libwebp/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/PATENTS",
+    "bytes": 1436,
+    "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+  },
+  "tesseract/openlibm/LICENSE.md.txt": {
+    "url": "https://raw.githubusercontent.com/JuliaMath/openlibm/ae2d91698508701c83cab83714d42a1146dccf85/LICENSE.md",
+    "bytes": 5857,
+    "sha256": "b1843fbf5b03f519a5f0a44fce751bdd1022ae7148614923f9d6293e17a18b17"
+  },
+  "tesseract/tesseract/LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/Balearica/tesseract/2a9c1c49c360462733c386d2a44fcd22c4e21411/LICENSE",
+    "bytes": 11358,
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "tesseract/zlib/README.txt": {
+    "url": "https://raw.githubusercontent.com/madler/zlib/21767c654d31d2dccdde4330529775c6c5fd5389/README",
+    "bytes": 5368,
+    "sha256": "fc2c3368901700f0acdeb1d8afeaca5923296768ec6824ecdf627aac396001fd"
+  }
+}

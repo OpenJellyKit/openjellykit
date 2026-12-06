@@ -1,0 +1,37 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('files/batch-image-processor', {
+  resize: 'Resize',
+  keepSize: 'Keep size',
+  fitWithin: 'Fit within',
+  longestSide: 'Longest side',
+  percentage: 'Percentage',
+  maxWidth: 'Max width',
+  maxHeight: 'Max height',
+  longest: 'Longest side',
+  scale: 'Scale',
+  px: 'px',
+  allowEnlarging: 'Enlarge smaller images',
+  saveAs: 'Save as',
+  sameAsOriginal: 'Same as original',
+  webp: 'WebP (not Safari)',
+  quality: 'Quality',
+  archiveName: 'ZIP name',
+  archivePlaceholder: 'processed-images',
+  processAll: 'Process all',
+  dropTitle: 'Drop the images to process',
+  dropHint: 'JPEG, PNG, WebP, GIF, BMP, AVIF, HEIC and whatever else this browser can open',
+  processing: (done: number, total: number) => `Processed ${done} of ${total}`,
+  zipping: 'Packing the ZIP',
+  couldNotProcess: (name: string, reason: string) => `${name}: ${reason}`,
+  noImages: 'Add at least one image.',
+  noPixels: 'That image has no pixels.',
+  enterSize: 'Enter a maximum width, a maximum height or both.',
+  enterLongest: 'Enter the length of the longest side, in pixels.',
+  enterPercent: 'Enter a percentage greater than zero.',
+  tooLarge: (width: number, height: number) =>
+    `The result would be ${width} × ${height} pixels, which is larger than browsers can draw.`,
+  tooLargeDetail: (side: string, megapixels: string) =>
+    `Keep each side under ${side} pixels and the whole image under ${megapixels} megapixels.`,
+  zipFailed: 'The ZIP file could not be created.',
+});

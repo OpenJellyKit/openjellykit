@@ -1,0 +1,36 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('image/batch-crop-to-ratio', {
+  ratio: 'Aspect ratio',
+  square: '1:1 square',
+  portrait45: '4:5 portrait post',
+  classic43: '4:3',
+  photo32: '3:2 photo',
+  wide169: '16:9 widescreen',
+  story916: '9:16 story',
+  portrait23: '2:3 portrait',
+  portrait34: '3:4 portrait',
+  custom: 'Custom',
+  ratioWidth: 'Ratio width',
+  ratioHeight: 'Ratio height',
+  ratioHelp: 'Any proportions, decimals allowed: 1.91 by 1 for a link preview.',
+  focusX: 'Keep across',
+  focusY: 'Keep down',
+  focusXHelp: '0 keeps the left edge, 50 the centre, 100 the right edge.',
+  focusYHelp: '0 keeps the top, 50 the centre, 100 the bottom.',
+  percent: '%',
+  saveAs: 'Save as',
+  sameAsOriginal: 'Same as original',
+  webp: 'WebP',
+  quality: 'Quality',
+  cropAll: 'Crop all',
+  dropImages: 'Drop images here',
+  dropHint: 'Each picture is cropped, never stretched; GIF, BMP, HEIC and TIFF come out as PNG',
+  badRatio: 'Enter a ratio with both sides greater than 0.',
+  ratioTooExtreme: (width: number, height: number) =>
+    `A ${width} × ${height} px picture is too small to crop to that ratio.`,
+  ratioTooExtremeHelp: 'At least one pixel must be left on each side.',
+  dimensions: (width: number, height: number) => `${width} × ${height} px`,
+  animated: (width: number, height: number) =>
+    `Animated, ${width} × ${height} px: only the first frame is kept`,
+});

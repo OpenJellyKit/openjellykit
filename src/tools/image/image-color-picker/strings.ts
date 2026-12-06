@@ -1,0 +1,35 @@
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('image/image-color-picker', {
+  sampleSize: 'Sample',
+  onePixel: '1 pixel',
+  average3: '3 × 3 average',
+  average5: '5 × 5 average',
+  sampleHelp: 'An average evens out noise and JPEG speckle in photos.',
+  dropAnImage: 'Drop an image to pick colours from',
+  useSample: 'Use a sample picture',
+  removeImage: 'Remove image',
+  sampleName: 'Sample gradient',
+  picture: 'Picture',
+  pictureLabel: (name: string) =>
+    `${name}. Click, tap or drag to pick a colour; arrow keys move one pixel, with Shift ten.`,
+  loupe: 'Magnifier',
+  loupeLabel: (x: number, y: number) => `Magnified pixels around ${x}, ${y}`,
+  color: 'Colour',
+  swatchLabel: (hex: string) => `Picked colour ${hex}`,
+  emptyTitle: 'No colour picked yet',
+  emptyHint: 'Click or tap anywhere on the picture, or focus it and use the arrow keys.',
+  noImageTitle: 'No image yet',
+  noImageHint: 'Drop, paste or choose a picture. It stays on this device.',
+  picked: (hex: string, x: number, y: number) => `${hex} at ${x}, ${y}`,
+  hex: 'HEX',
+  rgb: 'RGB',
+  hsl: 'HSL',
+  alpha: 'Opacity',
+  position: 'Position',
+  positionValue: (x: number, y: number) => `x ${x}, y ${y}`,
+  footer: (name: string, width: number, height: number) => `${name} · ${width} × ${height} px`,
+  percent: (value: number) => `${value}%`,
+  loading: 'Opening the image',
+});

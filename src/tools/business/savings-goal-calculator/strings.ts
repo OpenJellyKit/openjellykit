@@ -1,0 +1,50 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('business/savings-goal-calculator', {
+  formTitle: 'Goal',
+  resultTitle: 'Plan',
+  goal: 'Savings goal',
+  current: 'Saved so far',
+  annualRate: 'Interest rate',
+  aYear: '% a year',
+  rateHelp: 'Compounded monthly. Use 0 for cash that earns nothing.',
+  solveFor: 'Work out',
+  solveDeposit: 'Monthly deposit',
+  solveTime: 'Time needed',
+  years: 'Reach it within',
+  yearsUnit: 'years',
+  monthlyDeposit: 'Monthly deposit',
+  depositHelp: 'Paid in at the end of every month.',
+  enterAGoal: 'Enter a savings goal greater than zero.',
+  negativeSaved: 'The amount saved so far cannot be negative.',
+  negativeDeposit: 'The monthly deposit cannot be negative.',
+  negativeRate: 'The interest rate cannot be negative.',
+  rateTooHigh: 'Enter an interest rate of 100% a year or less.',
+  enterATime: 'Enter a time longer than zero.',
+  timeTooLong: 'Enter a time of 100 years or less.',
+  neverReached:
+    'With these figures the balance never grows. Enter a monthly deposit, or an interest rate if you have savings already.',
+  tooFar: 'At this deposit and rate the goal is more than 100 years away. Try a larger deposit.',
+  alreadyThere: 'What you have saved already meets this goal.',
+  interestAlone:
+    'What you have saved reaches the goal on interest alone in that time, with no deposits.',
+  depositNeeded: 'Monthly deposit needed',
+  timeNeeded: 'Time to reach the goal',
+  months: (count: number) => pluralize(count, 'month'),
+  yearCount: (count: number) => pluralize(count, 'year'),
+  yearsAndMonths: (years: string, months: string) => `${years} ${months}`,
+  monthCountHint: (count: string) => `${count} deposits`,
+  totalDeposited: 'Total paid in',
+  depositedHint: (current: string, deposits: string) =>
+    `${current} saved + ${deposits} in deposits`,
+  interestEarned: 'Interest earned',
+  finalBalance: 'Balance at the end',
+  yearByYear: 'Year by year',
+  yearColumn: 'Year',
+  depositedColumn: 'Paid in to date',
+  interestColumn: 'Interest that year',
+  balanceColumn: 'Balance',
+  partYear: (year: number, months: number) => `${year} (${months} mo)`,
+});

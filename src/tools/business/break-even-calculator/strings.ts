@@ -1,0 +1,37 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('business/break-even-calculator', {
+  fixedCosts: 'Fixed costs',
+  fixedHelp: 'Costs that do not change with volume over the period: rent, salaries, software.',
+  price: 'Selling price per unit',
+  variableCost: 'Variable cost per unit',
+  variableHelp: 'What each extra unit costs to make or deliver: materials, fees, shipping.',
+  targetProfit: 'Target profit',
+  targetHelp: 'Optional. The profit you want on top of breaking even.',
+  form: 'Costs and price',
+  result: 'Break-even point',
+  enterFixed: 'Enter fixed costs of zero or more.',
+  enterPrice: 'Enter a selling price greater than zero.',
+  enterVariable: 'Enter a variable cost of zero or more.',
+  enterTarget: 'Enter a target profit of zero or more.',
+  noMargin:
+    'The selling price must be higher than the variable cost, or no amount of sales covers the fixed costs.',
+  tooLarge: 'Those amounts are too large to calculate.',
+  unitsToBreakEven: 'Units to break even',
+  unitsHint: (exact: string) => `Exactly ${exact}, rounded up to whole units`,
+  revenueToBreakEven: 'Revenue to break even',
+  contribution: 'Contribution per unit',
+  contributionRatio: 'Contribution margin ratio',
+  forTarget: 'To reach the target profit',
+  unitsNeeded: 'Units needed',
+  revenueNeeded: 'Revenue needed',
+  summary: (units: string, revenue: string) =>
+    `Sell ${units} units (${revenue} in revenue) to cover all costs.`,
+  percent: (value: string) => `${value}%`,
+  atVolumes: 'Profit at other volumes',
+  units: 'Units sold',
+  share: 'Share of break-even',
+  revenue: 'Revenue',
+  totalCost: 'Total cost',
+  profit: 'Profit or loss',
+});

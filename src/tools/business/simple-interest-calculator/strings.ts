@@ -1,0 +1,41 @@
+import { formatNumber } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('business/simple-interest-calculator', {
+  formTitle: 'Loan or deposit',
+  resultTitle: 'Interest',
+  principal: 'Principal',
+  annualRate: 'Interest rate',
+  aYear: '% a year',
+  term: 'Time',
+  termUnit: 'Time in',
+  days: 'Days',
+  months: 'Months',
+  years: 'Years',
+  dayBasis: 'Days in a year',
+  dayBasisHelp: 'Most deposits and loans use 365. Some money-market and commercial loans use 360.',
+  basis365: '365 (actual)',
+  basis360: '360 (banker’s year)',
+  negativePrincipal: 'The principal cannot be negative.',
+  negativeRate: 'The interest rate cannot be negative.',
+  rateTooHigh: 'Enter an interest rate of 1,000% a year or less.',
+  negativeTerm: 'The time cannot be negative.',
+  termTooLong: 'Enter a time of 100 years or less.',
+  tooLarge: 'Those figures are too large to calculate.',
+  interest: 'Simple interest',
+  finalAmount: 'Final amount',
+  finalHint: (principal: string, interest: string) => `${principal} + ${interest} interest`,
+  details: 'Details',
+  timeInYears: 'Time in years',
+  perYear: 'Interest per year',
+  perMonth: 'Interest per month',
+  perDay: (basis: number) => `Interest per day (${basis}-day year)`,
+  compoundedYearly: 'If it compounded yearly instead',
+  compoundedHint: (difference: string) => `${difference} more than simple interest`,
+  workingTitle: 'Working',
+  working: (principal: string, rate: string, years: string, interest: string) =>
+    `${principal} × ${rate}% × ${years} years = ${interest}`,
+  yearsValue: (value: number) => formatNumber(value, 6),
+  rateValue: (value: number) => formatNumber(value, 6),
+});

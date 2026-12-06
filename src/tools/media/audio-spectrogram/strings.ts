@@ -1,0 +1,58 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('media/audio-spectrogram', {
+  windowSize: 'Window size',
+  windowHelp:
+    'Larger windows separate close frequencies better; smaller ones show quick changes more sharply.',
+  samples: (size: string) => `${size} samples`,
+  scale: 'Frequency scale',
+  logScale: 'Logarithmic',
+  linearScale: 'Linear',
+  colorMap: 'Colours',
+  ember: 'Ember',
+  ocean: 'Ocean',
+  gray: 'Grey',
+  paper: 'Paper',
+  range: 'Range',
+  rangeHelp: 'How far below full scale the quietest colour reaches.',
+  db: 'dB',
+  upper: 'Highest frequency',
+  upperFull: 'Half the sample rate',
+  khz: (value: number) => `${value} kHz`,
+  options: 'Options',
+  picture: 'Spectrogram',
+  readout: 'Readout',
+  dropTitle: 'Drop an audio file here',
+  dropHint: 'MP3, WAV, M4A, FLAC, Ogg and other formats your browser plays',
+  changeFile: 'Choose another file',
+  trySample: 'Try a sample sound',
+  sampleName: 'sample-sweep.wav',
+  decoding: 'Reading the audio',
+  analysing: 'Calculating the spectrum',
+  downloadPng: 'Download PNG',
+  emptyTitle: 'No audio yet',
+  emptyText: 'Choose an audio file to see its frequencies over time.',
+  pictureAlt: (name: string, from: string, to: string) =>
+    `Spectrogram of ${name}: time runs left to right, frequency from ${from} at the bottom to ${to} at the top, brighter is louder`,
+  hz: (value: string) => `${value} Hz`,
+  kHzLabel: (value: string) => `${value}k`,
+  secondsLabel: (value: string) => `${value}s`,
+  strongest: 'Strongest frequency',
+  nearestNote: 'Nearest note',
+  noteName: (name: string, octave: number, cents: number) =>
+    cents === 0
+      ? `${name}${octave}`
+      : `${name}${octave} ${cents > 0 ? '+' : '−'}${Math.abs(cents)} cents`,
+  levelOf: (db: string) => `${db} dBFS on average`,
+  length: 'Length',
+  sampleRate: 'Sample rate',
+  channels: 'Channels',
+  resolution: 'Frequency resolution',
+  timeStep: 'Time per column',
+  ms: (value: string) => `${value} ms`,
+  summary: (frequency: string, note: string) => `Strongest frequency ${frequency} Hz (${note})`,
+  silent: 'This audio is silent, so there is no strongest frequency.',
+  mixedNote: 'All channels are mixed together before measuring.',
+  upperAboveNyquist: (limit: string) =>
+    `This file holds frequencies only up to ${limit} Hz, so the picture stops there.`,
+});

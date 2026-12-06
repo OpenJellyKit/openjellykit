@@ -1,0 +1,45 @@
+import { defineStrings } from '@/lib/strings';
+import { formatNumber, pluralize } from '@/lib/format';
+
+export const s = defineStrings('text/markdown-link-extractor', {
+  show: 'Show',
+  showAll: 'Everything',
+  showLinks: 'Links',
+  showImages: 'Images',
+  unique: 'Each target once',
+  uniqueHelp: 'Lists the first use of each address and hides repeats.',
+  inputLabel: 'Markdown',
+  inputPlaceholder: 'Paste Markdown to list its links and images',
+  resultTitle: 'Links',
+  emptyHint: 'Paste Markdown or open a .md file to list every link and image in it.',
+  fileTitle: 'Or open a Markdown file',
+  couldNotRead: 'This Markdown could not be read.',
+  tooDeep: 'It is nested too deeply (quotes or lists inside each other thousands of times).',
+  kindInline: 'Link',
+  kindReference: 'Reference link',
+  kindAutolink: 'Autolink',
+  kindImage: 'Image',
+  kindReferenceImage: 'Reference image',
+  colType: 'Type',
+  colText: 'Text',
+  colTarget: 'Target',
+  colTitle: 'Title',
+  colLabel: 'Label',
+  colUses: 'Uses',
+  statLinks: 'Links',
+  statImages: 'Images',
+  statTargets: 'Distinct targets',
+  statDefinitions: 'Definitions',
+  unusedHint: (count: number) => `${formatNumber(count)} unused`,
+  found: (links: number, images: number) =>
+    `Found ${pluralize(links, 'link')} and ${pluralize(images, 'image')}.`,
+  noneFound: 'No links or images found.',
+  noneOfKind: 'Nothing of this type. Choose "Everything" to see the rest.',
+  listTitle: 'Every link and image',
+  definitionsTitle: 'Reference definitions',
+  csvTitle: 'CSV',
+  firstRows: (shown: number, total: number) =>
+    `Showing the first ${formatNumber(shown)} of ${formatNumber(total)} rows. The CSV below has all of them.`,
+  sample:
+    '# Project notes\n\nRead the [setup guide](https://example.com/docs/setup "Setup") first, then the\n[API reference][api]. Questions go to <mailto:team@example.com>.\n\n![Architecture diagram](images/architecture.png)\n\n- Release checklist: [checklist]\n- Status page: https://status.example.com\n- [![Build status][badge]](https://ci.example.com/project)\n\n| Resource | Link |\n| -------- | ---- |\n| Changelog | [CHANGELOG](./CHANGELOG.md) |\n\n[api]: https://example.com/docs/api\n[checklist]: ./docs/release.md "Release checklist"\n[badge]: https://ci.example.com/badge.svg\n[old-wiki]: https://wiki.example.com\n',
+});

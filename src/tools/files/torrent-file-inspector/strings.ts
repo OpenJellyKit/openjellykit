@@ -1,0 +1,65 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('files/torrent-file-inspector', {
+  dropTitle: 'Drop a .torrent file',
+  dropHint: 'It is read on this device. Nothing is downloaded or uploaded.',
+  resultTitle: 'Torrent',
+  emptyHint: 'Choose a .torrent file to see its name, files, trackers and info hash.',
+  trackersOption: 'Trackers in magnet link',
+  trackersHelp: 'Without them a client finds peers through the DHT only.',
+
+  emptyFile: 'This file is empty.',
+  notBencode: 'This is not a valid torrent file: its contents are not bencoded data.',
+  atByte: (position: number) => `The structure breaks at byte ${position}.`,
+  numberTooLarge: 'This torrent stores a number too large to be a real size or count.',
+  tooDeep: 'This torrent nests folders or lists more deeply than any real torrent does.',
+  notTorrent: 'This is bencoded data, but not a torrent: it does not start with a dictionary.',
+  noInfo: 'This file has no info dictionary, so it does not describe any content.',
+  noPieceLength: 'This torrent does not say how large its pieces are.',
+  noPieces: 'This torrent has neither v1 piece hashes nor a v2 file tree.',
+  badPieces:
+    'The piece hashes of this torrent are cut short: their length is not a multiple of 20 bytes.',
+  noFiles: 'This torrent lists no files.',
+  negativeSize: 'This torrent gives a file a negative size.',
+  noCrypto: 'This browser cannot compute SHA hashes here, so the info hash is unavailable.',
+
+  totalSize: 'Total size',
+  files: 'Files',
+  pieces: 'Pieces',
+  eachPiece: (size: string) => `${size} each`,
+  pieceSizeHint: 'Piece size (v2 hashes each file separately)',
+  name: 'Name',
+  unnamed: '(no name)',
+  infoHashV1: 'Info hash (v1, SHA-1)',
+  infoHashV2: 'Info hash (v2, SHA-256)',
+  version: 'Format',
+  versionName: (version: 'v1' | 'v2' | 'hybrid') =>
+    version === 'v1' ? 'BitTorrent v1' : version === 'v2' ? 'BitTorrent v2' : 'Hybrid (v1 and v2)',
+  pieceSize: 'Piece size',
+  privateLabel: 'Private',
+  privateHint: 'Clients should use only the listed trackers: no DHT, no peer exchange.',
+  yes: 'Yes',
+  no: 'No',
+  createdBy: 'Created by',
+  createdOn: 'Created on',
+  utcDate: (date: string) => `${date} UTC`,
+  comment: 'Comment',
+  source: 'Source',
+  details: 'Details',
+  magnet: 'Magnet link',
+  trackers: 'Trackers',
+  tier: 'Tier',
+  address: 'Address',
+  noTrackers: 'This torrent lists no trackers. Clients find peers through the DHT instead.',
+  webSeeds: 'Web seeds',
+  fileList: 'Files',
+  path: 'Path',
+  size: 'Size',
+  moreFiles: (count: number) => `${pluralize(count, 'more file')} not listed.`,
+  paddingNote: (count: number) =>
+    `${pluralize(count, 'padding file')} left out: filler that aligns pieces, which clients do not save.`,
+  summary: (name: string, files: number, size: string) =>
+    `“${name}”: ${pluralize(files, 'file')}, ${size} in all.`,
+});

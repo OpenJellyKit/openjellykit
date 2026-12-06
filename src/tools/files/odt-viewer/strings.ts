@@ -1,0 +1,96 @@
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('files/odt-viewer', {
+  dropTitle: 'Drop an .odt document',
+  dropHint:
+    'OpenDocument text from LibreOffice, OpenOffice, Google Docs or Word. Read on this device.',
+  loadSample: 'Open a sample document',
+  clear: 'Close document',
+  reading: 'Reading the document…',
+  readingFile: (name: string) => `Reading ${name}…`,
+  document: 'Document',
+  emptyTitle: 'No document open',
+  emptyText: 'Drop an .odt file above, or open the sample, to read it here and save its text.',
+  emptyDocument: 'This document has no text in it.',
+  copyText: 'Copy text',
+  copyWhat: 'the document text',
+  downloadText: 'Save as text',
+  downloadHtml: 'Save as HTML',
+  details: 'Details',
+  opened: (name: string, words: string) => `Opened ${name}: ${words} words.`,
+  untitled: 'Document',
+
+  properties: 'Properties',
+  title: 'Title',
+  subject: 'Subject',
+  author: 'Author',
+  created: 'Created',
+  modified: 'Last saved',
+  generator: 'Written by',
+  pages: 'Pages (as last saved)',
+  contents: 'Contents',
+  words: 'Words',
+  characters: 'Characters (without spaces)',
+  paragraphs: 'Paragraphs',
+  headings: 'Headings',
+  lists: 'Lists',
+  tables: 'Tables',
+  images: 'Images',
+  notes: 'Footnotes and endnotes',
+  links: 'Links',
+  comments: 'Comments',
+
+  image: '[Image]',
+  imageNamed: (name: string) => `[Image: ${name}]`,
+  imagesNote:
+    'Images are not shown; each is marked where it stands in the text. A zip tool can extract them from the Pictures folder of the .odt.',
+  commentsNote: 'Comments in the margin are counted but not shown.',
+  truncatedNote:
+    'A table repeats rows or cells more than 1,000 times (or holds over 200,000 cells), so only the first of them are shown.',
+
+  kindSpreadsheet: 'spreadsheet (.ods)',
+  kindPresentation: 'presentation (.odp)',
+  kindDrawing: 'drawing (.odg)',
+  kindFormula: 'formula (.odf)',
+  kindChart: 'chart (.odc)',
+  kindDatabase: 'database (.odb)',
+
+  emptyFile: 'This file is empty.',
+  notZip:
+    'This is not an OpenDocument file. An .odt is a zip package, and this file does not start like one.',
+  damaged: 'The document could not be unpacked. The file is damaged or not a complete .odt.',
+  partTooLarge:
+    'The text of this document is over 48 MB once unpacked, more than this tool can show.',
+  otherKind: (kind: string) =>
+    `This is an OpenDocument ${kind}, not a text document. This tool reads .odt text documents.`,
+  notOdf: 'This zip file is not an OpenDocument text document.',
+  encrypted:
+    'This document is protected with a password. Open it in your word processor and save a copy without one.',
+  noContent: 'This package has no document text (content.xml) in it.',
+  badXml: (part: string) => `The ${part} part of this document is not well-formed XML.`,
+
+  sampleTitle: 'Harbour cleanup: volunteer briefing',
+  sampleIntro:
+    'Thank you for joining the spring cleanup. This briefing covers where to meet, what to bring and how the day will run.',
+  sampleMeetHeading: 'Where to meet',
+  sampleMeet: 'We gather at the north slipway at 8:30. Look for the',
+  sampleMeetBold: 'green flags',
+  sampleMeetEnd: 'by the ferry ticket office.',
+  sampleBringHeading: 'What to bring',
+  sampleBring1: 'Sturdy boots that can get wet',
+  sampleBring2: 'Gloves (spares are available)',
+  sampleBring3: 'A refillable water bottle',
+  sampleScheduleHeading: 'Schedule',
+  sampleTime: 'Time',
+  sampleActivity: 'Activity',
+  sampleRow1Time: '08:30',
+  sampleRow1: 'Sign-in and safety talk',
+  sampleRow2Time: '09:00',
+  sampleRow2: 'Shoreline sweep in teams of four',
+  sampleRow3Time: '12:00',
+  sampleRow3: 'Sorting and weighing what was collected',
+  sampleClosing: 'Children under 16 need a signed consent form.',
+  sampleNote: 'Forms are handed out at sign-in and can be returned on the day.',
+  sampleAuthor: 'Volunteer desk',
+});

@@ -1,0 +1,110 @@
+import { formatBytes } from '@/lib/format';
+import { defineStrings, plural } from '@/lib/strings';
+
+export const s = defineStrings('media/add-text-to-video', {
+  // Caption fields
+  text: 'Text',
+  textPlaceholder: 'Type a caption. Line breaks are kept.',
+  start: 'From',
+  end: 'Until',
+  endPlaceholder: 'End of video',
+  timeHelp:
+    'For example 5, 0:05 or 1:02.5. The caption shows from its first time until its second.',
+  position: 'Position',
+  topLeft: 'Top left',
+  top: 'Top',
+  topRight: 'Top right',
+  left: 'Left',
+  center: 'Centre',
+  right: 'Right',
+  bottomLeft: 'Bottom left',
+  bottom: 'Bottom',
+  bottomRight: 'Bottom right',
+  moveRight: 'Move right',
+  moveDown: 'Move down',
+  moveHelp: 'In percent of the picture’s width or height; below 0 moves left or up.',
+  percent: '%',
+  size: 'Text size',
+  sizeHelp: 'Height of a line of text, in percent of the picture’s height.',
+  font: 'Font',
+  sans: 'Sans serif',
+  serif: 'Serif',
+  mono: 'Monospace',
+  display: 'Display',
+  handwriting: 'Handwriting',
+  bold: 'Bold',
+  color: 'Text colour',
+  backing: 'Behind the text',
+  outline: 'Outline',
+  box: 'Box',
+  none: 'Nothing',
+  backColor: 'Outline or box colour',
+  boxOpacity: 'Box opacity',
+  // Layout
+  dropTitle: 'Drop a video here',
+  dropHint: 'Captions are drawn into the picture with your device’s fonts. Nothing is uploaded.',
+  chooseAnother: 'Choose another video',
+  opening: 'Reading the video',
+  captions: 'Captions',
+  caption: (n: number) => `Caption ${n}`,
+  addCaption: 'Add a caption',
+  removeCaption: (n: number) => `Remove caption ${n}`,
+  showCaption: (n: number) => `Preview caption ${n}`,
+  captionsLeft: (left: number, most: number) =>
+    plural(left, {
+      zero: `That is the most: ${most} captions.`,
+      one: `1 more caption can be added.`,
+      other: `${left} more captions can be added.`,
+    }),
+  preview: 'Preview',
+  previewAt: 'Preview at',
+  previewHelp: 'Where in the video the preview is taken from.',
+  previewAlt: (time: string, count: number) =>
+    plural(count, {
+      zero: `The frame at ${time}, with no caption on show.`,
+      one: `The frame at ${time}, with 1 caption on show, as it will be saved.`,
+      other: `The frame at ${time}, with ${count} captions on show, as they will be saved.`,
+    }),
+  previewTime: (time: string) => `Frame at ${time}`,
+  previewing: 'Drawing the preview',
+  noPreview: 'This browser cannot show this video, so there is no preview. It may still save it.',
+  fonts:
+    'The text is drawn with the fonts on this device, so the same captions can look a little different on another device.',
+  save: 'Save video',
+  cancel: 'Cancel',
+  checking: 'Checking what this browser can encode',
+  reencoding: 'Drawing the captions and re-encoding the video',
+  reencodingSlow: 'Drawing the captions and re-encoding the video while it plays',
+  result: 'Your video',
+  download: 'Download video',
+  play: 'Play',
+  pause: 'Pause',
+  resultAlt: 'The video with its captions',
+  facts: (length: string, width: number, height: number) =>
+    `${length} · ${width.toLocaleString('en-US')} × ${height.toLocaleString('en-US')}`,
+  done: (bytes: number) => `Ready: ${formatBytes(bytes)}.`,
+  // In the saved file's name.
+  suffix: 'captioned',
+  // Readout
+  length: 'Length',
+  shown: 'Captions',
+  estimate: 'Estimated size',
+  reencoded:
+    'The picture is re-encoded with the captions drawn into it, which loses a little detail.',
+  soundCopied: 'The sound is copied as it is.',
+  soundReencoded: 'The sound is re-encoded.',
+  soundDropped: 'This browser cannot encode this sound here, so the result is silent.',
+  webm: 'This browser cannot write MP4 here, so the video is saved as WebM.',
+  slow: 'This browser reads this file by playing it, which takes as long as the video.',
+  // Errors
+  noText: 'Type the text of at least one caption.',
+  tooManyCaptions: (most: number) => `At most ${most} captions can be added to one video.`,
+  tooLong: (minutes: number) =>
+    `This video is longer than ${minutes} minutes, the most this tool re-encodes. Trim it first.`,
+  startPastEnd: (n: number, length: string) =>
+    `Caption ${n} starts after the video ends, at ${length}.`,
+  emptyRange: (n: number) => `Caption ${n} ends before it starts. Make its second time later.`,
+  noPicture: 'This file has no picture to draw on.',
+  tooTall: (n: number) =>
+    `Caption ${n} is taller than the picture. Shorten it or make its text smaller.`,
+});

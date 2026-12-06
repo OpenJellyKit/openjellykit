@@ -1,0 +1,47 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('calc/add-subtract-days', {
+  calculation: 'Calculation',
+  result: 'Result',
+  startDate: 'Start date',
+  datePlaceholder: 'YYYY-MM-DD',
+  dateHelp: 'Year first, for example 2026-03-14.',
+  direction: 'Direction',
+  add: 'Add (after)',
+  subtract: 'Subtract (before)',
+  amount: 'How many',
+  unit: 'Unit',
+  days: 'Days',
+  weeks: 'Weeks',
+  months: 'Months',
+  years: 'Years',
+  businessDays: 'Business days',
+  weekend: 'Weekend',
+  satSun: 'Saturday and Sunday',
+  friSat: 'Friday and Saturday',
+  sunOnly: 'Sunday only',
+  today: 'Today',
+  wholeNumber: 'Enter a whole number of units.',
+  wholeNumberHint: 'For half a week, use 3 or 4 days instead.',
+  amountDays: (count: number) => pluralize(count, 'day'),
+  amountWeeks: (count: number) => pluralize(count, 'week'),
+  amountMonths: (count: number) => pluralize(count, 'month'),
+  amountYears: (count: number) => pluralize(count, 'year'),
+  amountBusinessDays: (count: number) => pluralize(count, 'business day'),
+  after: (amount: string, start: string, result: string) =>
+    `${amount} after ${start} is ${result}.`,
+  before: (amount: string, start: string, result: string) =>
+    `${amount} before ${start} is ${result}.`,
+  date: 'Date',
+  weekday: 'Day of the week',
+  calendarDays: 'Calendar days apart',
+  details: 'Details',
+  fullDate: 'Full date',
+  isoWeek: 'ISO week',
+  dayOfYear: 'Day of the year',
+  dayOfYearValue: (day: number, total: number) => `${day} of ${total}`,
+  clamped: (day: number) => `The target month has no day ${day}, so its last day is used instead.`,
+  businessNote:
+    'Business days skip the chosen weekend only. Public holidays are counted as working days.',
+});

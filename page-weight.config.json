@@ -1,0 +1,36 @@
+{
+  "about": [
+    "Budgets for the JavaScript a page downloads before anyone interacts with it.",
+    "Enforced by `pnpm weight` (scripts/page-weight.mjs), which is part of `pnpm check` and CI.",
+    "All figures are gzip bytes at level 9; 1 KB is 1024 bytes. See docs/ARCHITECTURE.md, 'Page weight'.",
+    "Each budget is the heaviest page of its kind in the production build (page-view counting on),",
+    "plus roughly 1.5 KB of room. Raise one only together with the measurement that justifies it.",
+    "The end-to-end smoke test also holds each page to these budgets with every script the browser",
+    "fetched before any interaction, including imports that run on mount, which `pnpm weight` cannot see.",
+    "`exceptions` gives one page its own limits; each needs a `why` and is a platform decision."
+  ],
+  "home": {
+    "total": 153600
+  },
+  "category": {
+    "total": 151552
+  },
+  "page": {
+    "total": 163840
+  },
+  "shared": {
+    "total": 151552
+  },
+  "tool": {
+    "total": 195072,
+    "own": 45056,
+    "perToolInCategory": 48
+  },
+  "exceptions": {
+    "/security/password-generator/": {
+      "why": "Scores the password shown on load with the dictionary-aware strength checker (zxcvbn, about 830 KB of word lists), so the crack-time estimate is there without a click. Measured in the browser on 2026-12-04: 993.2 KB in total, 850.3 KB of its own. Remove this exception if the checker moves behind an interaction.",
+      "total": 1019904,
+      "own": 873472
+    }
+  }
+}

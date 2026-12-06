@@ -1,0 +1,16 @@
+{
+  "repository": "https://github.com/spdx/license-list-data",
+  "ref": "v3.29.0",
+  "commit": "31ba1a50e5397e00a304dbadc76531740e89ee48",
+  "licenses": [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "GPL-3.0-or-later",
+    "ISC",
+    "LGPL-3.0-or-later",
+    "MIT"
+  ]
+}

@@ -1,0 +1,52 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('business/depreciation-calculator', {
+  asset: 'Asset',
+  schedule: 'Schedule',
+  cost: 'Cost',
+  costHelp: 'What the asset cost, including delivery and setup.',
+  salvage: 'Salvage value',
+  salvageHelp: 'What you expect it to be worth at the end of its life.',
+  life: 'Useful life',
+  years: 'years',
+  method: 'Method',
+  straightLine: 'Straight line',
+  decliningBalance: 'Declining balance',
+  sumOfYears: 'Sum of the years’ digits',
+  factor: 'Declining rate',
+  factor150: '150% (1.5×)',
+  factor200: '200% (double)',
+  factor250: '250% (2.5×)',
+  factor300: '300% (3×)',
+  switchToStraight: 'Switch to straight line when it gives more',
+  switchHelp: 'Writes the asset down to its salvage value by the end of its life.',
+  firstYearMonths: 'Months in use in the first year',
+  months: 'months',
+  firstYearHelp:
+    '12 for a full first year. Fewer spreads each year of life across two financial years.',
+  enterCost: 'Enter a cost greater than zero.',
+  costTooLarge: 'That cost is too large to calculate.',
+  enterSalvage: 'The salvage value cannot be negative.',
+  salvageAboveCost: 'The salvage value cannot be more than the cost.',
+  enterLife: 'Enter a useful life of 1 to 100 whole years.',
+  enterMonths: 'Enter 1 to 12 whole months for the first year.',
+  firstYear: 'First year',
+  totalDepreciation: 'Total depreciation',
+  finalBookValue: 'Book value at the end',
+  overYears: (count: number) => `Over ${pluralize(count, 'financial year')}`,
+  rates: 'Rates',
+  annualRate: 'Annual rate',
+  straightLineAmount: 'Straight-line amount a year',
+  depreciableBase: 'Depreciable base (cost less salvage)',
+  year: 'Year',
+  depreciation: 'Depreciation',
+  accumulated: 'Accumulated',
+  bookValue: 'Book value at year end',
+  aboveSalvage: (amount: string) =>
+    `Without the switch to straight line, declining balance leaves ${amount} above the salvage value at the end of the asset’s life.`,
+  partialNote: (months: number) =>
+    `Each year of the asset’s life is split ${months}/12 into one financial year and the rest into the next, so the schedule runs one year longer than the life.`,
+  taxNote:
+    'Tax rules (such as MACRS in the United States or capital allowances in the United Kingdom) set their own rates and conventions. Use this schedule for accounting and planning, not as a tax computation.',
+});

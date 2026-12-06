@@ -1,0 +1,647 @@
+{
+  "pdfjs": {
+    "title": "pdf.js",
+    "summary": "The engine that reads and renders PDF files. Its parser is served as a separate file and run in a Web Worker, with fonts, character maps and image decoders loaded when a document needs them.",
+    "packages": [
+      {
+        "name": "pdfjs-dist",
+        "version": "6.5.438",
+        "license": "Apache-2.0",
+        "served": "vendor/pdfjs",
+        "role": "parser worker, fonts, character maps, colour profile and image decoders",
+        "published": "2026-11-01T18:22:21Z",
+        "commit": "0a4153349dc473ba950fc17941c5ca7eda43c1de",
+        "commitSource": "The gitHead that the npm registry records for this package; the upstream tag v6.5.438 points at the same commit."
+      }
+    ],
+    "build": {
+      "repository": "https://github.com/mozilla/pdf.js",
+      "files": ["gulpfile.mjs", "external"],
+      "commands": {
+        "pdfjs-dist": "npx gulp dist"
+      }
+    },
+    "components": [
+      {
+        "id": "liberation-sans",
+        "name": "Liberation Sans (four font files in standard_fonts/)",
+        "version": "1.07.4",
+        "license": "GPL-2.0 with the Liberation font exception",
+        "licenseNote": "These are the fonts pdf.js substitutes for Helvetica and Arial when a PDF does not embed its own. The version is recorded inside the font files. Liberation 2.0 and later use the SIL Open Font License instead.",
+        "copyleft": true,
+        "repository": "https://github.com/liberationfonts/liberation-1.7-fonts",
+        "ref": "1b25642191bb57c05d128f6a20d9567e3079c2b8",
+        "refType": "commit",
+        "refNote": "the commit that set version 1.07.4 in the font sources (src/*.sfd)",
+        "commit": "1b25642191bb57c05d128f6a20d9567e3079c2b8",
+        "commitDate": "2014-04-21",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "standard_fonts/LICENSE_LIBERATION"
+          }
+        ]
+      },
+      {
+        "id": "foxit-fonts",
+        "name": "Foxit fonts from PDFium (ten font files in standard_fonts/)",
+        "version": "",
+        "license": "BSD-3-Clause",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "standard_fonts/LICENSE_FOXIT"
+          }
+        ]
+      },
+      {
+        "id": "cmaps",
+        "name": "Adobe CMap resources",
+        "version": "",
+        "license": "BSD-3-Clause",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "cmaps/LICENSE"
+          }
+        ]
+      },
+      {
+        "id": "icc",
+        "name": "CGATS001Compat-v2-micro colour profile",
+        "version": "",
+        "license": "CC0-1.0",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "iccs/LICENSE"
+          }
+        ]
+      },
+      {
+        "id": "openjpeg",
+        "name": "OpenJPEG (JPEG 2000 decoder)",
+        "version": "",
+        "license": "BSD-2-Clause",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_OPENJPEG"
+          },
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_PDFJS_OPENJPEG"
+          }
+        ]
+      },
+      {
+        "id": "jbig2",
+        "name": "JBIG2 decoder from PDFium",
+        "version": "",
+        "license": "BSD-3-Clause and Apache-2.0",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_JBIG2"
+          },
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_PDFJS_JBIG2"
+          }
+        ]
+      },
+      {
+        "id": "qcms",
+        "name": "qcms (colour management)",
+        "version": "",
+        "license": "MIT",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_QCMS"
+          },
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_PDFJS_QCMS"
+          }
+        ]
+      },
+      {
+        "id": "quickjs",
+        "name": "QuickJS (script sandbox)",
+        "version": "",
+        "license": "MIT",
+        "packageTexts": [
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_QUICKJS"
+          },
+          {
+            "package": "pdfjs-dist",
+            "path": "wasm/LICENSE_PDFJS_QUICKJS"
+          }
+        ]
+      }
+    ],
+    "markers": [
+      {
+        "text": "Version 1.07.4",
+        "encoding": "utf16be"
+      }
+    ],
+    "markerFiles": [
+      {
+        "package": "pdfjs-dist",
+        "path": "standard_fonts/LiberationSans-Regular.ttf"
+      }
+    ]
+  },
+  "qpdf": {
+    "title": "qpdf, compiled to WebAssembly",
+    "summary": "The engine that encrypts and decrypts PDF files and sets their permissions. It is served as separate files and run in a Web Worker, one job at a time. It was built with qpdf's own encryption code, not an external crypto library.",
+    "packages": [
+      {
+        "name": "@neslinesli93/qpdf-wasm",
+        "version": "0.3.1",
+        "license": "ISC",
+        "served": "vendor/qpdf",
+        "role": "the qpdf program and the script that starts it",
+        "repository": "https://github.com/neslinesli93/qpdf-wasm",
+        "published": "2026-11-03T08:14:10Z",
+        "commit": "a9a7f0aafa4ce373517fcdb3999e6311e76490c0",
+        "commitSource": "The gitHead that the npm registry records for this package; the registry also holds a build provenance attestation for this version that names the same commit."
+      }
+    ],
+    "build": {
+      "repository": "https://github.com/neslinesli93/qpdf-wasm",
+      "files": ["Dockerfile", "build.sh", "shallow-clone.sh", "js", "patches"],
+      "commands": {
+        "@neslinesli93/qpdf-wasm": "docker build . (the Dockerfile runs build.sh)"
+      },
+      "toolchain": "The Docker image emscripten/emsdk:3.1.74"
+    },
+    "markers": ["12.2.0", "libjpeg-turbo version 2.1.1", "QPDFCrypto_native"],
+    "markerFiles": [
+      {
+        "package": "@neslinesli93/qpdf-wasm",
+        "path": "dist/qpdf.wasm"
+      }
+    ],
+    "components": [
+      {
+        "id": "qpdf",
+        "name": "qpdf",
+        "version": "12.2.0",
+        "license": "Apache-2.0",
+        "licenseNote": "Built with qpdf's native crypto provider only; neither GnuTLS nor OpenSSL is linked in. NOTICE.md names the public-domain AES code and the MIT-licensed SHA-2 code that qpdf contains.",
+        "repository": "https://github.com/qpdf/qpdf",
+        "ref": "v12.2.0",
+        "refType": "tag",
+        "commit": "856d32c610334855d30e96d25eb5f9636fb62f08",
+        "texts": ["LICENSE.txt", "NOTICE.md"]
+      },
+      {
+        "id": "qpdf-wasm",
+        "name": "qpdf-wasm build scripts and JavaScript glue",
+        "version": "0.3.1",
+        "license": "ISC",
+        "repository": "https://github.com/neslinesli93/qpdf-wasm",
+        "ref": "a9a7f0aafa4ce373517fcdb3999e6311e76490c0",
+        "refType": "commit",
+        "commit": "a9a7f0aafa4ce373517fcdb3999e6311e76490c0",
+        "texts": ["LICENSE"]
+      },
+      {
+        "id": "zlib",
+        "name": "zlib",
+        "version": "1.2.12",
+        "license": "Zlib",
+        "licenseNote": "This version of zlib has no separate license file; its license is the copyright notice in README.",
+        "repository": "https://github.com/madler/zlib",
+        "ref": "v1.2.12",
+        "refType": "tag",
+        "commit": "21767c654d31d2dccdde4330529775c6c5fd5389",
+        "texts": ["README"]
+      },
+      {
+        "id": "libjpeg-turbo",
+        "name": "libjpeg-turbo",
+        "version": "2.1.1",
+        "license": "IJG AND BSD-3-Clause",
+        "licenseNote": "LICENSE.md explains which parts each license covers; it also names the zlib License for the SIMD extensions, which this build leaves out (WITH_SIMD=0).",
+        "repository": "https://github.com/ImageMagick/jpeg-turbo",
+        "ref": "7aa2a898c564041a24b09d0a6e780aaa632d08d3",
+        "refType": "commit",
+        "refNote": "the commit the build pins, in ImageMagick's copy of libjpeg-turbo; its CMakeLists.txt sets version 2.1.1",
+        "commit": "7aa2a898c564041a24b09d0a6e780aaa632d08d3",
+        "texts": ["LICENSE.md", "README.ijg"]
+      },
+      {
+        "id": "emscripten",
+        "name": "Emscripten runtime (musl libc, libc++, libc++abi, compiler-rt)",
+        "version": "3.1.74",
+        "license": "MIT OR NCSA; musl: MIT; LLVM libraries: Apache-2.0 WITH LLVM-exception",
+        "repository": "https://github.com/emscripten-core/emscripten",
+        "ref": "3.1.74",
+        "refType": "tag",
+        "commit": "1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5",
+        "texts": [
+          "LICENSE",
+          {
+            "path": "system/lib/libc/musl/COPYRIGHT",
+            "as": "musl-COPYRIGHT.txt"
+          },
+          {
+            "path": "system/lib/libcxx/LICENSE.TXT",
+            "as": "libcxx-LICENSE.txt"
+          },
+          {
+            "path": "system/lib/libcxxabi/LICENSE.TXT",
+            "as": "libcxxabi-LICENSE.txt"
+          },
+          {
+            "path": "system/lib/compiler-rt/LICENSE.TXT",
+            "as": "compiler-rt-LICENSE.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "tesseract": {
+    "title": "Tesseract OCR, compiled to WebAssembly",
+    "packages": [
+      {
+        "name": "tesseract.js",
+        "version": "7.0.0",
+        "license": "Apache-2.0",
+        "served": "vendor/tesseract",
+        "role": "worker script that loads the engine",
+        "repository": "https://github.com/naptha/tesseract.js",
+        "published": "2025-12-15T03:37:59Z",
+        "commit": "42eae669e4b3a66429d8516f078912cc747a89df",
+        "commitSource": "The gitHead that the npm registry records for this package; the upstream tag v7.0.0 points at the same commit."
+      },
+      {
+        "name": "tesseract.js-core",
+        "version": "7.0.0",
+        "served": "vendor/tesseract/core",
+        "role": "recognition engine",
+        "published": "2025-12-15T02:37:00Z",
+        "commit": "acffef2b66eb44a31df297e11d905f4b39001068",
+        "commitSource": "The gitHead that the npm registry records for this package; the upstream tag v7.0.0 points at the same commit.",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "@tesseract.js-data/eng",
+        "version": "1.0.0",
+        "license": "MIT",
+        "licenseNote": "The package declares MIT and contains no license file, so LICENSE.txt is the standard text of that license. The package holds English trained data for Tesseract; the Tesseract project publishes its trained data under Apache-2.0.",
+        "served": "vendor/tesseract/lang",
+        "role": "English language data",
+        "repository": "https://github.com/naptha/tessdata",
+        "published": "2023-09-04T21:40:47Z",
+        "commit": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
+        "commitSource": "The gitHead that the npm registry records for this package.",
+        "licenseText": "_standard/MIT.txt",
+        "extraTexts": [
+          {
+            "text": "_standard/Apache-2.0.txt",
+            "as": "LICENSE.tessdata.txt",
+            "what": "the standard text of the Apache License 2.0."
+          }
+        ]
+      }
+    ],
+    "build": {
+      "repository": "https://github.com/naptha/tesseract.js-core",
+      "files": ["build-with-docker.sh", "build.sh", "build-scripts", "javascript", ".gitmodules"],
+      "commands": {
+        "tesseract.js-core": "bash build-with-docker.sh"
+      },
+      "toolchain": "The Docker image emscripten/emsdk:4.0.15"
+    },
+    "markers": ["5.1.0-288-g2a9c1", "leptonica-%d.%d.%d", "1.2.12", "1.6.38.git"],
+    "components": [
+      {
+        "id": "tesseract",
+        "name": "Tesseract (fork with WebAssembly changes)",
+        "version": "5.3.0",
+        "license": "Apache-2.0",
+        "repository": "https://github.com/Balearica/tesseract",
+        "ref": "third_party/tesseract",
+        "refType": "submodule",
+        "commit": "2a9c1c49c360462733c386d2a44fcd22c4e21411",
+        "texts": ["LICENSE"]
+      },
+      {
+        "id": "leptonica",
+        "name": "Leptonica",
+        "version": "1.83.0",
+        "license": "BSD-2-Clause",
+        "repository": "https://github.com/DanBloomberg/leptonica",
+        "ref": "third_party/leptonica",
+        "refType": "submodule",
+        "commit": "4af068b56a9674da915debea4ed7e1b9885b17e8",
+        "texts": ["leptonica-license.txt"]
+      },
+      {
+        "id": "libpng",
+        "name": "libpng",
+        "version": "1.6.38.git",
+        "license": "libpng-2.0",
+        "repository": "https://github.com/glennrp/libpng",
+        "ref": "third_party/libpng",
+        "refType": "submodule",
+        "commit": "a37d4836519517bdce6cb9d956092321eca3e73b",
+        "texts": ["LICENSE"]
+      },
+      {
+        "id": "libjpeg",
+        "name": "libjpeg (Independent JPEG Group)",
+        "version": "9a",
+        "license": "IJG",
+        "licenseNote": "The license is the LEGAL ISSUES section of README.",
+        "repository": "https://github.com/LuaDist/libjpeg",
+        "ref": "third_party/libjpeg",
+        "refType": "submodule",
+        "commit": "6c0fcb8ddee365e7abc4d332662b06900612e923",
+        "texts": ["README"]
+      },
+      {
+        "id": "libtiff",
+        "name": "LibTIFF",
+        "version": "4.3.0",
+        "license": "libtiff",
+        "repository": "https://gitlab.com/libtiff/libtiff",
+        "ref": "third_party/libtiff",
+        "refType": "submodule",
+        "commit": "b51bb157123264e26d34c09cc673d213aea61fc7",
+        "texts": ["COPYRIGHT"]
+      },
+      {
+        "id": "zlib",
+        "name": "zlib",
+        "version": "1.2.12",
+        "license": "Zlib",
+        "licenseNote": "This version of zlib has no separate license file; its license is the copyright notice in README.",
+        "repository": "https://github.com/madler/zlib",
+        "ref": "third_party/zlib",
+        "refType": "submodule",
+        "commit": "21767c654d31d2dccdde4330529775c6c5fd5389",
+        "texts": ["README"]
+      },
+      {
+        "id": "giflib",
+        "name": "giflib",
+        "version": "5.1.4",
+        "license": "MIT",
+        "repository": "https://github.com/mirrorer/giflib",
+        "ref": "third_party/giflib",
+        "refType": "submodule",
+        "commit": "fa37672085ce4b3d62c51627ab3c8cf2dda8009a",
+        "texts": ["COPYING"]
+      },
+      {
+        "id": "libwebp",
+        "name": "libwebp",
+        "version": "1.2.2",
+        "license": "BSD-3-Clause",
+        "repository": "https://github.com/webmproject/libwebp",
+        "ref": "third_party/libwebp",
+        "refType": "submodule",
+        "commit": "20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c",
+        "texts": ["COPYING", "PATENTS"]
+      },
+      {
+        "id": "openlibm",
+        "name": "OpenLibm",
+        "version": "0.8.0",
+        "license": "MIT, BSD, ISC and public-domain parts",
+        "repository": "https://github.com/JuliaMath/openlibm",
+        "ref": "third_party/openlibm",
+        "refType": "submodule",
+        "commit": "ae2d91698508701c83cab83714d42a1146dccf85",
+        "texts": ["LICENSE.md"]
+      },
+      {
+        "id": "emscripten",
+        "name": "Emscripten runtime (musl libc, libc++, libc++abi, compiler-rt)",
+        "version": "4.0.15",
+        "license": "MIT OR NCSA; musl: MIT; LLVM libraries: Apache-2.0 WITH LLVM-exception",
+        "repository": "https://github.com/emscripten-core/emscripten",
+        "ref": "4.0.15",
+        "refType": "tag",
+        "commit": "09f52557f0d48b65b8c724853ed8f4e8bf80e669",
+        "texts": [
+          "LICENSE",
+          {
+            "path": "system/lib/libc/musl/COPYRIGHT",
+            "as": "musl-COPYRIGHT.txt"
+          },
+          {
+            "path": "system/lib/libcxx/LICENSE.TXT",
+            "as": "libcxx-LICENSE.txt"
+          },
+          {
+            "path": "system/lib/libcxxabi/LICENSE.TXT",
+            "as": "libcxxabi-LICENSE.txt"
+          },
+          {
+            "path": "system/lib/compiler-rt/LICENSE.TXT",
+            "as": "compiler-rt-LICENSE.txt"
+          }
+        ]
+      }
+    ],
+    "summary": "The engine behind text recognition. The recognition program is served as separate files and run in a Web Worker.",
+    "markerFiles": [
+      {
+        "package": "tesseract.js-core",
+        "path": "tesseract-core-lstm.wasm"
+      }
+    ]
+  },
+  "mp3": {
+    "title": "LAME, an MP3 encoder compiled to WebAssembly",
+    "summary": "The engine that encodes MP3 audio. It is the LAME library, which is under the GNU LGPL, compiled to one WebAssembly file that is served unmodified and loaded by the site at run time in a Web Worker, one job at a time. It is never part of the site’s own scripts, so it can be replaced by any build that keeps the same interface.",
+    "packages": [
+      {
+        "name": "wasm-media-encoders",
+        "version": "0.7.0",
+        "license": "MIT",
+        "licenseNote": "The package declares MIT, which covers its own build files and glue code; the LAME library compiled into mp3.wasm is under the LGPL (below). The site serves mp3.wasm only, not the package’s scripts.",
+        "served": "vendor/mp3",
+        "role": "LAME encoder, compiled to WebAssembly (mp3.wasm)",
+        "repository": "https://github.com/arseneyr/wasm-media-encoders",
+        "published": "2024-05-24T23:59:37Z",
+        "commit": "4a45333baadbab312d1cc0911151dfad23157c51",
+        "commitSource": "The gitHead that the npm registry records for this package; the upstream tag v0.7.0 points at the same commit.",
+        "extraTexts": [
+          {
+            "text": "_standard/LGPL-3.0-or-later.txt",
+            "as": "LGPL-3.0.txt",
+            "what": "the GNU Lesser General Public License version 3, under which the site conveys LAME (its own license allows version 2 or any later version)."
+          },
+          {
+            "text": "_standard/GPL-3.0-or-later.txt",
+            "as": "GPL-3.0.txt",
+            "what": "the GNU General Public License version 3, which the LGPL version 3 builds on."
+          }
+        ]
+      }
+    ],
+    "build": {
+      "repository": "https://github.com/arseneyr/wasm-media-encoders",
+      "files": ["Makefile", "src/wasm", ".gitmodules", ".devcontainer"],
+      "commands": {
+        "wasm-media-encoders": "make prod"
+      },
+      "toolchain": "The Docker image emscripten/emsdk:2.0.8, as the repository’s dev container names it; the binary does not record its toolchain"
+    },
+    "markers": ["wasm-media-encoders-0.7.0", "3.100", "audio/mpeg"],
+    "markerFiles": [
+      {
+        "package": "wasm-media-encoders",
+        "path": "wasm/mp3.wasm"
+      }
+    ],
+    "components": [
+      {
+        "id": "lame",
+        "name": "LAME",
+        "version": "3.100",
+        "license": "LGPL-2.0-or-later",
+        "licenseNote": "LAME 3.100 with one change in this fork, which turns off its console messages (libmp3lame/util.c). LAME is under the GNU Library General Public License version 2 or any later version; the site conveys it under version 3 of the GNU LGPL, whose text, and the GNU GPL version 3 it builds on, are beside the engine.",
+        "copyleft": true,
+        "repository": "https://github.com/arseneyr/lame",
+        "ref": "98db548e8e851defbba3184125ce10725355c332",
+        "refType": "submodule",
+        "commit": "98db548e8e851defbba3184125ce10725355c332",
+        "texts": ["COPYING", "LICENSE", "README"]
+      },
+      {
+        "id": "wasm-media-encoders",
+        "name": "wasm-media-encoders build files and encoder interface (lame_enc.c)",
+        "version": "0.7.0",
+        "license": "MIT",
+        "repository": "https://github.com/arseneyr/wasm-media-encoders",
+        "ref": "v0.7.0",
+        "refType": "tag",
+        "commit": "4a45333baadbab312d1cc0911151dfad23157c51",
+        "texts": ["LICENSE"]
+      },
+      {
+        "id": "emscripten",
+        "name": "Emscripten runtime (musl libc, compiler-rt)",
+        "version": "2.0.8",
+        "license": "MIT OR NCSA; musl: MIT; compiler-rt: Apache-2.0 WITH LLVM-exception",
+        "licenseNote": "The version is the one the repository’s dev container names; the binary does not record it.",
+        "repository": "https://github.com/emscripten-core/emscripten",
+        "ref": "2.0.8",
+        "refType": "tag",
+        "commit": "7b87f0b97aaf0a213d8d164d042e6bbc53fd0f7a",
+        "texts": [
+          "LICENSE",
+          {
+            "path": "system/lib/libc/musl/COPYRIGHT",
+            "as": "musl-COPYRIGHT.txt"
+          },
+          {
+            "path": "system/lib/compiler-rt/LICENSE.TXT",
+            "as": "compiler-rt-LICENSE.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "heif": {
+    "title": "libheif, a HEIF and HEIC decoder compiled to WebAssembly",
+    "summary": "The engine that reads HEIF and HEIC images, such as the photos phones take. It is libheif with the libde265 HEVC decoder, both under the GNU LGPL, compiled to a WebAssembly file and a script that starts it. Both are served unmodified and loaded by the site at run time in a Web Worker, one job at a time; they are never part of the site’s own scripts, so they can be replaced by any build that keeps the same interface. The build decodes only: no HEVC encoder is compiled in.",
+    "packages": [
+      {
+        "name": "libheif-js",
+        "version": "1.23.5",
+        "license": "LGPL-3.0",
+        "served": "vendor/heif",
+        "role": "libheif and libde265 compiled to WebAssembly (libheif.wasm), and the script that starts them (libheif.js)",
+        "repository": "https://github.com/catdad-experiments/libheif-js",
+        "published": "2026-10-04T22:04:30Z",
+        "commit": "d8ec4bc3bc5bf8055975577bccbbc7e1d7313c2d",
+        "commitSource": "The gitHead that the npm registry records for this package; the upstream tag 1.23.5 points at the same commit."
+      }
+    ],
+    "build": {
+      "repository": "https://github.com/catdad-experiments/libheif-js",
+      "files": ["scripts/install.js", "package.json"],
+      "commands": {
+        "libheif-js": "npm run fetch (scripts/install.js)"
+      },
+      "toolchain": "Emscripten 3.1.61",
+      "identical": "scripts/install.js downloads libheif.tar.gz from release v1.23.5 of https://github.com/catdad-experiments/libheif-emscripten (commit 5c8968a44e9c68ae677e24790d77d001ed7fe7cc), whose workflow .github/workflows/emscripten.yml runs libheif’s own build-emscripten.sh with USE_WASM=1 and USE_UNSAFE_EVAL=0 and its defaults: libde265 on, AV1 and JPEG 2000 off, no encoders. It copies libheif.wasm as built and passes libheif.js through esbuild (minified, ES2019)."
+    },
+    "markers": ["1.23.5", "libde265 HEVC decoder", "1.0.15"],
+    "markerFiles": [
+      {
+        "package": "libheif-js",
+        "path": "libheif-wasm/libheif.wasm"
+      }
+    ],
+    "components": [
+      {
+        "id": "libheif",
+        "name": "libheif",
+        "version": "1.23.5",
+        "license": "LGPL-3.0-or-later",
+        "licenseNote": "COPYING holds the GNU LGPL version 3, the GNU GPL version 3 that it builds on, and the MIT License of libheif’s sample programs, which are not compiled in. The script that starts the engine includes libheif’s post.js.",
+        "copyleft": true,
+        "repository": "https://github.com/strukturag/libheif",
+        "ref": "v1.23.5",
+        "refType": "tag",
+        "commit": "413e2a87e6a70b3eccc3a3adc5801179dd2d9e00",
+        "texts": ["COPYING"]
+      },
+      {
+        "id": "libde265",
+        "name": "libde265 (HEVC decoder)",
+        "version": "1.0.15",
+        "license": "LGPL-3.0-or-later",
+        "licenseNote": "Decoding only; the version is the default that libheif’s build-emscripten.sh downloads. COPYING also names the MIT License of its sample programs, which are not compiled in.",
+        "copyleft": true,
+        "repository": "https://github.com/strukturag/libde265",
+        "ref": "v1.0.15",
+        "refType": "tag",
+        "commit": "17bb8d9fcea62db8cdeb0fc7ef8d15dbd19a22e4",
+        "texts": ["COPYING"]
+      },
+      {
+        "id": "emscripten",
+        "name": "Emscripten runtime (musl libc, libc++, libc++abi, compiler-rt, embind)",
+        "version": "3.1.61",
+        "license": "MIT OR NCSA; musl: MIT; LLVM libraries: Apache-2.0 WITH LLVM-exception",
+        "repository": "https://github.com/emscripten-core/emscripten",
+        "ref": "3.1.61",
+        "refType": "tag",
+        "commit": "67fa4c16496b157a7fc3377afd69ee0445e8a6e3",
+        "texts": [
+          "LICENSE",
+          {
+            "path": "system/lib/libc/musl/COPYRIGHT",
+            "as": "musl-COPYRIGHT.txt"
+          },
+          {
+            "path": "system/lib/libcxx/LICENSE.TXT",
+            "as": "libcxx-LICENSE.txt"
+          },
+          {
+            "path": "system/lib/libcxxabi/LICENSE.TXT",
+            "as": "libcxxabi-LICENSE.txt"
+          },
+          {
+            "path": "system/lib/compiler-rt/LICENSE.TXT",
+            "as": "compiler-rt-LICENSE.txt"
+          }
+        ]
+      }
+    ]
+  }
+}

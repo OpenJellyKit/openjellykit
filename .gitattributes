@@ -1,0 +1,4 @@
+# Upstream licence texts are stored byte for byte; their checksums are recorded
+# in third-party/texts.lock.json and vendor-manifest.json.
+third-party/texts/** -text
+vendor/*.tgz binary

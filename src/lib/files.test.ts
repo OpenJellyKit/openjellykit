@@ -1,0 +1,323 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ToolError } from './errors';
+import {
+  assertCanvasTrustworthy,
+  type CanvasLike,
+  halvingSteps,
+  PROBE_SIDE,
+  probePattern,
+  readbackAltered,
+  resetCanvasTrust,
+  startsAs,
+  baseName,
+  dataUrlToBlob,
+  extensionOf,
+  fileNameOf,
+  matchesAccept,
+  mimeFromName,
+  replaceExtension,
+  uniqueNames,
+  withSuffix,
+} from './files';
+
+describe('names', () => {
+  it('splits a name into base and extension', () => {
+    expect(extensionOf('photo.final.JPG')).toBe('jpg');
+    expect(baseName('photo.final.JPG')).toBe('photo.final');
+    expect(extensionOf('README')).toBe('');
+    expect(baseName('README')).toBe('README');
+    expect(extensionOf('.gitignore')).toBe('');
+    expect(extensionOf('trailing.')).toBe('');
+  });
+
+  it('replaces extensions and adds suffixes', () => {
+    expect(replaceExtension('scan.PNG', 'webp')).toBe('scan.webp');
+    expect(replaceExtension('scan', '.pdf')).toBe('scan.pdf');
+    expect(withSuffix('scan.png', '-small')).toBe('scan-small.png');
+    expect(withSuffix('scan', '-small')).toBe('scan-small');
+  });
+
+  it('numbers duplicates case-insensitively', () => {
+    expect(uniqueNames(['a.png', 'b.png', 'A.png', 'a.png'])).toEqual([
+      'a.png',
+      'b.png',
+      'A (2).png',
+      'a (3).png',
+    ]);
+    expect(uniqueNames([])).toEqual([]);
+  });
+
+  it('never generates a name that is already in the batch', () => {
+    expect(uniqueNames(['a.png', 'a.png', 'a (2).png'])).toEqual([
+      'a.png',
+      'a (2).png',
+      'a (2) (2).png',
+    ]);
+    expect(uniqueNames(['a (2).png', 'a.png', 'a.png'])).toEqual([
+      'a (2).png',
+      'a.png',
+      'a (3).png',
+    ]);
+    const names = uniqueNames(['x', 'x', 'x (2)', 'X (2)', 'x', 'x (3)']);
+    expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
+  });
+
+  it('finds the file name in a path', () => {
+    expect(fileNameOf('photos/2026/a.png')).toBe('a.png');
+    expect(fileNameOf('C:\\Users\\me\\a.png')).toBe('a.png');
+    expect(fileNameOf('a.png')).toBe('a.png');
+    expect(fileNameOf('folder/')).toBe('folder');
+  });
+
+  it('guesses MIME types from extensions', () => {
+    expect(mimeFromName('a.JPG')).toBe('image/jpeg');
+    expect(mimeFromName('doc.pdf')).toBe('application/pdf');
+    expect(mimeFromName('mystery.xyz')).toBe('application/octet-stream');
+  });
+});
+
+describe('matchesAccept', () => {
+  const png = { name: 'a.png', type: 'image/png' };
+  const untyped = { name: 'scan.PDF', type: '' };
+
+  it('accepts everything for an empty list', () => {
+    expect(matchesAccept(untyped, [])).toBe(true);
+  });
+
+  it('matches exact types, wildcards and extensions', () => {
+    expect(matchesAccept(png, ['image/png'])).toBe(true);
+    expect(matchesAccept(png, ['image/*'])).toBe(true);
+    expect(matchesAccept(png, ['.png'])).toBe(true);
+    expect(matchesAccept(png, ['image/jpeg', '.jpg'])).toBe(false);
+    expect(matchesAccept(png, ['video/*'])).toBe(false);
+  });
+
+  it('falls back to the extension when the browser reports no type', () => {
+    expect(matchesAccept(untyped, ['application/pdf', '.pdf'])).toBe(true);
+    expect(matchesAccept(untyped, ['application/pdf'])).toBe(false);
+  });
+});
+
+describe('dataUrlToBlob', () => {
+  it('decodes base64 and plain data URLs', async () => {
+    const base64 = dataUrlToBlob('data:text/plain;base64,SGVsbG8=');
+    expect(base64.type).toBe('text/plain');
+    expect(await base64.text()).toBe('Hello');
+    const plain = dataUrlToBlob('data:text/plain,Hello%20there');
+    expect(await plain.text()).toBe('Hello there');
+  });
+
+  it('rejects anything else', () => {
+    expect(() => dataUrlToBlob('https://example.com/a.png')).toThrow(ToolError);
+  });
+
+  it('accepts parameters before the payload', async () => {
+    const plain = dataUrlToBlob('data:text/plain;charset=utf-8,Hello');
+    expect(plain.type).toBe('text/plain');
+    expect(await plain.text()).toBe('Hello');
+    const base64 = dataUrlToBlob('data:text/plain;charset=utf-8;base64,SGVsbG8=');
+    expect(base64.type).toBe('text/plain');
+    expect(await base64.text()).toBe('Hello');
+    expect(await dataUrlToBlob('data:,Hi').text()).toBe('Hi');
+  });
+
+  it('keeps the bytes a percent-encoded payload names, in any charset', async () => {
+    // "café" in ISO-8859-1: é is the single byte E9, which is not UTF-8 on its own.
+    const latin1 = dataUrlToBlob('data:text/plain;charset=iso-8859-1,caf%E9');
+    expect([...new Uint8Array(await latin1.arrayBuffer())]).toEqual([0x63, 0x61, 0x66, 0xe9]);
+    expect(await dataUrlToBlob('data:,caf%C3%A9 and café').text()).toBe('café and café');
+  });
+
+  it('decodes a payload of several megabytes', async () => {
+    const size = 3 * 1024 * 1024;
+    const blob = dataUrlToBlob(`data:application/octet-stream;base64,${'AAAA'.repeat(size / 3)}`);
+    expect(blob.size).toBe(size);
+  });
+
+  it('reports a damaged payload as a ToolError', () => {
+    expect(() => dataUrlToBlob('data:image/png;base64,@@@')).toThrow('That data URL is damaged.');
+    expect(() => dataUrlToBlob('data:text/plain,100%')).toThrow(ToolError);
+  });
+});
+
+describe('halvingSteps', () => {
+  it('halves until within 2x of the target, then leaves the last draw to the caller', () => {
+    expect(halvingSteps({ width: 2400, height: 1800 }, { width: 400, height: 300 })).toEqual([
+      { width: 1200, height: 900 },
+      { width: 600, height: 450 },
+    ]);
+    // A 4032 px photo to 1080 px: one halving, then a 1.87x draw.
+    expect(halvingSteps({ width: 4032, height: 3024 }, { width: 1080, height: 810 })).toEqual([
+      { width: 2016, height: 1512 },
+    ]);
+  });
+
+  it('never shrinks any draw by more than 2x on either side', () => {
+    const cases: [number, number, number, number][] = [
+      [8160, 6120, 300, 225],
+      [10_000, 7, 3, 7],
+      [7, 10_000, 7, 1],
+      [4096, 4096, 1, 1],
+      [999, 333, 10, 10],
+    ];
+    for (const [w, h, tw, th] of cases) {
+      const steps = halvingSteps({ width: w, height: h }, { width: tw, height: th });
+      let from = { width: w, height: h };
+      for (const step of [...steps, { width: tw, height: th }]) {
+        expect(from.width / step.width).toBeLessThanOrEqual(2);
+        expect(from.height / step.height).toBeLessThanOrEqual(2);
+        from = step;
+      }
+    }
+  });
+
+  it('makes no copy larger than iOS Safari can draw on (4096 × 4096 pixels)', () => {
+    // iOS Safari leaves a canvas past that area blank, which would save an empty picture. A
+    // larger source is drawn straight to the first halving that fits, then halved as usual.
+    for (const [w, h] of [
+      [16_384, 16_384],
+      [10_000, 10_000],
+      [12_000, 6_000],
+    ] as const) {
+      const steps = halvingSteps({ width: w, height: h }, { width: 100, height: 100 });
+      expect(steps.length).toBeGreaterThan(0);
+      for (const step of steps) expect(step.width * step.height).toBeLessThanOrEqual(4096 * 4096);
+      for (let index = 1; index < steps.length; index += 1) {
+        expect(
+          (steps[index - 1] as { width: number }).width / (steps[index] as { width: number }).width,
+        ).toBeLessThanOrEqual(2);
+      }
+    }
+    expect(halvingSteps({ width: 16_384, height: 16_384 }, { width: 100, height: 100 })[0]).toEqual(
+      {
+        width: 4096,
+        height: 4096,
+      },
+    );
+  });
+
+  it('takes no steps for a small reduction, no change, enlarging or an empty source', () => {
+    expect(halvingSteps({ width: 800, height: 600 }, { width: 400, height: 300 })).toEqual([]);
+    expect(halvingSteps({ width: 800, height: 600 }, { width: 800, height: 600 })).toEqual([]);
+    expect(halvingSteps({ width: 100, height: 100 }, { width: 900, height: 900 })).toEqual([]);
+    expect(halvingSteps({ width: 0, height: 100 }, { width: 1, height: 1 })).toEqual([]);
+    expect(halvingSteps({ width: Number.NaN, height: 5 }, { width: 1, height: 1 })).toEqual([]);
+  });
+
+  it('treats a mirrored (negative) or zero target as its size, at least one pixel', () => {
+    expect(halvingSteps({ width: 64, height: 64 }, { width: -8, height: 0 })).toEqual([
+      { width: 32, height: 32 },
+      { width: 16, height: 16 },
+      { width: 16, height: 8 },
+      { width: 16, height: 4 },
+      { width: 16, height: 2 },
+    ]);
+  });
+});
+
+describe('canvas readback check', () => {
+  /** A canvas whose read-back pixels are whatever `alter` makes of what was drawn. */
+  const fakeCanvas =
+    (alter: (data: Uint8ClampedArray) => Uint8ClampedArray, calls = { made: 0 }) =>
+    (width: number, height: number): CanvasLike => {
+      calls.made += 1;
+      let stored = new Uint8ClampedArray(width * height * 4);
+      const context = {
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: (image: { data: Uint8ClampedArray }) => {
+          stored = Uint8ClampedArray.from(image.data);
+        },
+        getImageData: () => ({ data: alter(Uint8ClampedArray.from(stored)) }),
+      };
+      return { width, height, getContext: () => context } as unknown as CanvasLike;
+    };
+  /** What Firefox's resistFingerprinting returns: every value replaced. */
+  const noise = (data: Uint8ClampedArray) => data.map((_, index) => (index * 97 + 13) % 256);
+
+  beforeEach(() => resetCanvasTrust());
+
+  it('draws a varied, opaque pattern', () => {
+    const pattern = probePattern();
+    expect(pattern.length).toBe(PROBE_SIDE * PROBE_SIDE * 4);
+    expect(new Set(pattern.filter((_, index) => index % 4 === 0)).size).toBe(PROBE_SIDE);
+    expect(pattern.filter((_, index) => index % 4 === 3).every((alpha) => alpha === 255)).toBe(
+      true,
+    );
+  });
+
+  it('tells noise from a faithful read-back', () => {
+    const pattern = probePattern();
+    expect(readbackAltered(pattern, pattern)).toBe(false);
+    expect(readbackAltered(pattern, noise(pattern))).toBe(true);
+    expect(readbackAltered(pattern, new Uint8ClampedArray(pattern.length))).toBe(true);
+    expect(readbackAltered(pattern, pattern.slice(4))).toBe(true);
+  });
+
+  it('allows the small nudges some browsers add to a few pixels', () => {
+    const pattern = probePattern();
+    const nudged = Uint8ClampedArray.from(pattern);
+    for (let index = 0; index < nudged.length; index += 37) {
+      nudged[index] = (nudged[index] ?? 0) ^ 1;
+    }
+    expect(readbackAltered(pattern, nudged)).toBe(false);
+  });
+
+  it('refuses with a plain message when the pixels come back changed', () => {
+    let error: unknown;
+    try {
+      assertCanvasTrustworthy(fakeCanvas(noise));
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ToolError);
+    expect((error as ToolError).message).toBe(
+      "This browser's fingerprinting protection is changing the picture's pixels, so nothing was saved.",
+    );
+    expect((error as ToolError).detail).toContain('Extract Canvas Data');
+  });
+
+  it('remembers a pass, but tries again after a failure so allowing access works', () => {
+    const calls = { made: 0 };
+    expect(() => assertCanvasTrustworthy(fakeCanvas(noise, calls))).toThrow(ToolError);
+    expect(() => assertCanvasTrustworthy(fakeCanvas(noise, calls))).toThrow(ToolError);
+    assertCanvasTrustworthy(fakeCanvas((data) => data, calls));
+    assertCanvasTrustworthy(fakeCanvas(noise, calls));
+    expect(calls.made).toBe(3);
+  });
+
+  it('stays out of the way where no canvas can be made', () => {
+    expect(() =>
+      assertCanvasTrustworthy(() => {
+        throw new Error('no canvas');
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe('startsAs', () => {
+  const bytes = (...parts: (number[] | string)[]) =>
+    Uint8Array.from(
+      parts.flatMap((part) =>
+        typeof part === 'string' ? [...part].map((c) => c.charCodeAt(0)) : part,
+      ),
+    );
+  const png = bytes([0x89], 'PNG\r\n\x1a\n', [0, 0, 0, 13]);
+  const jpeg = bytes([0xff, 0xd8, 0xff, 0xe0]);
+  const webp = bytes('RIFF', [0x1a, 0, 0, 0], 'WEBPVP8 ');
+  const avif = bytes([0, 0, 0, 0x1c], 'ftypavif', [0, 0, 0, 0], 'avifmif1');
+
+  it('knows each format a canvas can write by its first bytes', () => {
+    expect(startsAs('image/png', png)).toBe(true);
+    expect(startsAs('image/jpeg', jpeg)).toBe(true);
+    expect(startsAs('image/webp', webp)).toBe(true);
+    expect(startsAs('image/avif', avif)).toBe(true);
+  });
+
+  it('sees through a PNG handed back for WebP or AVIF, as Safari and Chromium do', () => {
+    expect(startsAs('image/webp', png)).toBe(false);
+    expect(startsAs('image/avif', png)).toBe(false);
+    expect(startsAs('image/jpeg', png)).toBe(false);
+    expect(startsAs('image/png', jpeg)).toBe(false);
+    expect(startsAs('image/webp', new Uint8Array())).toBe(false);
+  });
+});

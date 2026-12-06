@@ -1,0 +1,47 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('calc/bitwise-calculator', {
+  a: 'Value a',
+  b: 'Value b',
+  places: 'Places (b)',
+  valueHelp: 'Decimal, or prefixed: 0x for hex, 0b for binary, 0o for octal. Negatives allowed.',
+  placesHelp: 'How many bit positions to move.',
+  operation: 'Operation',
+  width: 'Bit width',
+  bits: (n: number) => `${n}-bit`,
+  and: 'AND (a & b)',
+  or: 'OR (a | b)',
+  xor: 'XOR (a ^ b)',
+  nand: 'NAND, not of AND',
+  nor: 'NOR, not of OR',
+  xnor: 'XNOR, not of XOR',
+  not: 'NOT (~a)',
+  shl: 'Shift left (a << b)',
+  sar: 'Arithmetic shift right (a >> b)',
+  shr: 'Logical shift right (a >>> b)',
+  rol: 'Rotate left',
+  ror: 'Rotate right',
+  input: 'Operands',
+  result: 'Result',
+  enterValue: (name: string) => `${name} is empty.`,
+  notAnInteger: (name: string, text: string) =>
+    `${name}: “${text}” is not a whole number this tool can read.`,
+  notAnIntegerDetail:
+    'Use decimal digits, or 0x with hex digits, 0b with binary digits, or 0o with octal digits. Spaces and underscores between digits are ignored.',
+  outOfRange: (name: string, width: number, low: string, high: string) =>
+    `${name} does not fit in ${width} bits: use a value from ${low} to ${high}.`,
+  outOfRangeDetail:
+    'Negative values are stored in two’s complement, so the range runs from the most negative signed value to the largest unsigned one.',
+  badShift: (width: number) => `Shift by 0 to ${width} places.`,
+  summary: (expression: string, result: string) => `${expression} = ${result}`,
+  unsigned: 'Unsigned decimal',
+  signed: 'Signed decimal',
+  signedHint: 'Read as two’s complement',
+  hex: 'Hexadecimal',
+  binary: 'Binary',
+  octal: 'Octal',
+  bitsSet: 'Bits set',
+  bitsSetValue: (count: number, width: number) => `${count} of ${width}`,
+  working: 'Bit by bit',
+  allForms: 'The result in every base',
+});

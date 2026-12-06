@@ -1,0 +1,77 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('security/password-strength-checker', {
+  password: 'Password',
+  passwordPlaceholder: 'Type or paste a password to check',
+  sample: 'Summer2024!',
+  knownWords: 'Words about you (optional)',
+  knownWordsPlaceholder: 'name, email, pet, team…',
+  knownWordsHelp:
+    'Separate with commas or spaces. They count as easy to guess, the way an attacker who knows you would treat them.',
+  result: 'Strength',
+  emptyHint: 'Type a password to see how quickly it could be guessed and why.',
+  loading: 'Loading word lists…',
+
+  // Scores, 0 to 4.
+  veryWeak: 'Very weak',
+  weak: 'Weak',
+  fair: 'Fair',
+  strong: 'Strong',
+  veryStrong: 'Very strong',
+  verdict: (label: string, time: string) =>
+    `${label}. Offline, against a fast hash, it would fall in ${time}.`,
+
+  score: 'Score',
+  scoreOutOf: (score: number) => `${score} of 4`,
+  guesses: 'Guesses needed',
+  guessesPower: (exponent: string) => `about 10^${exponent}`,
+  bits: 'Equivalent entropy',
+  bitsValue: (bits: string) => `${bits} bits`,
+  length: 'Length',
+  characters: (count: number) => pluralize(count, 'character'),
+
+  crackTimes: 'Time to guess',
+  onlineThrottled: 'Online, rate-limited',
+  onlineThrottledHint: '100 guesses an hour, as a login form that locks out would allow',
+  onlineFast: 'Online, no rate limit',
+  onlineFastHint: '10 guesses a second',
+  offlineSlow: 'Offline, slow hash',
+  offlineSlowHint: '10,000 guesses a second against bcrypt, scrypt or Argon2',
+  offlineFast: 'Offline, fast hash',
+  offlineFastHint: '10 billion guesses a second against MD5 or SHA-1 on graphics cards',
+
+  instantly: 'less than a second',
+  seconds: (count: number) => pluralize(count, 'second'),
+  minutes: (count: number) => pluralize(count, 'minute'),
+  hours: (count: number) => pluralize(count, 'hour'),
+  days: (count: number) => pluralize(count, 'day'),
+  months: (count: number) => pluralize(count, 'month'),
+  years: (count: number) => pluralize(count, 'year'),
+  centuries: 'centuries',
+
+  patterns: 'What makes it guessable',
+  part: 'Part',
+  kind: 'Kind',
+  detail: 'Detail',
+  commonPassword: 'Common password',
+  word: 'Dictionary word',
+  name: 'Name',
+  yourWord: 'One of your words',
+  wordRun: 'Words in a row',
+  keyboard: 'Keyboard pattern',
+  repeat: 'Repetition',
+  sequence: 'Sequence',
+  date: 'Date',
+  year: 'Recent year',
+  random: 'Random characters',
+  separator: 'Separator',
+  other: 'Pattern',
+  reversed: 'reversed',
+  leet: 'letters swapped for look-alike symbols',
+  matched: (word: string) => `matches “${word}”`,
+  rankedCommon: (rank: string) => `number ${rank} on its list`,
+  lengthNote: (max: number) =>
+    `Only the first ${max} characters are analysed, so the estimate leaves out the rest of this password.`,
+  privacy: 'The check runs on this page. The password is not sent anywhere or saved.',
+});

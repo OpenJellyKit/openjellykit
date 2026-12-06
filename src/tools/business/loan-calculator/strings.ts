@@ -1,0 +1,40 @@
+import { pluralize } from '@/lib/format';
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('business/loan-calculator', {
+  yearCount: (count: number) => pluralize(count, 'year'),
+  monthCount: (count: number) => pluralize(count, 'month'),
+  loanAmount: 'Loan amount',
+  interestRate: 'Interest rate',
+  aYear: '% a year',
+  term: 'Term',
+  years: 'years',
+  extraMonthlyPayment: 'Extra monthly payment',
+  optionalPaidOnTop: 'Optional. Paid on top of the scheduled amount every month.',
+  loan: 'Loan',
+  repayments: 'Repayments',
+  enterALoanAmount: 'Enter a loan amount greater than zero.',
+  theInterestRateCannotBe: 'The interest rate cannot be negative.',
+  thatInterestRateIs: 'That interest rate is too high to calculate sensibly.',
+  enterATermLongerThan: 'Enter a term longer than zero.',
+  theExtraPaymentCannotBe: 'The extra payment cannot be negative.',
+  theTermCannotBe: 'The term cannot be longer than 100 years.',
+  monthlyPaymentWithExtra: 'Monthly payment with extra',
+  monthlyPayment: 'Monthly payment',
+  scheduledExtra: (monthlyPayment: string, extraMonthly: string) =>
+    `${monthlyPayment} scheduled + ${extraMonthly} extra`,
+  totalInterest: 'Total interest',
+  totalRepaid: 'Total repaid',
+  paidOffIn: 'Paid off in',
+  payingExtraEachMonth: (extraMonthly: string, monthsSaved: string, interestSaved: string) =>
+    `Paying ${extraMonthly} extra each month clears the loan ${monthsSaved} sooner and saves ${interestSaved} in interest.`,
+  costOfBorrowing: 'Cost of borrowing',
+  interestAsAShare: 'Interest as a share of the amount',
+  numberOfPayments: 'Number of payments',
+  yearByYear: 'Year by year',
+  year: 'Year',
+  principalPaid: 'Principal paid',
+  interestPaid: 'Interest paid',
+  balanceAtYearEnd: 'Balance at year end',
+  tooLargeToCalculate: 'Those amounts are too large to calculate.',
+});

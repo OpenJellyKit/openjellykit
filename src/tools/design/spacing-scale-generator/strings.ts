@@ -1,0 +1,33 @@
+import { defineStrings } from '@/lib/strings';
+
+export const s = defineStrings('design/spacing-scale-generator', {
+  px: 'px',
+  rem: 'rem',
+  base: 'Base unit',
+  baseHelp: 'The smallest step. 4px and 8px are the usual choices.',
+  method: 'Progression',
+  linear: 'Multiples (1×, 2×, 3×, 4×…)',
+  progressive: 'Doubling (1×, 2×, 3×, 4×, 6×, 8×, 12×…)',
+  geometric: 'Ratio (each step × a ratio)',
+  ratio: 'Ratio',
+  count: 'Number of steps',
+  roundPx: 'Round to whole pixels',
+  includeZero: 'Include a zero step',
+  naming: 'Name steps by',
+  byIndex: 'Position (space-1, space-2…)',
+  byPixels: 'Pixel value (space-4, space-8…)',
+  unit: 'Write sizes in',
+  root: 'Root font size',
+  prefix: 'Variable name',
+  prefixHelp: 'Lowercase letters, digits and hyphens.',
+  basePositive: 'The base unit must be greater than zero.',
+  badCount: (max: number) => `Choose between 1 and ${max} steps.`,
+  previewLabel: 'Spacing scale preview',
+  stepLabel: (name: string, value: string, px: string) => `${name} · ${value} (${px})`,
+  barLabel: (name: string, px: string) => `${name}: ${px}`,
+  duplicateNames:
+    'Two steps round to the same pixel value, so they cannot both be named by it. Name the steps by position, or turn off rounding.',
+  cssVariables: 'CSS custom properties',
+  scssVariables: 'SCSS variables',
+  jsonTokens: 'Design tokens (JSON)',
+});

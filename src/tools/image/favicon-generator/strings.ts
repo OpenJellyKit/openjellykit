@@ -1,0 +1,46 @@
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('image/favicon-generator', {
+  mode: 'Make it from',
+  modeImage: 'Logo image',
+  modeText: 'Text',
+  text: 'Text',
+  textHelp: 'One to three characters: initials, a letter or an emoji.',
+  font: 'Font',
+  fontSans: 'Sans serif',
+  fontSerif: 'Serif',
+  fontMono: 'Monospace',
+  bold: 'Bold',
+  textColor: 'Text color',
+  shape: 'Background shape',
+  shapeNone: 'None (transparent)',
+  shapeSquare: 'Square',
+  shapeRounded: 'Rounded square',
+  shapeCircle: 'Circle',
+  tileColor: 'Background color',
+  padding: 'Padding',
+  appName: 'Site name',
+  defaultAppName: 'My site',
+  appNameHelp: 'Written into site.webmanifest, which phones show when the site is installed.',
+  themeColor: 'Theme color',
+  themeColorHelp: 'Browser toolbar color on phones, written into the HTML tags and the manifest.',
+  chooseLogo: 'Choose a logo image',
+  chooseLogoHint: 'Used when “Make it from” is Logo image. Square SVG or PNG works best.',
+  removeLogo: 'Remove logo',
+  pixels: (width: number, height: number) => `${width} × ${height} px`,
+  needLogo: 'Choose a logo image above, or switch “Make it from” to Text.',
+  emptyText: 'Type one to three characters to put on the icon.',
+  longText: (count: number, max: number) =>
+    `The icon fits at most ${max} characters; this text has ${count}.`,
+  alt: (text: string) => `Favicon preview showing “${text}”`,
+  altImage: 'Favicon preview made from your logo',
+  downloadZip: 'Download all icons (.zip)',
+  downloadIco: 'Download favicon.ico',
+  htmlTags: 'HTML tags for your <head>',
+  manifest: 'site.webmanifest',
+  placeFiles:
+    'Put the files at the root of your site, then paste the tags into the <head> of every page.',
+  emojiNote:
+    'Emoji are drawn with this device’s emoji font, so they look different on other systems.',
+});

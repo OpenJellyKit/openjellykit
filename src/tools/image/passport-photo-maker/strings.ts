@@ -1,0 +1,61 @@
+import { defineStrings } from '@/lib/strings';
+
+/** Every word this tool shows. Use them as s.<key>; lint rejects text written anywhere else. */
+export const s = defineStrings('image/passport-photo-maker', {
+  chooseAPhoto: 'Choose a portrait photo',
+  photoHint: 'Face the camera against a plain, light background.',
+  spec: 'Document',
+  us: 'United States passport or visa (2 × 2 in)',
+  uk: 'United Kingdom passport (35 × 45 mm)',
+  eu: 'Schengen and EU, ICAO style (35 × 45 mm)',
+  ca: 'Canada passport (50 × 70 mm)',
+  au: 'Australia passport (35 × 45 mm)',
+  cn: 'China visa (33 × 48 mm)',
+  jp: 'Japan passport (35 × 45 mm)',
+  custom: 'Custom size',
+  width: 'Photo width',
+  height: 'Photo height',
+  headMin: 'Smallest head height',
+  headMax: 'Largest head height',
+  headHelp: 'Chin to top of head, as the rules state it.',
+  mm: 'mm',
+  layout: 'Output',
+  single: 'Single photo',
+  sheet: 'Print sheet',
+  paper: 'Paper',
+  paper4x6: '4 × 6 in (10 × 15 cm)',
+  paper5x7: '5 × 7 in (13 × 18 cm)',
+  a4: 'A4',
+  letter: 'US Letter',
+  zoom: 'Zoom',
+  moveX: 'Left and right',
+  moveY: 'Up and down',
+  rotate: 'Straighten',
+  percent: '%',
+  degrees: '°',
+  background: 'Fill for empty areas',
+  backgroundHelp: 'Shows only where the photo does not reach the edge.',
+  guides: 'Show head guides',
+  guidesHelp: 'Guides are part of the image while shown: turn them off before you download.',
+  cutLines: 'Cut lines',
+  downloadPdf: 'Download sheet as PDF',
+  alt: (title: string) => `Passport photo preview for ${title}`,
+  altSheet: (count: number, title: string) =>
+    `Print sheet with ${count} passport photos for ${title}`,
+  guideHelp:
+    'Line up the chin with the solid line and the top of the head, hair included, inside the shaded band. Keep the face centred on the dashed line.',
+  guideEyes: 'The eyes should fall inside the dotted band.',
+  guidesOn:
+    'The guides will be saved with the image. Turn off “Show head guides” before you download.',
+  sheetCount: (count: number, photo: string, paper: string) =>
+    `${count} photos of ${photo} on ${paper}, at 300 pixels per inch. Print at 100 % (actual size), not “fit to page”.`,
+  mmSize: (width: string, height: string) => `${width} × ${height} mm`,
+  sheetNone: 'This photo size does not fit on that paper. Choose a larger paper.',
+  photoSize: (width: number, height: number, mmWidth: string, mmHeight: string) =>
+    `${width} × ${height} px, which is ${mmWidth} × ${mmHeight} mm at 300 pixels per inch.`,
+  disclaimer:
+    'Sizes are the commonly published ones and rules change. Check the current requirements of the office that will receive the photo before you print.',
+  headTooBig: 'The largest head height must be smaller than the photo height.',
+  headOrder: 'The smallest head height must not be larger than the largest.',
+  noPhoto: 'Choose a photo first.',
+});

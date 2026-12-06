@@ -1,0 +1,13 @@
+# Install-time build scripts are denied unless listed as `true` here.
+allowBuilds:
+  # postinstall only prints a funding banner
+  tesseract.js: false
+
+# Record where every tarball comes from, next to its integrity hash.
+#
+# This is what keeps `xlsx` installable. It is installed from the tarball in
+# vendor/, and pnpm 11.0.0 otherwise leaves the `tarball:` field out of that
+# lockfile entry, after which an install on a machine with an empty store asks
+# the npm registry for a version that was never published there and fails.
+# (pnpm 11.29 writes the field without this setting.) A test checks the entry.
+lockfileIncludeTarballUrl: true
