@@ -77,6 +77,10 @@ const PHRASES: [query: string, expected: string][] = [
   ['geojson to kml', 'data/gpx-kml-geojson-converter'],
   ['gpx to kml', 'data/gpx-kml-geojson-converter'],
   ['kml to gpx', 'data/gpx-kml-geojson-converter'],
+  ['ics viewer', 'files/ics-calendar-tool'],
+  ['open ics file', 'files/ics-calendar-tool'],
+  ['ics to csv', 'files/ics-calendar-tool'],
+  ['create ics file', 'files/ics-calendar-tool'],
 ];
 
 describe('search phrases fixed by keywords', () => {

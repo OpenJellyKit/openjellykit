@@ -83,7 +83,7 @@ export const s = defineStrings('data/gpx-kml-geojson-converter', {
     'All parsing, conversion, distance math, and preview rendering run 100% locally in your browser with zero uploads.',
 
   sampleGpxText: `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Open Jellykit" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="GPX Sample" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>Coastal Ridge Loop</name>
   </metadata>

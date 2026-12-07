@@ -39,6 +39,7 @@ export const popularToolIds: readonly string[] = [
   'media/audio-to-mp3',
   'code/ai-token-counter',
   'data/gpx-kml-geojson-converter',
+  'files/ics-calendar-tool',
   'pdf/pdf-to-images',
   'image/image-converter',
   'pdf/images-to-pdf',

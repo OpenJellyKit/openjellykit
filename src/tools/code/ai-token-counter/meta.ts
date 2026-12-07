@@ -54,4 +54,11 @@ export default defineTool({
       a: 'No. Tokenization, visualization, and cost math run entirely offline in your browser, and the form disables URL persistence so sensitive prompts and pricing inputs stay out of browser history.',
     },
   ],
+  accepts: {
+    kinds: ['text/plain', 'text/markdown', 'application/json'],
+    maxFiles: 1,
+    action: 'Count tokens',
+    intent: 'inspect',
+    relevance: 40,
+  },
 });

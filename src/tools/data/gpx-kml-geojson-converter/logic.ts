@@ -575,7 +575,7 @@ function serializeGpx(
   const indent = (n: number) => (pretty ? '  '.repeat(n) : '');
   const parts: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Open Jellykit" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="GPX Converter" xmlns="http://www.topografix.com/GPX/1/1">',
   ];
   let convertedPolygonsToTracks = false;
 

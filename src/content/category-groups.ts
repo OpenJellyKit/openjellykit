@@ -1045,6 +1045,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
         'notebook-viewer',
         'plist-viewer',
         'vcf-contacts-converter',
+        'ics-calendar-tool',
       ],
     },
     {

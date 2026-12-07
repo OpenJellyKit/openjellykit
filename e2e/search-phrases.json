@@ -186,6 +186,9 @@
     { "q": "context window calculator", "top5": ["code/ai-token-counter"] },
     { "q": "gpx to geojson", "top5": ["data/gpx-kml-geojson-converter"] },
     { "q": "kml to gpx", "top5": ["data/gpx-kml-geojson-converter"] },
-    { "q": "geojson to kml", "top5": ["data/gpx-kml-geojson-converter"] }
+    { "q": "geojson to kml", "top5": ["data/gpx-kml-geojson-converter"] },
+    { "q": "ics viewer", "top5": ["files/ics-calendar-tool"] },
+    { "q": "ics to csv", "top5": ["files/ics-calendar-tool"] },
+    { "q": "create ics file", "top5": ["files/ics-calendar-tool"] }
   ]
 }
