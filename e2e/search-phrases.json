@@ -192,6 +192,9 @@
     { "q": "create ics file", "top5": ["files/ics-calendar-tool"] },
     { "q": "text encoding converter", "top5": ["files/text-encoding-converter"] },
     { "q": "mojibake fixer", "top5": ["files/text-encoding-converter"] },
-    { "q": "windows-1252 to utf-8", "top5": ["files/text-encoding-converter"] }
+    { "q": "windows-1252 to utf-8", "top5": ["files/text-encoding-converter"] },
+    { "q": "cash flow forecast", "top5": ["business/cash-flow-forecast"] },
+    { "q": "runway calculator", "top5": ["business/cash-flow-forecast"] },
+    { "q": "burn rate calculator", "top5": ["business/cash-flow-forecast"] }
   ]
 }

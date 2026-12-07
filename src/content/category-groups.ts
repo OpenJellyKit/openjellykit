@@ -916,6 +916,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
         'cagr-calculator',
         'npv-irr-calculator',
         'payback-period-calculator',
+        'cash-flow-forecast',
         'rule-of-72',
         'depreciation-calculator',
       ],

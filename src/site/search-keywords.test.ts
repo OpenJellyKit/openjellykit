@@ -85,6 +85,10 @@ const PHRASES: [query: string, expected: string][] = [
   ['mojibake fixer', 'files/text-encoding-converter'],
   ['windows-1252 to utf-8', 'files/text-encoding-converter'],
   ['fix garbled text', 'files/text-encoding-converter'],
+  ['cash flow forecast', 'business/cash-flow-forecast'],
+  ['runway calculator', 'business/cash-flow-forecast'],
+  ['burn rate calculator', 'business/cash-flow-forecast'],
+  ['cash flow projection', 'business/cash-flow-forecast'],
 ];
 
 describe('search phrases fixed by keywords', () => {
