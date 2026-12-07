@@ -259,3 +259,35 @@ test.describe('verify page', () => {
     await expect(result.getByRole('status')).toContainText('connect-src');
   });
 });
+
+test.describe('responsive containers', () => {
+  test('key pages never clip grid cards or prose inside overflow-hidden boxes on mobile or tablet', async ({
+    page,
+  }) => {
+    const routes = ['/', '/tools/', '/image/', '/media/', '/licenses/', '/pdf/sign-pdf/'];
+    const widths = [320, 390, 768];
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const route of routes) {
+        await page.goto(route);
+        await expectNoSidewaysScroll(page, `${route} at ${width} px`);
+        const clipped = await page.evaluate(() => {
+          const hits: string[] = [];
+          for (const el of document.querySelectorAll('*')) {
+            const style = getComputedStyle(el);
+            if (style.overflowX !== 'hidden' && style.overflowX !== 'clip') continue;
+            if (style.textOverflow === 'ellipsis' || style.whiteSpace === 'nowrap') continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width < 40 || rect.height < 16) continue;
+            if (el.scrollWidth > el.clientWidth + 2) {
+              const cls = typeof el.className === 'string' ? el.className : '';
+              hits.push(`${el.tagName.toLowerCase()}(${el.scrollWidth}>${el.clientWidth}) ${cls}`);
+            }
+          }
+          return hits;
+        });
+        expect(clipped, `${route} at ${width} px clipped containers`).toEqual([]);
+      }
+    }
+  });
+});

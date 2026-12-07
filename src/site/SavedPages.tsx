@@ -86,9 +86,9 @@ export function SavedPages() {
             {s.noneYetOpenA}
           </p>
         ) : (
-          <ul className="grid gap-px overflow-hidden rounded-lg border border-line grid-ruled sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line grid-ruled sm:grid-cols-2">
             {tools.map((page) => (
-              <li key={page.path} className="flex bg-surface">
+              <li key={page.path} className="flex min-w-0 bg-surface">
                 <Link
                   href={page.path}
                   className="min-w-0 flex-1 truncate px-4 py-3 text-sm font-medium text-ink shade hover:bg-accent-soft focus-visible:-outline-offset-2"

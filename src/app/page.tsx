@@ -110,9 +110,9 @@ function OpenSource({ repoUrl }: { repoUrl: string }) {
   return (
     <section
       aria-label={s.openSourceHeading}
-      className="mt-14 grid overflow-hidden rounded-xl border border-line bg-surface shadow-lift md:grid-cols-[minmax(0,1fr)_minmax(0,23rem)]"
+      className="mt-14 grid grid-cols-1 overflow-hidden rounded-xl border border-line bg-surface shadow-lift md:grid-cols-[minmax(0,1fr)_minmax(0,23rem)]"
     >
-      <div className="p-6 sm:p-8">
+      <div className="min-w-0 p-6 sm:p-8">
         <p className="label-caps">{s.openSourceEyebrow}</p>
         <h2 id="open-source-heading" className="mt-2 text-xl font-semibold tracking-tight text-ink">
           {s.openSourceHeading}
@@ -138,7 +138,7 @@ function OpenSource({ repoUrl }: { repoUrl: string }) {
           </li>
         </ul>
       </div>
-      <div className="flex flex-col justify-center border-t border-line bg-sunken/60 p-6 sm:p-8 md:border-t-0 md:border-l">
+      <div className="flex min-w-0 flex-col justify-center border-t border-line bg-sunken/60 p-6 sm:p-8 md:border-t-0 md:border-l">
         <div className="rounded-lg border border-line-strong bg-surface p-4 shadow-lift inset-shadow-lit">
           <div className="flex items-center gap-3">
             {/* Ink on paper in either theme, so the mark is as crisp as type. */}
@@ -324,11 +324,11 @@ export default function HomePage() {
               <ArrowRight aria-hidden="true" className="size-3.5" />
             </Link>
           </div>
-          <ul className="grid gap-px overflow-hidden rounded-lg border border-line shadow-lift grid-ruled sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line shadow-lift grid-ruled sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {categories.map((category) => {
               const count = toolsInCategory(category.id).length;
               return (
-                <li key={category.id} className="flex bg-surface">
+                <li key={category.id} className="flex min-w-0 bg-surface">
                   <Link
                     href={`/${category.id}/`}
                     className="group flex min-w-0 flex-1 items-start gap-3.5 p-4 shade hover:bg-accent-soft focus-visible:-outline-offset-2"

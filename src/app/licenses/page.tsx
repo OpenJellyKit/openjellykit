@@ -37,8 +37,8 @@ const SECTION_TITLE = 'text-lg font-semibold tracking-tight text-ink';
 const LEAD = 'mt-2 max-w-2xl text-[15px] leading-relaxed text-ink-soft';
 /** Hairline-ruled cells, as in the tool lists. */
 const CELLS =
-  'grid gap-px overflow-hidden rounded-lg border border-line bg-line text-[13px] leading-relaxed text-ink-soft';
-const CELL = 'min-w-0 bg-surface px-4 py-3';
+  'grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line text-[13px] leading-relaxed text-ink-soft';
+const CELL = 'min-w-0 break-words bg-surface px-4 py-3';
 
 function links(items: readonly NoticeLink[]): ReactNode[] {
   return items.flatMap((item, index) => [

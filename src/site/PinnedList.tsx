@@ -68,11 +68,11 @@ export function PinnedList({ kind, hues }: { kind: 'favorites' | 'recents'; hues
 
   return (
     <>
-      <ul className="grid gap-px overflow-hidden rounded-lg border border-line shadow-lift grid-ruled sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line shadow-lift grid-ruled sm:grid-cols-2 lg:grid-cols-3">
         {items.map((item, index) => {
           const doc = engine?.byId.get(item.id);
           return (
-            <li key={item.id} className="flex items-stretch bg-surface">
+            <li key={item.id} className="flex min-w-0 items-stretch bg-surface">
               <Link
                 href={toolPath(item.id)}
                 style={{ '--hue': hueOf(hues, item.id) } as CSSProperties}

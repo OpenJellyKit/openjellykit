@@ -37,13 +37,13 @@ export function ToolList({
   return (
     <ul
       className={cx(
-        'grid gap-px overflow-hidden rounded-lg border border-line shadow-lift grid-ruled',
+        'grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line shadow-lift grid-ruled',
         columns === 3 ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2',
         className,
       )}
     >
       {tools.map((tool) => (
-        <li key={`${tool.category}/${tool.slug}`} className="flex bg-surface">
+        <li key={`${tool.category}/${tool.slug}`} className="flex min-w-0 bg-surface">
           <Link
             href={toolPath(tool)}
             carriesTitle={carriesTitles}
