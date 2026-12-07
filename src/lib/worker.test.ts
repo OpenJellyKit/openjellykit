@@ -1,7 +1,7 @@
 import { expose } from 'comlink';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isAbortError, isToolError } from './errors';
-import { createWorkerClient } from './worker';
+import { createWorkerClient, type WorkerClientOptions } from './worker';
 
 type Api = { echo(value: string): string; never(): Promise<string> };
 
@@ -35,12 +35,12 @@ class FakeWorker extends EventTarget {
 
 const spawned: FakeWorker[] = [];
 
-function client() {
+function client(options?: WorkerClientOptions) {
   return createWorkerClient<Api>(() => {
     const worker = new FakeWorker();
     spawned.push(worker);
     return worker as unknown as Worker;
-  });
+  }, options);
 }
 
 /** Settles within a short time, or fails the test instead of hanging. */
@@ -53,7 +53,12 @@ function settles<R>(promise: Promise<R>): Promise<R> {
   ]);
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const worker of spawned.splice(0)) worker.terminate();
 });
 
@@ -139,5 +144,70 @@ describe('createWorkerClient', () => {
     const pending = worker.run((remote) => remote.echo('fresh'));
     spawned[0]!.dispatchEvent(new Event('error'));
     expect(await settles(pending)).toBe('fresh');
+  });
+
+  it('terminates an idle worker after idleMs and respawns cleanly on the next call', async () => {
+    const worker = client({ idleMs: 30 });
+    expect(await worker.run((remote) => remote.echo('first'))).toBe('first');
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.terminated).toBe(false);
+
+    await wait(60);
+    expect(spawned[0]!.terminated).toBe(true);
+
+    expect(await worker.run((remote) => remote.echo('second'))).toBe('second');
+    expect(spawned).toHaveLength(2);
+    expect(spawned[1]!.terminated).toBe(false);
+    worker.terminate();
+  });
+
+  it('resets the idle timer on new activity and does not reclaim while a call is in flight', async () => {
+    const worker = client({ idleMs: 50 });
+    expect(await worker.run((remote) => remote.echo('one'))).toBe('one');
+    await wait(25);
+    expect(spawned[0]!.terminated).toBe(false);
+    // Activity resets the timer; worker stays reused.
+    expect(await worker.run((remote) => remote.echo('two'))).toBe('two');
+    expect(spawned).toHaveLength(1);
+
+    // An in-flight call prevents idle reclamation indefinitely.
+    const pending = worker.run((remote) => remote.never());
+    await wait(80);
+    expect(spawned[0]!.terminated).toBe(false);
+
+    worker.terminate();
+    await pending.catch(() => {});
+  });
+
+  it('disables idle reclamation when idleMs is 0', async () => {
+    const worker = client({ idleMs: 0 });
+    expect(await worker.run((remote) => remote.echo('stateful'))).toBe('stateful');
+    await wait(60);
+    expect(spawned[0]!.terminated).toBe(false);
+    worker.terminate();
+  });
+
+  it('reclaims idle workers on pagehide while leaving busy and opt-out workers alone', async () => {
+    const fakeWindow = new EventTarget();
+    vi.stubGlobal('window', fakeWindow);
+
+    const idleClient = client({ idleMs: 60_000 });
+    const busyClient = client({ idleMs: 60_000 });
+    const statefulClient = client({ idleMs: 0 });
+
+    expect(await idleClient.run((remote) => remote.echo('idle'))).toBe('idle');
+    const busyPending = busyClient.run((remote) => remote.never());
+    expect(await statefulClient.run((remote) => remote.echo('state'))).toBe('state');
+
+    expect(spawned).toHaveLength(3);
+    fakeWindow.dispatchEvent(new Event('pagehide'));
+
+    expect(spawned[0]!.terminated).toBe(true);
+    expect(spawned[1]!.terminated).toBe(false);
+    expect(spawned[2]!.terminated).toBe(false);
+
+    busyClient.terminate();
+    statefulClient.terminate();
+    await busyPending.catch(() => {});
   });
 });

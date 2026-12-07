@@ -56,12 +56,18 @@ export async function fetchAsBlobUrl(
   const reader = response.body.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value as Uint8Array<ArrayBuffer>);
-    received += value.length;
-    if (total > 0) onProgress?.(Math.min(1, received / total));
+  try {
+    for (;;) {
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value as Uint8Array<ArrayBuffer>);
+      received += value.length;
+      if (total > 0) onProgress?.(Math.min(1, received / total));
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
   }
   onProgress?.(1);
   return URL.createObjectURL(new Blob(chunks, { type }));

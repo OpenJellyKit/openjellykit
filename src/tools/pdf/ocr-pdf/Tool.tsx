@@ -58,6 +58,7 @@ import { s } from './strings';
 
 const worker = createWorkerClient<OcrPdfWorkerApi>(
   () => new Worker(new URL('./ocr-pdf.worker.ts', import.meta.url), { type: 'module' }),
+  { idleMs: 0 },
 );
 
 type Source = { blob: Blob; name: string; warning: string | null };

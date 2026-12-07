@@ -20,7 +20,7 @@
 
 // Only re-exports, so that a page takes just the client (Comlink loads with its first run) and a
 // worker just exposeWorker (which imports Comlink at once): see worker-comlink.ts.
-export { createWorkerClient, type WorkerClient } from './worker-client';
+export { createWorkerClient, type WorkerClient, type WorkerClientOptions } from './worker-client';
 export { transfer, workerCallback } from './worker-comlink';
 export { exposeWorker } from './worker-expose';
 export type { Remote } from 'comlink';

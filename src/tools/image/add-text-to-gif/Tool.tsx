@@ -53,6 +53,7 @@ import { s } from './strings';
 
 const previewWorker = createWorkerClient<GifWorkerApi>(
   () => new Worker(new URL('./gif.worker.ts', import.meta.url), { type: 'module' }),
+  { idleMs: 0 },
 );
 const jobWorker = createWorkerClient<GifWorkerApi>(
   () => new Worker(new URL('./gif.worker.ts', import.meta.url), { type: 'module' }),
@@ -112,6 +113,7 @@ export default function AddTextToGif() {
   useEffect(
     () => () => {
       controller.current?.abort();
+      previewWorker.terminate();
     },
     [],
   );

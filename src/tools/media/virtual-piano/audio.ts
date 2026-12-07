@@ -56,7 +56,7 @@ export function createPianoAudio(volume: number): PianoAudio | null {
     note.gate.gain.setValueAtTime(1, now);
     note.gate.gain.setTargetAtTime(0, now, note.release / 4);
     for (const oscillator of note.oscillators) oscillator.stop(now + note.release * 2);
-    note.oscillators[0]?.addEventListener('ended', () => note.gate.disconnect());
+    note.oscillators[0]?.addEventListener('ended', () => note.gate.disconnect(), { once: true });
   }
 
   function start(midi: number, timbre: Timbre) {
