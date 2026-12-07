@@ -51,13 +51,6 @@ export const notYetEntries: readonly NotYetEntry[] = [
     closest: 'text/text-diff',
   },
   {
-    key: 'crop-image',
-    title: 'Free-form image cropping',
-    planned: 'image/image-cropper',
-    words: [['crop'], ['cropper']],
-    closest: 'image/batch-crop-to-ratio',
-  },
-  {
     key: 'ai-background',
     title: 'AI background removal',
     planned: 'image/ai-background-remover',

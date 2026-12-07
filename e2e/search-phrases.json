@@ -60,7 +60,9 @@
     { "q": "png to jpeg", "top5": ["image/png-to-jpg"] },
     { "q": "webp to jpg", "top5": ["image/webp-to-jpg"] },
     { "q": "convert image to webp", "top5": ["image/image-converter"] },
-    { "q": "crop image", "top5": ["image/batch-crop-to-ratio"], "notYet": "crop-image" },
+    { "q": "crop image", "top5": ["image/image-cropper"] },
+    { "q": "crop photo", "top5": ["image/image-cropper"] },
+    { "q": "image cropper", "top5": ["image/image-cropper"] },
     {
       "q": "remove background",
       "top5": ["image/remove-solid-background"],

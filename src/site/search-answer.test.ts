@@ -160,7 +160,7 @@ describe('findNotYet', () => {
     expect(find('redact pdf')).toBeUndefined();
     // Shipped since: an entry is deleted once its tool exists.
     expect(find('password protect pdf')).toBeUndefined();
-    expect(find('crop photo')).toBe('crop-image');
+    expect(find('crop photo')).toBeUndefined();
     expect(find('crop pdf')).toBeUndefined();
     expect(find('circle crop')).toBeUndefined();
   });

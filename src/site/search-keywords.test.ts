@@ -30,8 +30,10 @@ const PHRASES: [query: string, expected: string][] = [
   ['add signature to pdf', 'pdf/sign-pdf'],
   ['redact pdf', 'pdf/redact-pdf'],
   ['black out text in pdf', 'pdf/redact-pdf'],
-  ['crop image', 'image/batch-crop-to-ratio'],
-  ['crop photo', 'image/batch-crop-to-ratio'],
+  ['crop image', 'image/image-cropper'],
+  ['crop photo', 'image/image-cropper'],
+  ['image cropper', 'image/image-cropper'],
+  ['crop multiple images', 'image/batch-crop-to-ratio'],
 ];
 
 describe('search phrases fixed by keywords', () => {
