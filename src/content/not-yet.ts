@@ -41,16 +41,6 @@ export const notYetEntries: readonly NotYetEntry[] = [
     closest: 'pdf/watermark-pdf',
   },
   {
-    key: 'compare-pdfs',
-    title: 'Compare two PDFs',
-    planned: 'pdf/compare-pdfs',
-    words: [
-      ['compare', 'pdf'],
-      ['pdf', 'diff'],
-    ],
-    closest: 'text/text-diff',
-  },
-  {
     key: 'ai-background',
     title: 'AI background removal',
     planned: 'image/ai-background-remover',

@@ -34,6 +34,11 @@ const PHRASES: [query: string, expected: string][] = [
   ['crop photo', 'image/image-cropper'],
   ['image cropper', 'image/image-cropper'],
   ['crop multiple images', 'image/batch-crop-to-ratio'],
+  ['compare pdf', 'pdf/compare-pdfs'],
+  ['compare pdfs', 'pdf/compare-pdfs'],
+  ['compare two pdfs', 'pdf/compare-pdfs'],
+  ['pdf diff', 'pdf/compare-pdfs'],
+  ['diff two pdfs', 'pdf/compare-pdfs'],
 ];
 
 describe('search phrases fixed by keywords', () => {

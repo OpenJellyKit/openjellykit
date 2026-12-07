@@ -112,6 +112,12 @@ describe('search rows', () => {
     expect(listed.slice(-2)).toEqual(['category:pdf', 'browse']);
   });
 
+  it('answers a PDF comparison with the tool that does it, first', () => {
+    for (const query of ['compare pdf', 'compare pdfs', 'pdf diff', 'diff two pdfs']) {
+      expect(rows(query)[0], query).toBe('tool:pdf/compare-pdfs');
+    }
+  });
+
   it('still names a way out when nothing at all matches', () => {
     const view = searchView(context, 'qwxzv', false);
     expect(view.exact).toBe(false);
@@ -163,6 +169,8 @@ describe('findNotYet', () => {
     expect(find('crop photo')).toBeUndefined();
     expect(find('crop pdf')).toBeUndefined();
     expect(find('circle crop')).toBeUndefined();
+    expect(find('compare pdf')).toBeUndefined();
+    expect(find('pdf diff')).toBeUndefined();
   });
 
   it('matches phrases word for word and in order', () => {

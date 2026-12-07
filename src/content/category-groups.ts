@@ -121,6 +121,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
       tools: [
         'ocr-pdf',
         'search-multiple-pdfs',
+        'compare-pdfs',
         'read-pdf-aloud',
         'pdf-word-counter',
         'pdf-page-counter',
