@@ -17,6 +17,11 @@ export const s = defineStrings('site/footer', {
   contact: 'Contact',
   licenses: 'Licenses',
   sourceCode: 'Source code',
+  openSource:
+    'Free and open source under the MIT License. If it has been useful to you, a star helps other people find it.',
+  starOnGitHub: 'Star on GitHub',
+  // Said to a screen reader after the name of a link that leaves the site.
+  opensInNewTab: '(opens in a new tab)',
   settings: 'Settings',
   favorites: 'Favorites',
   recentlyUsed: 'Recently used',

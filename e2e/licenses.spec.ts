@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { siteConfig } from '../src/site.config';
 import { sha256, watchPage } from './support';
 
 /*
@@ -235,10 +236,11 @@ test.describe('licenses page', () => {
     expect(html).not.toMatch(/Permission is hereby granted|TERMS AND CONDITIONS/);
     expect(html.length).toBeLessThan(700_000);
 
-    // The only trace on other pages is a link: the footer's, and on the about page also the
-    // one in its paragraph on who maintains the site.
+    // The only trace on other pages is a link: the footer's, on the about page also the one in
+    // its paragraph on who maintains the site, and on the home page the one in its open-source
+    // section.
     const licenseLinks = {
-      'index.html': 1,
+      'index.html': siteConfig.repoUrl ? 2 : 1,
       'about/index.html': 2,
       'code/json-formatter/index.html': 1,
     };

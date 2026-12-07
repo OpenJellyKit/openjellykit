@@ -33,6 +33,23 @@ export const s = defineStrings('site/pages', {
   noAccountNoInstall:
     'No account, no ads, no install, and no limits tied to a plan. Favorites and settings live in this browser and nowhere else.',
   readHowPrivacyWorksHere: 'Read how privacy works here',
+  // The line under the hero, written around the licence's name: 100% open source [MIT] on GitHub
+  heroOpenSourceBefore: '100% open source',
+  heroOpenSourceLicense: 'MIT',
+  heroOpenSourceAfter: 'on GitHub',
+  openSourceEyebrow: 'Open source · MIT License',
+  openSourceHeading: 'Built in the open',
+  openSourcePitch: (name: string) =>
+    `Every tool, the offline support and each security header of ${name} is public under the MIT License. Read the code, hold it against what this page promises, or build a copy of your own.`,
+  openSourceStarInvite:
+    'If these tools have saved you some time, a star on GitHub is the kindest way to say so. It takes a second, and it helps other people find them.',
+  openSourceVerify: 'Verify the privacy claims',
+  openSourceLicenses: 'Open-source licenses',
+  repositoryFacts: 'Public repository · MIT License',
+  starOnGitHub: 'Star on GitHub',
+  browseTheCode: 'Browse the code',
+  // Said to a screen reader after the name of a link that leaves the site.
+  opensInNewTab: '(opens in a new tab)',
   whatYouCanDoHere: 'What you can do here',
   everyCategoryAtAGlance:
     'Every category at a glance, with three typical jobs and the number of tools it holds.',

@@ -7,7 +7,16 @@ import { absoluteUrl, siteConfig } from '@/site.config';
 import { CategoryDot, CategoryMark } from '@/site/CategoryIcon';
 import { Faq } from '@/site/Faq';
 import { HomeHero } from '@/site/HomeHero';
-import { ArrowRight, History, MonitorSmartphone, ShieldCheck, Star, WifiOff } from '@/site/icons';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  GitHubMark,
+  History,
+  MonitorSmartphone,
+  ShieldCheck,
+  Star,
+  WifiOff,
+} from '@/site/icons';
 import { JsonLd, ORGANIZATION_ID, organizationSchema, WEBSITE_ID } from '@/site/JsonLd';
 import { Link } from '@/site/Link';
 import { pageMetadata } from '@/site/metadata';
@@ -16,6 +25,7 @@ import { exampleTools, getToolById, toolCount, toolsInCategory } from '@/site/re
 import { ToolList } from '@/site/ToolList';
 import { homeFaq, s } from '@/strings/site/pages';
 import { s as pinnedStrings } from '@/strings/site/pinned';
+import { buttonClass } from '@/ui/Button';
 
 const HOME_TOOL_COUNT = toolCount();
 const HOME_TITLE = s.homeTitle(siteConfig.name, siteConfig.tagline);
@@ -52,6 +62,121 @@ function Promise3({
         <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">{children}</p>
       </div>
     </div>
+  );
+}
+
+/** `owner/name`, as the repository is written wherever it is hosted. */
+function repositoryName(repoUrl: string): string {
+  return new URL(repoUrl).pathname.replace(/^\/+|\/+$/g, '');
+}
+
+const INLINE_LINK =
+  'inline-flex min-h-6 items-center gap-1 text-[13px] font-medium text-accent-text hover:underline';
+
+/**
+ * The line under the hero that says the whole site can be read: one small key, under the lead
+ * and not over the card, so the place to drop a file stays where it was on every screen. Its
+ * words never break; on a 320 px phone it is set a size smaller to stay on one line, and on
+ * anything narrower still its parts fall to a second line rather than push the page sideways.
+ */
+function OpenSourceLine({ repoUrl }: { repoUrl: string }) {
+  return (
+    <p className="mt-5 flex justify-center">
+      <a
+        href={repoUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="group inline-flex min-h-9 press flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full border border-line-strong bg-surface py-1 pr-3 pl-2.5 text-[13px] font-medium whitespace-nowrap text-ink shadow-lift inset-shadow-lit hover:border-accent-line hover:bg-accent-soft max-[22.5rem]:gap-x-1.5 max-[22.5rem]:text-xs pointer-coarse:min-h-11"
+      >
+        <GitHubMark className="size-4 shrink-0" />
+        <span>{s.heroOpenSourceBefore}</span>
+        <span className="rounded-sm border border-line bg-canvas px-1.5 font-mono text-2xs tracking-wide text-ink-soft group-hover:border-accent-line group-hover:bg-surface">
+          {s.heroOpenSourceLicense}
+        </span>
+        <span className="text-ink-soft">{s.heroOpenSourceAfter}</span>
+        <ArrowUpRight className="-ml-0.5 size-3.5 shrink-0 text-accent-text" />
+        <span className="sr-only">{s.opensInNewTab}</span>
+      </a>
+    </p>
+  );
+}
+
+/**
+ * The open-source section: what is public and why that matters here on one side, and on the
+ * other the repository as a nameplate, with the two things to do with it. Nothing in it is
+ * fetched: no star count, no badge, only what the site knows about itself when it is built.
+ */
+function OpenSource({ repoUrl }: { repoUrl: string }) {
+  return (
+    <section
+      aria-label={s.openSourceHeading}
+      className="mt-14 grid overflow-hidden rounded-xl border border-line bg-surface shadow-lift md:grid-cols-[minmax(0,1fr)_minmax(0,23rem)]"
+    >
+      <div className="p-6 sm:p-8">
+        <p className="label-caps">{s.openSourceEyebrow}</p>
+        <h2 id="open-source-heading" className="mt-2 text-xl font-semibold tracking-tight text-ink">
+          {s.openSourceHeading}
+        </h2>
+        <p className="mt-1.5 max-w-2xl text-[15px] leading-relaxed text-ink-soft">
+          {s.openSourcePitch(siteConfig.name)}
+        </p>
+        <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink-soft">
+          {s.openSourceStarInvite}
+        </p>
+        <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-1">
+          <li>
+            <Link href="/verify/" className={INLINE_LINK}>
+              <span>{s.openSourceVerify}</span>
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+          </li>
+          <li>
+            <Link href="/licenses/" className={INLINE_LINK}>
+              <span>{s.openSourceLicenses}</span>
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+          </li>
+        </ul>
+      </div>
+      <div className="flex flex-col justify-center border-t border-line bg-sunken/60 p-6 sm:p-8 md:border-t-0 md:border-l">
+        <div className="rounded-lg border border-line-strong bg-surface p-4 shadow-lift inset-shadow-lit">
+          <div className="flex items-center gap-3">
+            {/* Ink on paper in either theme, so the mark is as crisp as type. */}
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-ink text-surface">
+              <GitHubMark className="size-6" />
+            </span>
+            <div className="min-w-0">
+              <p translate="no" className="truncate font-mono text-[13px] font-medium text-ink">
+                {repositoryName(repoUrl)}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-soft">{s.repositoryFacts}</p>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a
+              href={repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonClass('primary', 'md', 'flex-1')}
+            >
+              <Star fill="currentColor" className="-ml-0.5 size-4" />
+              <span>{s.starOnGitHub}</span>
+              <span className="sr-only">{s.opensInNewTab}</span>
+            </a>
+            <a
+              href={repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonClass('secondary', 'md', 'flex-1')}
+            >
+              <span>{s.browseTheCode}</span>
+              <ArrowUpRight className="-mr-0.5 size-4 text-ink-soft" />
+              <span className="sr-only">{s.opensInNewTab}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -163,6 +288,7 @@ export default function HomePage() {
           <p className="mx-auto mt-6 max-w-xl text-center text-[15px] leading-relaxed text-ink-soft sm:text-base">
             {s.homeLead(siteConfig.name, total)}
           </p>
+          {siteConfig.repoUrl ? <OpenSourceLine repoUrl={siteConfig.repoUrl} /> : null}
         </div>
       </section>
 
@@ -278,6 +404,8 @@ export default function HomePage() {
             <ArrowRight aria-hidden="true" className="size-3.5" />
           </Link>
         </section>
+
+        {siteConfig.repoUrl ? <OpenSource repoUrl={siteConfig.repoUrl} /> : null}
 
         <CategoryJobs />
         <section aria-label={s.faqHeading(siteConfig.name)} className="mt-14">

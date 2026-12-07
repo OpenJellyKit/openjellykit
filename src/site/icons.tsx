@@ -1,4 +1,4 @@
-/* eslint-disable toolbox/no-hardcoded-strings -- SVG path geometry copied verbatim from lucide-react, not text anyone reads. */
+/* eslint-disable toolbox/no-hardcoded-strings -- SVG path geometry, not text anyone reads. */
 import { createElement, type ComponentType, type SVGProps } from 'react';
 
 /*
@@ -11,6 +11,7 @@ import { createElement, type ComponentType, type SVGProps } from 'react';
  * emits plain server-rendered <svg> markup with zero client JavaScript.
  *
  * Paths are taken verbatim from lucide-react (ISC) and verified by icons.test.ts.
+ * The one exception is `GitHubMark`, at the end: lucide carries no brand marks.
  */
 
 export type SiteIconProps = SVGProps<SVGSVGElement>;
@@ -59,6 +60,11 @@ export const ArrowDown = createSiteIcon([
 export const ArrowRight = createSiteIcon([
   ['path', { d: 'M5 12h14' }],
   ['path', { d: 'm12 5 7 7-7 7' }],
+]);
+
+export const ArrowUpRight = createSiteIcon([
+  ['path', { d: 'M7 7h10v10' }],
+  ['path', { d: 'M7 17 17 7' }],
 ]);
 
 export const Braces = createSiteIcon([
@@ -297,3 +303,28 @@ export const X = createSiteIcon([
   ['path', { d: 'M18 6 6 18' }],
   ['path', { d: 'm6 6 12 12' }],
 ]);
+
+/**
+ * GitHub's mark, for links that go to the repository on GitHub and nothing else.
+ *
+ * Not a lucide icon: a filled silhouette on the same 24-unit grid, so it sits in
+ * a row of the others at the same size. The outline is the one published by
+ * Simple Icons under CC0; the mark itself is GitHub's trademark, used here the
+ * way its logo guidelines allow, to point at a project hosted there. It is
+ * drawn inline because the page may not fetch an image from anywhere else.
+ */
+export function GitHubMark({ width = 24, height = 24, ...rest }: SiteIconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={width}
+      height={height}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      {...rest}
+    >
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+  );
+}

@@ -37,7 +37,11 @@ export const siteConfig = {
   /** One sentence for structured data descriptions when `namesake` is set. */
   independenceNote: 'Independent browser toolbox, not affiliated with jellykit.site.' as
     string | undefined,
-  /** Public source repository URL shown in the footer, /about/, and /verify/. Set to `undefined` to hide. */
+  /**
+   * Public source repository URL, linked from the header, the home page, the footer, /about/ and
+   * /verify/. Set to `undefined` to hide every one of them. The words beside the links name GitHub
+   * and the MIT License (src/strings/site/): a fork hosted or licensed otherwise changes them there.
+   */
   repoUrl: 'https://github.com/OpenJellyKit/openjellykit' as string | undefined,
   /** Verified external profile URLs (GitHub, X, directories, extensions) for Organization.sameAs. */
   sameAs: ['https://github.com/OpenJellyKit/openjellykit'] as readonly string[],

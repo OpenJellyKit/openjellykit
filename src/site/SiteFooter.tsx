@@ -1,5 +1,6 @@
 import { categories } from '@/content/categories';
 import { siteConfig } from '@/site.config';
+import { GitHubMark, Star } from './icons';
 import { Link } from './Link';
 import { LogoMark } from './Logo';
 import { s } from '@/strings/site/footer';
@@ -18,8 +19,25 @@ export function SiteFooter() {
           <p className="mt-3 text-[13px] leading-relaxed text-ink-faint">
             {s.promise(siteConfig.tagline)}
           </p>
+          {siteConfig.repoUrl ? (
+            <>
+              <p className="mt-3 text-[13px] leading-relaxed text-ink-faint">{s.openSource}</p>
+              {/* As tall as a finger needs where there is one: the links around it are text. */}
+              <a
+                href={siteConfig.repoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex h-9 press items-center gap-2 rounded-full border border-line-strong bg-surface pr-3.5 pl-3 text-[13px] font-medium text-ink shadow-lift inset-shadow-lit hover:border-accent-line hover:bg-accent-soft max-sm:min-h-11 pointer-coarse:min-h-11"
+              >
+                <GitHubMark className="size-4 shrink-0" />
+                <span>{s.starOnGitHub}</span>
+                <Star fill="currentColor" className="size-3.5 shrink-0 text-accent-text" />
+                <span className="sr-only">{s.opensInNewTab}</span>
+              </a>
+            </>
+          ) : null}
           {siteConfig.namesake ? (
-            <p className="mt-3 text-xs leading-relaxed text-ink-faint">
+            <p className="mt-4 text-xs leading-relaxed text-ink-faint">
               {s.independentBefore}{' '}
               <a
                 href={siteConfig.namesake.url}

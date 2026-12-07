@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { siteConfig } from '../src/site.config';
 import { expectAccessible, expectNoSidewaysScroll, watchPage } from './support';
 
 /*
@@ -147,6 +148,85 @@ test.describe('home page overview', () => {
     const types = await jsonLdTypes(page);
     expect(types).toEqual(expect.arrayContaining(['WebSite', 'Organization']));
     expect(types).not.toContain('Person');
+  });
+});
+
+test.describe('open source', () => {
+  const repo = siteConfig.repoUrl ?? '';
+  test.skip(repo === '', 'this copy of the site names no repository');
+
+  test('the home page links the repository from its header, hero, own section and footer', async ({
+    page,
+  }) => {
+    const watch = watchPage(page);
+    await page.goto('/');
+
+    const star = { name: /^Star on GitHub/ };
+    await expect(page.getByRole('banner').getByRole('link', star)).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByRole('link', { name: /^100% open source MIT on GitHub/ })).toBeVisible();
+    const section = page.getByRole('region', { name: 'Built in the open' });
+    await expect(section).toContainText('MIT License');
+    await expect(section.getByRole('link', star)).toBeVisible();
+    await expect(section.getByRole('link', { name: /^Browse the code/ })).toBeVisible();
+    // The way back into the site from there: how to check the claims, and what the site is built on.
+    await expect(section.getByRole('link', { name: 'Verify the privacy claims' })).toHaveAttribute(
+      'href',
+      '/verify/',
+    );
+    await expect(section.getByRole('link', { name: 'Open-source licenses' })).toHaveAttribute(
+      'href',
+      '/licenses/',
+    );
+    const footer = page.getByRole('contentinfo');
+    await expect(footer.getByRole('link', star)).toBeVisible();
+    await expect(footer.getByRole('link', { name: 'Source code', exact: true })).toBeVisible();
+
+    // Every one of them leaves in a tab of its own, hands this page to nobody, and has a name.
+    const links = page.locator(`a[href="${repo}"]`);
+    await expect(links).toHaveCount(6);
+    for (const link of await links.all()) {
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(link).toHaveAccessibleName(/\S/);
+    }
+    // The marks are drawn in the page: no badge and no star count is fetched from anywhere.
+    await expect(page.locator('img[src*="github"], img[src*="shields"]')).toHaveCount(0);
+    await expectNoSidewaysScroll(page, 'home with the repository links');
+    await expectAccessible(page, 'home with the repository links');
+    watch.assertClean('home with the repository links');
+  });
+
+  test('the header shows the link only where the row has room for it, on one line', async ({
+    page,
+  }) => {
+    for (const [width, shown] of [
+      [320, false],
+      [360, false],
+      [375, false],
+      [390, true],
+      [412, true],
+      [768, true],
+      [1280, true],
+    ] as const) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.goto('/about/');
+      const banner = page.getByRole('banner');
+      const link = banner.getByRole('link', { name: 'Star on GitHub' });
+      await expect(link, `${width} px`).toBeVisible({ visible: shown });
+      await expectNoSidewaysScroll(page, `header at ${width} px`);
+      if (!shown) continue;
+      // It took its place from the room that was spare, not from the search button beside it.
+      const search = await banner.locator('[data-palette-trigger]:visible').boundingBox();
+      expect(search!.width, `search at ${width} px`).toBeGreaterThanOrEqual(34);
+      // On the same line as the theme switch after it, and clear of it.
+      const [at, next] = [
+        (await link.boundingBox())!,
+        (await banner.getByRole('button', { name: /light and dark/ }).boundingBox())!,
+      ];
+      expect(Math.abs(at.y + at.height / 2 - (next.y + next.height / 2))).toBeLessThanOrEqual(1);
+      expect(at.x + at.width).toBeLessThanOrEqual(next.x);
+    }
   });
 });
 
