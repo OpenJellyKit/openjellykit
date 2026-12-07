@@ -38,6 +38,7 @@ export const popularToolIds: readonly string[] = [
   'media/ringtone-maker',
   'media/audio-to-mp3',
   'code/ai-token-counter',
+  'data/gpx-kml-geojson-converter',
   'pdf/pdf-to-images',
   'image/image-converter',
   'pdf/images-to-pdf',

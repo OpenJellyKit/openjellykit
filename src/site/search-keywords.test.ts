@@ -71,6 +71,12 @@ const PHRASES: [query: string, expected: string][] = [
   ['ai token counter', 'code/ai-token-counter'],
   ['prompt token counter', 'code/ai-token-counter'],
   ['bpe tokenizer', 'code/ai-token-counter'],
+  ['gpx to geojson', 'data/gpx-kml-geojson-converter'],
+  ['kml to geojson', 'data/gpx-kml-geojson-converter'],
+  ['geojson to gpx', 'data/gpx-kml-geojson-converter'],
+  ['geojson to kml', 'data/gpx-kml-geojson-converter'],
+  ['gpx to kml', 'data/gpx-kml-geojson-converter'],
+  ['kml to gpx', 'data/gpx-kml-geojson-converter'],
 ];
 
 describe('search phrases fixed by keywords', () => {

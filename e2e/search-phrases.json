@@ -183,6 +183,9 @@
     { "q": "barcode", "top5": ["business/barcode-generator"] },
     { "q": "token counter", "top5": ["code/ai-token-counter"] },
     { "q": "llm token counter", "top5": ["code/ai-token-counter"] },
-    { "q": "context window calculator", "top5": ["code/ai-token-counter"] }
+    { "q": "context window calculator", "top5": ["code/ai-token-counter"] },
+    { "q": "gpx to geojson", "top5": ["data/gpx-kml-geojson-converter"] },
+    { "q": "kml to gpx", "top5": ["data/gpx-kml-geojson-converter"] },
+    { "q": "geojson to kml", "top5": ["data/gpx-kml-geojson-converter"] }
   ]
 }

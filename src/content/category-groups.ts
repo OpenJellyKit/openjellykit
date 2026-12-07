@@ -466,6 +466,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
         'csv-delimiter-converter',
         'table-format-converter',
         'html-table-to-csv',
+        'gpx-kml-geojson-converter',
       ],
     },
     {
