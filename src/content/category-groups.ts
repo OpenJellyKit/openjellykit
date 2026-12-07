@@ -417,6 +417,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
       tools: [
         'uuid-generator',
         'nanoid-generator',
+        'ai-token-counter',
         'cron-expression-helper',
         'chmod-calculator',
         'semver-calculator',

@@ -37,6 +37,7 @@ export const popularToolIds: readonly string[] = [
   'media/video-merger',
   'media/ringtone-maker',
   'media/audio-to-mp3',
+  'code/ai-token-counter',
   'pdf/pdf-to-images',
   'image/image-converter',
   'pdf/images-to-pdf',

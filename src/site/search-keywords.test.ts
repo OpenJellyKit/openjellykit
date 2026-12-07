@@ -66,6 +66,11 @@ const PHRASES: [query: string, expected: string][] = [
   ['mp4 to webm', 'media/mp4-to-webm'],
   ['flac to mp3', 'media/flac-to-mp3'],
   ['ogg to mp3', 'media/ogg-to-mp3'],
+  ['token counter', 'code/ai-token-counter'],
+  ['llm token counter', 'code/ai-token-counter'],
+  ['ai token counter', 'code/ai-token-counter'],
+  ['prompt token counter', 'code/ai-token-counter'],
+  ['bpe tokenizer', 'code/ai-token-counter'],
 ];
 
 describe('search phrases fixed by keywords', () => {

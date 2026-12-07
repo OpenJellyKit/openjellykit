@@ -180,6 +180,9 @@
     { "q": "zip files", "top5": ["files/zip-maker"] },
     { "q": "file type", "top5": ["files/file-inspector", "files/file-type-detector"] },
     { "q": "rename files", "top5": ["files/batch-file-rename"] },
-    { "q": "barcode", "top5": ["business/barcode-generator"] }
+    { "q": "barcode", "top5": ["business/barcode-generator"] },
+    { "q": "token counter", "top5": ["code/ai-token-counter"] },
+    { "q": "llm token counter", "top5": ["code/ai-token-counter"] },
+    { "q": "context window calculator", "top5": ["code/ai-token-counter"] }
   ]
 }
