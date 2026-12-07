@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import type { DiffResult } from '@/engines/image-diff';
 import { cx } from '@/lib/cx';
 import { isAbortError } from '@/lib/errors';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { clamp, formatNumber } from '@/lib/format';
 import { code } from '@/lib/strings';
 import { transfer } from '@/lib/worker';
@@ -48,8 +48,18 @@ function PixelCanvas({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    canvas.current?.getContext('2d')?.putImageData(image, 0, 0);
+    const target = canvas.current;
+    if (!target) return;
+    if (target.width !== image.width || target.height !== image.height) {
+      target.width = image.width;
+      target.height = image.height;
+    }
+    target.getContext('2d')?.putImageData(image, 0, 0);
   }, [image]);
+  useEffect(() => {
+    const target = canvas.current;
+    return () => releaseCanvas(target);
+  }, []);
   return (
     <canvas
       ref={canvas}
@@ -225,7 +235,7 @@ export function VisualPane({
 
   useEffect(() => {
     if (!pair?.a || !pair.b) return;
-    let wanted = true;
+    const controller = new AbortController();
     // Copies go to the worker, so the pixels on show survive for the next sensitivity.
     const first = pair.a.slice();
     const second = pair.b.slice();
@@ -241,14 +251,16 @@ export function VisualPane({
       )
       .then(
         (result) => {
-          if (wanted) setMap({ pair, result });
+          if (!controller.signal.aborted) setMap({ pair, result });
         },
         (error: unknown) => {
-          if (wanted) setFailure({ page: pair.page, error });
+          if (!controller.signal.aborted && !isAbortError(error)) {
+            setFailure({ page: pair.page, error });
+          }
         },
       );
     return () => {
-      wanted = false;
+      controller.abort();
     };
   }, [pair, tolerance]);
 
@@ -327,8 +339,12 @@ export function VisualPane({
                   label={s.downloadDiff}
                   content={async () => {
                     const canvas = createCanvas(mapImage.width, mapImage.height);
-                    context2d(canvas).putImageData(mapImage, 0, 0);
-                    return canvasToBlob(canvas, 'image/png');
+                    try {
+                      context2d(canvas).putImageData(mapImage, 0, 0);
+                      return await canvasToBlob(canvas, 'image/png');
+                    } finally {
+                      releaseCanvas(canvas);
+                    }
                   }}
                 />
               ) : null}

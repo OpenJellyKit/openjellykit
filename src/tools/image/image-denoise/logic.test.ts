@@ -144,6 +144,57 @@ describe('bilateralFilter', () => {
     };
     expect(variance(bilateralFilter(p, 3, 100))).toBeLessThan(variance(p) / 3);
   });
+
+  it('handles tiny images smaller than 2r + 1, empty images, and preserves alpha', () => {
+    expect(
+      bilateralFilter({ width: 0, height: 0, data: new Uint8ClampedArray(0) }, 3, 25).data,
+    ).toHaveLength(0);
+    const single = noise(1, 1, 2);
+    expect(bilateralFilter(single, 5, 25).data).toEqual(single.data);
+    const tiny = noise(4, 3, 19);
+    const out = bilateralFilter(tiny, 5, 30);
+    for (let y = 0; y < tiny.height; y++) {
+      for (let x = 0; x < tiny.width; x++) {
+        const i = (y * tiny.width + x) * 4;
+        expect(Array.from(out.data.subarray(i, i + 3))).toEqual(naiveBilateral(tiny, 5, 30, x, y));
+        expect(out.data[i + 3]).toBe(tiny.data[i + 3]);
+      }
+    }
+  });
+
+  it('matches the formula across both interior and border pixels and keeps interior edges sharp', () => {
+    const p = noise(15, 13, 23);
+    const out = bilateralFilter(p, 2, 25);
+    for (let y = 0; y < p.height; y++) {
+      for (let x = 0; x < p.width; x++) {
+        const i = (y * p.width + x) * 4;
+        expect(Array.from(out.data.subarray(i, i + 3))).toEqual(naiveBilateral(p, 2, 25, x, y));
+        expect(out.data[i + 3]).toBe(p.data[i + 3]);
+      }
+    }
+
+    const solid = flat(16, 16, [42, 128, 210, 180]);
+    expect(bilateralFilter(solid, 4, 25).data).toEqual(solid.data);
+
+    const edge = flat(20, 15, [10, 20, 30, 255]);
+    for (let y = 0; y < 15; y++)
+      for (let x = 10; x < 20; x++) edge.data.set([230, 220, 210, 255], (y * 20 + x) * 4);
+    const filtered = bilateralFilter(edge, 3, 10);
+    // Interior pixels immediately on either side of the sharp step stay sharp.
+    expect(Array.from(filtered.data.subarray((7 * 20 + 9) * 4, (7 * 20 + 9) * 4 + 3))).toEqual([
+      10, 20, 30,
+    ]);
+    expect(Array.from(filtered.data.subarray((7 * 20 + 10) * 4, (7 * 20 + 10) * 4 + 3))).toEqual([
+      230, 220, 210,
+    ]);
+  });
+
+  it('filters a large image with progress callbacks promptly', () => {
+    const seen: number[] = [];
+    const out = bilateralFilter(noise(400, 300, 29), 3, 25, (f) => seen.push(f));
+    expect(out.data).toHaveLength(400 * 300 * 4);
+    expect(seen.length).toBeGreaterThan(10);
+  });
 });
 
 describe('blend and denoise', () => {

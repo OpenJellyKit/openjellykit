@@ -15,13 +15,14 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   decodeImage,
+  fitScale as canvasFitScale,
   FORMAT_LABEL,
-  releaseCanvas,
-  renderToCanvas,
+  maxCanvasPixels,
+  planRender,
   type DecodedImage,
 } from '@/engines/image-canvas';
 import { isAbortError } from '@/lib/errors';
-import { matchesAccept } from '@/lib/files';
+import { matchesAccept, releaseCanvas } from '@/lib/files';
 import { formatBytes } from '@/lib/format';
 import {
   Button,
@@ -135,20 +136,32 @@ export default function ImageViewer() {
     return () => observer.disconnect();
   }, [hasFiles]);
 
-  // Draws the picture turned and mirrored at its own size; zoom is only its displayed size. The
-  // decoder has already refused anything larger than this browser's canvas can hold.
+  // Draws the picture turned and mirrored directly onto the display canvas, avoiding an extra
+  // full-resolution offscreen copy; zoom is only its displayed CSS size.
   useEffect(() => {
     const element = canvas.current;
     if (!element || !image) return;
-    const drawn = renderToCanvas(image.bitmap, {
+    const turned = turnedSize(image.bitmap, view.rotation);
+    const clamp = canvasFitScale(turned, maxCanvasPixels());
+    const plan = planRender(image.bitmap, {
       rotate: view.rotation,
       flipH: view.flipH,
       flipV: view.flipV,
+      width: Math.max(1, Math.round(turned.width * clamp)),
+      height: Math.max(1, Math.round(turned.height * clamp)),
     });
-    element.width = drawn.width;
-    element.height = drawn.height;
-    element.getContext('2d')?.drawImage(drawn, 0, 0);
-    releaseCanvas(drawn);
+    element.width = plan.width;
+    element.height = plan.height;
+    const context = element.getContext('2d');
+    if (context) {
+      context.save();
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.setTransform(...plan.matrix);
+      context.drawImage(image.bitmap, 0, 0);
+      context.restore();
+    }
+    return () => releaseCanvas(element);
   }, [image, view.rotation, view.flipH, view.flipV]);
 
   function open(incoming: File[]) {

@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { zipFiles } from '@/lib/download';
 import type * as Download from '@/lib/download';
 import { ToolError } from '@/lib/errors';
 import { ResultBar, type ResultBarProps } from './ResultBar';
@@ -1403,5 +1404,127 @@ describe('the next row', () => {
       links[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
     expect(onNext).toHaveBeenCalledWith(next[0], expect.anything());
+  });
+});
+
+describe('ZIP cache cleanup', () => {
+  it('clears the cached ZIP when transitioning to working and rebuilds on the next save', async () => {
+    const zipMock = vi.mocked(zipFiles);
+    zipMock.mockClear();
+
+    render({ status: 'done', headline: '2 files done', outputs: photos, zipName: 'photos.zip' });
+    click(button(/^Save all as ZIP/));
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(1);
+
+    // Repeating Save for the same outputs reuses the cached archive.
+    click(button(/^Save all as ZIP/));
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(1);
+
+    // Transitioning to working releases the cached archive.
+    render({
+      status: 'working',
+      headline: '',
+      outputs: photos,
+      onCancel: () => undefined,
+    });
+    render({ status: 'done', headline: '2 files done', outputs: photos, zipName: 'photos.zip' });
+    click(button(/^Save all as ZIP/));
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the cached ZIP when outputs shrink to one file or empty', async () => {
+    const zipMock = vi.mocked(zipFiles);
+    zipMock.mockClear();
+
+    render({ status: 'done', headline: '2 files done', outputs: photos, zipName: 'photos.zip' });
+    click(button(/^Save all as ZIP/));
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(1);
+
+    // Dropping to a single file releases the previous archive.
+    render({ status: 'done', headline: '1 file done', outputs: [pdf] });
+    render({ status: 'done', headline: '2 files done', outputs: photos, zipName: 'photos.zip' });
+    click(button(/^Save all as ZIP/));
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(2);
+
+    // Dropping to zero files also releases the archive.
+    render({ status: 'done', headline: 'Done', outputs: [] });
+    render({ status: 'done', headline: '2 files done', outputs: photos, zipName: 'photos.zip' });
+    click(button(/^Save all as ZIP/));
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('aborts an in-flight archive on working, single-file, and unmount, and ignores stale resolutions', async () => {
+    const zipMock = vi.mocked(zipFiles);
+    zipMock.mockClear();
+
+    const shared: Shared = [];
+    stubShare(shared);
+    onDevice(IPHONE);
+
+    let resolveStale: (blob: Blob) => void = () => undefined;
+    let firstSignal: AbortSignal | undefined;
+    let secondSignal: AbortSignal | undefined;
+    const staleBlob = new Blob(['stale-zip'], { type: 'application/zip' });
+    const freshBlob = new Blob(['fresh-zip'], { type: 'application/zip' });
+
+    const eleven = pages(11);
+    zipMock
+      .mockImplementationOnce((_files, options) => {
+        firstSignal = options?.signal;
+        return new Promise<Blob>((resolve) => {
+          resolveStale = resolve;
+        });
+      })
+      .mockImplementationOnce((_files, options) => {
+        secondSignal = options?.signal;
+        return Promise.resolve(freshBlob);
+      });
+
+    // iPhone packs >10 files ahead of the tap.
+    render({ status: 'done', headline: '11 files done', outputs: eleven, zipName: 'pages.zip' });
+    expect(zipMock).toHaveBeenCalledTimes(1);
+    expect(firstSignal?.aborted).toBe(false);
+
+    // Transition to working aborts the in-flight archive and clears zip.current.
+    render({
+      status: 'working',
+      headline: '',
+      outputs: eleven,
+      onCancel: () => undefined,
+    });
+    expect(firstSignal?.aborted).toBe(true);
+
+    // Even if the stale archive resolves late, it cannot repopulate `made`.
+    resolveStale(staleBlob);
+    await settle();
+
+    // Returning to done triggers a fresh packAhead and shares the fresh archive, never the stale one.
+    render({ status: 'done', headline: '11 files done', outputs: eleven, zipName: 'pages.zip' });
+    await settle();
+    expect(zipMock).toHaveBeenCalledTimes(2);
+    expect(secondSignal?.aborted).toBe(false);
+
+    click(button(/^Save or share all as one ZIP/));
+    expect(shared).toHaveLength(1);
+    await settle();
+    expect(await shared[0]?.files?.[0]?.text()).toBe('fresh-zip');
+
+    // Unmount also aborts any in-flight archive.
+    let unmountSignal: AbortSignal | undefined;
+    zipMock.mockImplementationOnce((_files, options) => {
+      unmountSignal = options?.signal;
+      return new Promise<Blob>(() => undefined);
+    });
+    render({ status: 'done', headline: '12 files done', outputs: pages(12), zipName: 'more.zip' });
+    expect(unmountSignal?.aborted).toBe(false);
+    act(() => root.unmount());
+    expect(unmountSignal?.aborted).toBe(true);
+    root = createRoot(container);
   });
 });

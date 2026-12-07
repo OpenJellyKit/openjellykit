@@ -1,11 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToolError } from '@/lib/errors';
-import { resetCanvasTrust, type CanvasLike } from '@/lib/files';
+import { resetCanvasTrust, resetOrientedBitmapSupport, type CanvasLike } from '@/lib/files';
 import { assertDecodedCovers, decodeWith, reducedSize, type DecodeEnv } from './decode';
 import { encodeAs } from './encode';
 import {
   applyMatrix,
   checkOutputSize,
+  decodeImage,
   encodeCanvas,
   encoderQuality,
   fitScale,
@@ -970,5 +971,35 @@ describe('fitScale', () => {
   it('treats an infinite limit as no limit', () => {
     expect(fitScale({ width: 50_000, height: 50_000 }, Infinity, Infinity)).toBe(1);
     expect(fitScale({ width: 50_000, height: 10 }, Infinity)).toBeCloseTo(16_384 / 50_000, 12);
+  });
+});
+
+describe('decodeImage browser orientation fallback', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetOrientedBitmapSupport();
+  });
+
+  it('falls back to 1-arg createImageBitmap on Safari 15.0-17.1 TypeError and reuses it', async () => {
+    const bitmap = { width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap;
+    const createBitmap = vi.fn(async (_blob: Blob, options?: ImageBitmapOptions) => {
+      if (options?.imageOrientation === 'from-image') {
+        throw new TypeError('from-image not supported');
+      }
+      return bitmap;
+    });
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    const png = new Blob([PNG_1X1], { type: 'image/png' });
+    const first = await decodeImage(png, { maxPixels: 100 });
+    expect(first.bitmap).toBe(bitmap);
+    expect(createBitmap).toHaveBeenCalledTimes(2);
+    expect(createBitmap).toHaveBeenNthCalledWith(1, png, { imageOrientation: 'from-image' });
+    expect(createBitmap).toHaveBeenNthCalledWith(2, png);
+
+    const second = await decodeImage(png, { maxPixels: 100 });
+    expect(second.bitmap).toBe(bitmap);
+    expect(createBitmap).toHaveBeenCalledTimes(3);
+    expect(createBitmap).toHaveBeenNthCalledWith(3, png);
   });
 });

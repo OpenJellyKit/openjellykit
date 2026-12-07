@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PdfForm } from '@/engines/pdf-form';
 import { isAbortError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
@@ -33,6 +33,16 @@ export default function PdfFormFieldsInspector() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      running.current?.abort();
+      running.current = null;
+    };
+  }, []);
 
   async function open(files: File[]) {
     const file = files[0];
@@ -50,13 +60,14 @@ export default function PdfFormFieldsInspector() {
     setBusy(true);
     try {
       const form = await worker.run((api) => api.read(file), controller.signal);
+      if (controller.signal.aborted || !mounted.current) return;
       setLoaded({ name: file.name, form });
     } catch (thrown) {
-      if (!isAbortError(thrown)) setError(thrown);
+      if (!controller.signal.aborted && !isAbortError(thrown) && mounted.current) setError(thrown);
     } finally {
       if (running.current === controller) {
         running.current = null;
-        setBusy(false);
+        if (mounted.current) setBusy(false);
       }
     }
   }

@@ -67,9 +67,23 @@ export default function ParquetViewer() {
   const [jump, setJump] = useState(1);
   const [loaded, setLoaded] = useState<{ key: string; state: PageState } | null>(null);
   const [exportState, setExportState] = useState<ExportState | null>(null);
-  const openJob = useRef(0);
+  const openJob = useRef<AbortController | null>(null);
   const exportJob = useRef<AbortController | null>(null);
   const pageJob = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      openJob.current?.abort();
+      openJob.current = null;
+      exportJob.current?.abort();
+      exportJob.current = null;
+      pageJob.current?.abort();
+      pageJob.current = null;
+    };
+  }, []);
 
   async function open(blob: Blob, name: string) {
     const refusal = checkFile({ name, size: blob.size });
@@ -77,11 +91,15 @@ export default function ParquetViewer() {
       setError(refusal);
       return;
     }
-    const job = ++openJob.current;
+    openJob.current?.abort();
     exportJob.current?.abort();
+    exportJob.current = null;
     // Cancelling a page stops the reader's worker, so it must happen before the new file is sent
     // to it, not when the next render cleans up, or the new file is interrupted with it.
     pageJob.current?.abort();
+    pageJob.current = null;
+    const controller = new AbortController();
+    openJob.current = controller;
     setOpening(true);
     setError(null);
     setOpened(null);
@@ -90,26 +108,34 @@ export default function ParquetViewer() {
     setJump(1);
     try {
       const id = ++nextId;
-      const summary = await reader.run((api) => api.open(id, blob));
-      if (job !== openJob.current) return;
+      const summary = await reader.run((api) => api.open(id, blob), controller.signal);
+      if (controller.signal.aborted || !mounted.current) return;
       setWarning(warnFile({ name, size: blob.size }));
       setOpened({ id, blob, name, summary });
     } catch (caught) {
-      if (job === openJob.current) setError(caught);
+      if (!controller.signal.aborted && !isAbortError(caught) && mounted.current) setError(caught);
     } finally {
-      if (job === openJob.current) setOpening(false);
+      if (openJob.current === controller) {
+        openJob.current = null;
+        if (mounted.current) setOpening(false);
+      }
     }
   }
 
   async function loadSample() {
     const { buildSample } = await import('./sample');
+    if (!mounted.current) return;
     const bytes = buildSample();
     await open(new Blob([bytes as Uint8Array<ArrayBuffer>]), s.sampleName);
   }
 
   function close() {
-    openJob.current++;
+    openJob.current?.abort();
+    openJob.current = null;
     exportJob.current?.abort();
+    exportJob.current = null;
+    pageJob.current?.abort();
+    pageJob.current = null;
     setOpened(null);
     setError(null);
     setWarning(null);
@@ -139,7 +165,10 @@ export default function ParquetViewer() {
         if (!controller.signal.aborted && !isAbortError(caught))
           setLoaded({ key: pageKey, state: { status: 'error', error: caught } });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (pageJob.current === controller) pageJob.current = null;
+    };
   }, [opened, pageKey, start, size]);
 
   async function runExport() {
@@ -155,21 +184,25 @@ export default function ParquetViewer() {
             opened.id,
             opened.blob,
             workerCallback((fraction: number) => {
-              if (!controller.signal.aborted) setExportState({ status: 'running', fraction });
+              if (!controller.signal.aborted && mounted.current)
+                setExportState({ status: 'running', fraction });
             }),
           ),
         controller.signal,
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mounted.current) return;
       setExportState({ status: 'done', blob, filename: replaceExtension(opened.name, 'csv') });
     } catch (caught) {
-      if (controller.signal.aborted || isAbortError(caught)) return;
+      if (controller.signal.aborted || isAbortError(caught) || !mounted.current) return;
       setExportState({ status: 'error', error: caught });
+    } finally {
+      if (exportJob.current === controller) exportJob.current = null;
     }
   }
 
   function cancelExport() {
     exportJob.current?.abort();
+    exportJob.current = null;
     setExportState(null);
   }
 

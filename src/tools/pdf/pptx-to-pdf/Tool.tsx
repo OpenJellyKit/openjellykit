@@ -3,7 +3,7 @@
 import { FileText, Presentation, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '@/lib/errors';
-import { readBytes } from '@/lib/files';
+import { readBytes, releaseCanvas } from '@/lib/files';
 import { formatBytes } from '@/lib/format';
 import { createWorkerClient, workerCallback } from '@/lib/worker';
 import {
@@ -58,7 +58,17 @@ export default function PptxToPdf() {
   const [job, setJob] = useState<Job>({ state: 'idle' });
   const [previewFailed, setPreviewFailed] = useState<Done | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, []);
 
   // A new object whenever the file or an option changes: a PDF made from an older one is out of date.
   const inputs = useMemo(() => ({ file, values }), [file, values]);
@@ -67,9 +77,17 @@ export default function PptxToPdf() {
   const report = useMemo(() => (done ? reportReadout(done.conversion) : null), [done]);
   useEffect(() => {
     if (!done || !canvas.current) return;
-    renderFirstPage(done.conversion.bytes, canvas.current, PREVIEW_WIDTH).catch(() =>
-      setPreviewFailed(done),
+    const abort = new AbortController();
+    const target = canvas.current;
+    renderFirstPage(done.conversion.bytes, target, PREVIEW_WIDTH, abort.signal).catch(
+      (error: unknown) => {
+        if (!abort.signal.aborted && !isAbortError(error)) setPreviewFailed(done);
+      },
     );
+    return () => {
+      abort.abort();
+      releaseCanvas(target);
+    };
   }, [done]);
 
   function take(files: File[]) {
@@ -86,9 +104,11 @@ export default function PptxToPdf() {
   async function loadSample() {
     try {
       const { samplePresentation } = await import('./sample');
-      take([await samplePresentation()]);
+      const sample = await samplePresentation();
+      if (!mounted.current) return;
+      take([sample]);
     } catch (error) {
-      setRefusal(error);
+      if (mounted.current) setRefusal(error);
     }
   }
 
@@ -110,7 +130,7 @@ export default function PptxToPdf() {
             // Progress travels on its own channel and can arrive after the result
             // (Firefox, Safari): it only ever updates a job that is still running.
             workerCallback((fraction: number, drawn: number, total: number) => {
-              if (controller.current !== abort) return;
+              if (controller.current !== abort || abort.signal.aborted || !mounted.current) return;
               setJob((current) =>
                 current.state === 'running'
                   ? {
@@ -124,12 +144,18 @@ export default function PptxToPdf() {
           ),
         abort.signal,
       );
+      if (abort.signal.aborted || !mounted.current) return;
       setJob({
         state: 'done',
         done: { conversion, name: pdfName(file.name), inputs: startedWith },
       });
     } catch (error) {
-      setJob(isAbortError(error) ? { state: 'idle' } : { state: 'error', error });
+      if (!mounted.current) return;
+      if (abort.signal.aborted || isAbortError(error)) {
+        if (controller.current === abort) setJob({ state: 'idle' });
+        return;
+      }
+      setJob({ state: 'error', error });
     } finally {
       if (controller.current === abort) controller.current = null;
     }

@@ -5,14 +5,19 @@ import { useEffect, useRef, useState } from 'react';
 import {
   decodeImage,
   encodeCanvas,
-  releaseCanvas,
   renderToCanvas,
   type DecodedImage,
 } from '@/engines/image-canvas';
 import { writeIco } from '@/engines/ico-file';
 import { zipFiles } from '@/lib/download';
 import { ToolError } from '@/lib/errors';
-import { context2d, createCanvas, type CanvasLike, type OutputFile } from '@/lib/files';
+import {
+  context2d,
+  createCanvas,
+  releaseCanvas,
+  type CanvasLike,
+  type OutputFile,
+} from '@/lib/files';
 import { charCount } from '@/lib/text';
 import { VisualShell } from '@/shells';
 import { Dropzone, ErrorNotice, IconButton, Notice, useInputLimits, useToolRuntime } from '@/ui';
@@ -56,18 +61,34 @@ function tilePath(context: Context, size: number, tile: NonNullable<IconLayout['
 }
 
 /** Halves a large picture step by step so a tiny icon keeps its detail. */
-function shrink(source: Picture, longest: number): { picture: Picture; temporary: CanvasLike[] } {
-  const temporary: CanvasLike[] = [];
-  let picture = source;
+function shrink(
+  source: Picture,
+  longest: number,
+): { picture: Picture; temporary: CanvasLike | null } {
+  let picture: Picture = source;
+  let temporary: CanvasLike | null = null;
   const ratio = source.width / source.height;
-  for (const step of downscaleSteps(Math.max(source.width, source.height), longest)) {
-    const width = ratio >= 1 ? step : Math.max(1, Math.round(step * ratio));
-    const height = ratio >= 1 ? Math.max(1, Math.round(step / ratio)) : step;
-    const next = renderToCanvas(picture, { width, height });
-    temporary.push(next);
-    picture = next;
+  try {
+    for (const step of downscaleSteps(Math.max(source.width, source.height), longest)) {
+      const width = ratio >= 1 ? step : Math.max(1, Math.round(step * ratio));
+      const height = ratio >= 1 ? Math.max(1, Math.round(step / ratio)) : step;
+      const previous = temporary;
+      temporary = null;
+      let next: CanvasLike;
+      try {
+        next = renderToCanvas(picture, { width, height });
+      } finally {
+        releaseCanvas(previous);
+      }
+      temporary = next;
+      picture = next;
+    }
+    const result = { picture, temporary };
+    temporary = null;
+    return result;
+  } finally {
+    releaseCanvas(temporary);
   }
-  return { picture, temporary };
 }
 
 function paintIcon(
@@ -88,10 +109,13 @@ function paintIcon(
     if (!source) throw new ToolError(s.needLogo);
     const rect = containRect(source, box);
     const { picture, temporary } = shrink(source, Math.max(rect.width, rect.height));
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(picture, rect.x, rect.y, rect.width, rect.height);
-    temporary.forEach(releaseCanvas);
+    try {
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(picture, rect.x, rect.y, rect.width, rect.height);
+    } finally {
+      releaseCanvas(temporary);
+    }
     return;
   }
   const text = iconText(values.text);
@@ -190,10 +214,13 @@ async function drawableLogo(file: File, decoded: DecodedImage): Promise<ImageBit
       width: Math.max(1, Math.round(decoded.width * scale)),
       height: Math.max(1, Math.round(decoded.height * scale)),
     });
-    const bitmap = await createImageBitmap(canvas);
-    releaseCanvas(canvas);
-    decoded.close();
-    return bitmap;
+    try {
+      const bitmap = await createImageBitmap(canvas);
+      decoded.close();
+      return bitmap;
+    } finally {
+      releaseCanvas(canvas);
+    }
   } catch {
     return decoded.bitmap;
   } finally {

@@ -2,10 +2,52 @@
 import { ToolError } from './errors';
 import { s } from '@/strings/files';
 
+let supportsFromImage: boolean | null = null;
+let orientedBitmapImpl: typeof globalThis.createImageBitmap | undefined;
+
+/**
+ * Decodes a blob into an upright `ImageBitmap`.
+ * Safari 15.0–17.1 throws a `TypeError` for `{ imageOrientation: 'from-image' }` even though its
+ * 1-arg default already honours EXIF orientation; remember that fallback once detected so later
+ * decodes skip the failing 2-arg call without swallowing non-`TypeError` decode failures.
+ */
+export async function createOrientedBitmap(blob: Blob): Promise<ImageBitmap> {
+  const impl = globalThis.createImageBitmap;
+  if (impl !== orientedBitmapImpl) {
+    orientedBitmapImpl = impl;
+    supportsFromImage = null;
+  }
+  if (supportsFromImage === false) {
+    return await globalThis.createImageBitmap(blob);
+  }
+  try {
+    const bitmap = await globalThis.createImageBitmap(blob, { imageOrientation: 'from-image' });
+    if (orientedBitmapImpl === impl) supportsFromImage = true;
+    return bitmap;
+  } catch (error) {
+    const isTypeError =
+      error instanceof TypeError ||
+      (typeof error === 'object' &&
+        error !== null &&
+        (error as { name?: unknown }).name === 'TypeError');
+    if (supportsFromImage === null && isTypeError && typeof impl === 'function') {
+      if (orientedBitmapImpl === impl) supportsFromImage = false;
+      return await globalThis.createImageBitmap(blob);
+    }
+    throw error;
+  }
+}
+
+/** For tests: forget a remembered `imageOrientation: 'from-image'` capability check. */
+export function resetOrientedBitmapSupport(): void {
+  supportsFromImage = null;
+  orientedBitmapImpl = undefined;
+}
+
 /** Decodes an image file. Respects EXIF orientation. Close the bitmap when done. */
 export async function decodeImage(file: Blob): Promise<ImageBitmap> {
   try {
-    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return await createOrientedBitmap(file);
   } catch (cause) {
     throw new ToolError(s.imageUnreadable, {
       detail: s.imageUnreadableDetail,

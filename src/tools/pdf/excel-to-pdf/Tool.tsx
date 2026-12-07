@@ -67,8 +67,23 @@ export default function ExcelToPdf() {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [refusal, setRefusal] = useState<unknown>(null);
   const [inspected, setInspected] = useState<Inspection | null>(null);
+  const [inspectNonce, setInspectNonce] = useState(0);
   const [job, setJob] = useState<Job>({ state: 'idle' });
   const controller = useRef<AbortController | null>(null);
+  const chooseToken = useRef(0);
+  const inspectRun = useRef(0);
+  const convertAbortedAt = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      chooseToken.current += 1;
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, []);
 
   const inputs = useMemo(() => ({ chosen, values }), [chosen, values]);
   const textOnly = !(runtime?.files?.accept ?? []).some((type) => type === '.xlsx');
@@ -85,20 +100,36 @@ export default function ExcelToPdf() {
   useEffect(() => {
     if (!chosen || wanted === null) return;
     let current = true;
+    const startedAt = ++inspectRun.current;
+    // Do not pass an AbortSignal to inspect: it shares the workbook-caching worker with convert,
+    // so aborting inspect on a delimiter change would terminate an in-flight conversion.
     worker
       .run((api) => api.inspect(chosen.key, chosen.bytes, chosen.file.name, delimiter))
       .then(
         (summary) => {
-          if (current) setInspected({ of: wanted, state: 'done', summary });
+          if (current && mounted.current) setInspected({ of: wanted, state: 'done', summary });
         },
         (error: unknown) => {
-          if (current && !isAbortError(error)) setInspected({ of: wanted, state: 'error', error });
+          if (!current || !mounted.current) return;
+          if (convertAbortedAt.current >= startedAt) {
+            setInspectNonce((n) => n + 1);
+            return;
+          }
+          if (!isAbortError(error)) {
+            setInspected({ of: wanted, state: 'error', error });
+          }
         },
       );
     return () => {
       current = false;
     };
-  }, [chosen, delimiter, wanted]);
+  }, [chosen, delimiter, wanted, inspectNonce]);
+
+  function cancelConvert() {
+    if (!controller.current) return;
+    convertAbortedAt.current = inspectRun.current;
+    controller.current.abort();
+  }
 
   async function choose(files: File[]) {
     const file = files[0];
@@ -106,14 +137,18 @@ export default function ExcelToPdf() {
     const tooLarge = checkFile(file);
     setRefusal(tooLarge);
     if (tooLarge) return;
-    controller.current?.abort();
+    const token = ++chooseToken.current;
+    cancelConvert();
     setJob({ state: 'idle' });
+    const bytes = await readBytes(file);
+    if (token !== chooseToken.current || !mounted.current) return;
     counter += 1;
-    setChosen({ key: String(counter), file, bytes: await readBytes(file) });
+    setChosen({ key: String(counter), file, bytes });
   }
 
   function remove() {
-    controller.current?.abort();
+    chooseToken.current += 1;
+    cancelConvert();
     setChosen(null);
     setInspected(null);
     setJob({ state: 'idle' });
@@ -122,7 +157,7 @@ export default function ExcelToPdf() {
 
   async function make() {
     if (!chosen) return;
-    controller.current?.abort();
+    cancelConvert();
     const abort = new AbortController();
     controller.current = abort;
     const startedWith = inputs;
@@ -137,7 +172,7 @@ export default function ExcelToPdf() {
             values,
             // Progress can arrive after the result in some browsers: only a running job takes it.
             workerCallback((fraction: number) => {
-              if (controller.current !== abort) return;
+              if (controller.current !== abort || abort.signal.aborted || !mounted.current) return;
               setJob((now) =>
                 now.state === 'running'
                   ? { state: 'running', progress: fraction, label: s.layingOut }
@@ -147,6 +182,7 @@ export default function ExcelToPdf() {
           ),
         abort.signal,
       );
+      if (abort.signal.aborted || !mounted.current) return;
       setJob({
         state: 'done',
         built: {
@@ -158,7 +194,12 @@ export default function ExcelToPdf() {
         },
       });
     } catch (error) {
-      setJob(isAbortError(error) ? { state: 'idle' } : { state: 'error', error });
+      if (!mounted.current) return;
+      if (abort.signal.aborted || isAbortError(error)) {
+        if (controller.current === abort) setJob({ state: 'idle' });
+        return;
+      }
+      setJob({ state: 'error', error });
     } finally {
       if (controller.current === abort) controller.current = null;
     }
@@ -244,7 +285,7 @@ export default function ExcelToPdf() {
                   {s.makePdf}
                 </Button>
                 {running ? (
-                  <Button variant="ghost" onClick={() => controller.current?.abort()}>
+                  <Button variant="ghost" onClick={cancelConvert}>
                     {s.cancel}
                   </Button>
                 ) : null}

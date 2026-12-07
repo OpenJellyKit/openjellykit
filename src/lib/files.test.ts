@@ -4,7 +4,9 @@ import {
   assertCanvasTrustworthy,
   baseName,
   type CanvasLike,
+  createOrientedBitmap,
   dataUrlToBlob,
+  decodeImage,
   extensionOf,
   fileNameOf,
   halvingSteps,
@@ -20,6 +22,7 @@ import {
   replaceExtension,
   resetCanvasPixels,
   resetCanvasTrust,
+  resetOrientedBitmapSupport,
   SMALL_CANVAS_PIXELS,
   startsAs,
   uniqueNames,
@@ -411,5 +414,77 @@ describe('releaseCanvas and maxCanvasPixels', () => {
     // A canvas within the 4096 × 4096 budget still renders cleanly.
     const ok = renderScaled(fakeSource, 4096, 4096);
     expect([ok.width, ok.height]).toEqual([4096, 4096]);
+  });
+});
+
+describe('createOrientedBitmap', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetOrientedBitmapSupport();
+  });
+
+  it('falls back to 1-arg createImageBitmap on TypeError and memoizes the fallback', async () => {
+    const first = { width: 10, height: 20, close: vi.fn() } as unknown as ImageBitmap;
+    const second = { width: 30, height: 40, close: vi.fn() } as unknown as ImageBitmap;
+    const createBitmap = vi.fn(async (_blob: Blob, options?: ImageBitmapOptions) => {
+      if (options?.imageOrientation === 'from-image') {
+        throw new TypeError("Type error: 'from-image' is not a valid enum value");
+      }
+      return createBitmap.mock.calls.length <= 2 ? first : second;
+    });
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    const blobA = new Blob(['a'], { type: 'image/jpeg' });
+    const blobB = new Blob(['b'], { type: 'image/jpeg' });
+
+    await expect(createOrientedBitmap(blobA)).resolves.toBe(first);
+    expect(createBitmap).toHaveBeenCalledTimes(2);
+    expect(createBitmap).toHaveBeenNthCalledWith(1, blobA, { imageOrientation: 'from-image' });
+    expect(createBitmap).toHaveBeenNthCalledWith(2, blobA);
+
+    // Subsequent calls skip the 2-arg call entirely.
+    await expect(createOrientedBitmap(blobB)).resolves.toBe(second);
+    expect(createBitmap).toHaveBeenCalledTimes(3);
+    expect(createBitmap).toHaveBeenNthCalledWith(3, blobB);
+  });
+
+  it('propagates non-TypeError errors immediately without retrying or memoizing fallback', async () => {
+    const corrupt = new DOMException('The source image could not be decoded.', 'EncodingError');
+    const createBitmap = vi.fn(async () => {
+      throw corrupt;
+    });
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    const blob = new Blob(['bad'], { type: 'image/png' });
+    await expect(createOrientedBitmap(blob)).rejects.toBe(corrupt);
+    expect(createBitmap).toHaveBeenCalledTimes(1);
+    expect(createBitmap).toHaveBeenCalledWith(blob, { imageOrientation: 'from-image' });
+
+    // decodeImage wraps the error in a ToolError with the original cause.
+    await expect(decodeImage(blob)).rejects.toThrow(ToolError);
+    expect(createBitmap).toHaveBeenCalledTimes(2);
+    expect(createBitmap).toHaveBeenNthCalledWith(2, blob, { imageOrientation: 'from-image' });
+  });
+
+  it('resets support detection automatically when globalThis.createImageBitmap changes', async () => {
+    const bitmapA = { width: 4, height: 4, close: vi.fn() } as unknown as ImageBitmap;
+    const bitmapB = { width: 8, height: 8, close: vi.fn() } as unknown as ImageBitmap;
+    const safariMock = vi.fn(async (_blob: Blob, options?: ImageBitmapOptions) => {
+      if (options) throw new TypeError('unsupported option');
+      return bitmapA;
+    });
+    const modernMock = vi.fn(async () => bitmapB);
+
+    const blob = new Blob(['img'], { type: 'image/png' });
+
+    vi.stubGlobal('createImageBitmap', safariMock);
+    await expect(createOrientedBitmap(blob)).resolves.toBe(bitmapA);
+    expect(safariMock).toHaveBeenCalledTimes(2);
+
+    // Replacing globalThis.createImageBitmap resets the cached capability check.
+    vi.stubGlobal('createImageBitmap', modernMock);
+    await expect(createOrientedBitmap(blob)).resolves.toBe(bitmapB);
+    expect(modernMock).toHaveBeenCalledTimes(1);
+    expect(modernMock).toHaveBeenCalledWith(blob, { imageOrientation: 'from-image' });
   });
 });

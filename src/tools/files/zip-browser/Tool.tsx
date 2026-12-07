@@ -1,10 +1,17 @@
 'use client';
 
 import { Eye, File as FileIcon, Folder, Sparkles, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '@/lib/errors';
 import { formatBytes, formatNumber } from '@/lib/format';
-import { bytesToBlob, canvasToBlob, context2d, createCanvas, fileNameOf } from '@/lib/files';
+import {
+  bytesToBlob,
+  canvasToBlob,
+  context2d,
+  createCanvas,
+  fileNameOf,
+  releaseCanvas,
+} from '@/lib/files';
 import {
   Button,
   DownloadButton,
@@ -65,8 +72,8 @@ type Selection =
 
 /** Draws a small landscape for the sample archive, so it has a real image to preview. */
 async function drawSampleImage(): Promise<Uint8Array | null> {
+  const canvas = createCanvas(160, 96);
   try {
-    const canvas = createCanvas(160, 96);
     const context = context2d(canvas);
     const sky = context.createLinearGradient(0, 0, 0, 96);
     sky.addColorStop(0, '#8ec5e8');
@@ -88,6 +95,8 @@ async function drawSampleImage(): Promise<Uint8Array | null> {
   } catch {
     // The sample still has text files to show without the picture.
     return null;
+  } finally {
+    releaseCanvas(canvas);
   }
 }
 
@@ -102,7 +111,18 @@ export default function ZipBrowser() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const openJob = useRef(0);
   const previewJob = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const previewHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      openJob.current += 1;
+      previewJob.current?.abort();
+      previewJob.current = null;
+    };
+  }, []);
 
   async function open(file: Blob, name: string) {
     const refusal = checkFile({ name, size: file.size });
@@ -112,6 +132,7 @@ export default function ZipBrowser() {
     }
     const job = ++openJob.current;
     previewJob.current?.abort();
+    previewJob.current = null;
     setOpening(true);
     setError(null);
     setArchive(null);
@@ -120,7 +141,7 @@ export default function ZipBrowser() {
     setLimit(PAGE_ROWS);
     try {
       const listing = await readZipListing(blobReader(file), file.size);
-      if (job !== openJob.current) return;
+      if (job !== openJob.current || !mounted.current) return;
       setArchive({
         file,
         name,
@@ -129,20 +150,22 @@ export default function ZipBrowser() {
         warning: warnFile({ name, size: file.size }),
       });
     } catch (caught) {
-      if (job === openJob.current) setError(caught);
+      if (job === openJob.current && mounted.current) setError(caught);
     } finally {
-      if (job === openJob.current) setOpening(false);
+      if (job === openJob.current && mounted.current) setOpening(false);
     }
   }
 
   async function loadSample() {
     const bytes = await buildSampleArchive(await drawSampleImage());
+    if (!mounted.current) return;
     await open(bytesToBlob(bytes, 'application/zip'), s.sampleName);
   }
 
   function close() {
     openJob.current++;
     previewJob.current?.abort();
+    previewJob.current = null;
     setArchive(null);
     setSelection(null);
     setError(null);
@@ -160,7 +183,7 @@ export default function ZipBrowser() {
       const bytes = await readEntry(blobReader(archive.file), archive.file.size, entry, {
         signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mounted.current) return;
       const shown = describePreview(bytes);
       const blob = bytesToBlob(
         bytes,
@@ -168,8 +191,10 @@ export default function ZipBrowser() {
       );
       setSelection({ entry, status: 'ready', preview: shown, blob });
     } catch (caught) {
-      if (controller.signal.aborted || isAbortError(caught)) return;
+      if (controller.signal.aborted || isAbortError(caught) || !mounted.current) return;
       setSelection({ entry, status: 'error', error: caught });
+    } finally {
+      if (previewJob.current === controller) previewJob.current = null;
     }
   }
 

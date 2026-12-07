@@ -1,7 +1,7 @@
 'use client';
 
 import { Mail, Sparkles, X } from 'lucide-react';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { EmailMessage, MailboxEntry } from '@/engines/email-message';
 import { isAbortError } from '@/lib/errors';
 import { createWorkerClient, workerCallback } from '@/lib/worker';
@@ -63,11 +63,25 @@ export default function EmlViewer() {
   const [announcement, setAnnouncement] = useState('');
   const job = useRef<AbortController | null>(null);
   const entryJob = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const messageHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      job.current?.abort();
+      job.current = null;
+      entryJob.current?.abort();
+      entryJob.current = null;
+    };
+  }, []);
 
   function stopAll() {
     job.current?.abort();
+    job.current = null;
     entryJob.current?.abort();
+    entryJob.current = null;
   }
 
   async function open(file: Blob, name: string, sample?: 'outlook') {
@@ -95,13 +109,13 @@ export default function EmlViewer() {
             : api.open(
                 file,
                 workerCallback((fraction: number) => {
-                  if (!controller.signal.aborted)
+                  if (!controller.signal.aborted && mounted.current)
                     setBusy({ label: s.readingMailbox(Math.round(fraction * 100)), fraction });
                 }),
               ),
         controller.signal,
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mounted.current) return;
       setOpened({ file, name, warning: warnFile({ name, size: file.size }), ...result });
       setAnnouncement(
         result.kind === 'mailbox'
@@ -109,9 +123,12 @@ export default function EmlViewer() {
           : s.opened(result.message.subject?.trim() || s.noSubject),
       );
     } catch (caught) {
-      if (!controller.signal.aborted && !isAbortError(caught)) setError(caught);
+      if (!controller.signal.aborted && !isAbortError(caught) && mounted.current) setError(caught);
     } finally {
-      if (job.current === controller) setBusy(null);
+      if (job.current === controller) {
+        job.current = null;
+        if (mounted.current) setBusy(null);
+      }
     }
   }
 
@@ -126,14 +143,16 @@ export default function EmlViewer() {
         (api) => api.openEntry(opened.file, entry.start, entry.end),
         controller.signal,
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mounted.current) return;
       setSelection({ entry, status: 'ready', message });
       setAnnouncement(s.opened(message.subject?.trim() || s.noSubject));
       // The new message's heading takes the focus once it is drawn.
       window.requestAnimationFrame(() => messageHeading.current?.focus());
     } catch (caught) {
-      if (controller.signal.aborted || isAbortError(caught)) return;
+      if (controller.signal.aborted || isAbortError(caught) || !mounted.current) return;
       setSelection({ entry, status: 'error', error: caught });
+    } finally {
+      if (entryJob.current === controller) entryJob.current = null;
     }
   }
 

@@ -4,6 +4,7 @@ import { ToolError } from '@/lib/errors';
 import {
   context2d,
   createCanvas,
+  createOrientedBitmap,
   knownWritableImageTypes,
   LARGE_CANVAS_PIXELS,
   maxCanvasPixels,
@@ -53,7 +54,7 @@ async function viaHeif(
 }
 
 const browserEnv: DecodeEnv = {
-  bitmap: (blob) => createImageBitmap(blob, { imageOrientation: 'from-image' }),
+  bitmap: (blob) => createOrientedBitmap(blob),
   get viaElement() {
     return typeof document === 'undefined' || typeof Image === 'undefined' ? null : viaElement;
   },

@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { PDFDocumentProxy } from '@/lib/vendor/pdfjs';
+import { isAbortError } from '@/lib/errors';
+import { releaseCanvas } from '@/lib/files';
+import type { PDFDocumentProxy, PDFPageProxy } from '@/lib/vendor/pdfjs';
 import { Notice } from '@/ui';
 import { previewScale, type PageResult, type Table } from './logic';
 import { s } from './strings';
-
-type RenderTask = { promise: Promise<void>; cancel: () => void };
 
 /**
  * The page as pdf.js draws it, with each table outlined and numbered and its
@@ -28,13 +28,14 @@ export function PagePreview({
   const failed = failedPage === page.number;
 
   useEffect(() => {
-    let cancelled = false;
-    let task: RenderTask | null = null;
+    const controller = new AbortController();
+    const { signal } = controller;
     void (async () => {
+      let pdfPage: PDFPageProxy | null = null;
       try {
-        const pdfPage = await doc.getPage(page.number);
+        pdfPage = await doc.getPage(page.number);
         const canvas = canvasRef.current;
-        if (cancelled || !canvas) return;
+        if (signal.aborted || !canvas) return;
         const viewport = pdfPage.getViewport({ scale: previewScale(page.width, page.height) });
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -43,18 +44,32 @@ export function PagePreview({
         // Paper is white whatever the theme; a PDF page has no background of its own.
         context.fillStyle = '#ffffff';
         context.fillRect(0, 0, canvas.width, canvas.height);
-        task = pdfPage.render({ canvas, canvasContext: context, viewport });
-        await task.promise;
+        const task = pdfPage.render({ canvas, canvasContext: context, viewport });
+        const stop = () => task.cancel();
+        signal.addEventListener('abort', stop, { once: true });
+        try {
+          await task.promise;
+        } finally {
+          signal.removeEventListener('abort', stop);
+        }
       } catch (caught) {
         const name = caught instanceof Error ? caught.name : '';
-        if (!cancelled && name !== 'RenderingCancelledException') setFailedPage(page.number);
+        if (!signal.aborted && !isAbortError(caught) && name !== 'RenderingCancelledException') {
+          setFailedPage(page.number);
+        }
+      } finally {
+        pdfPage?.cleanup();
       }
     })();
     return () => {
-      cancelled = true;
-      task?.cancel();
+      controller.abort();
     };
   }, [doc, page.number, page.width, page.height]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => releaseCanvas(canvas);
+  }, []);
 
   const guides = tables.reduce((sum, table) => sum + table.grid.columns.length, 0);
   const label = Math.min(page.width, page.height) / 45;

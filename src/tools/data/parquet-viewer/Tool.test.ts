@@ -12,6 +12,8 @@ import { s } from './strings';
  * a moment, as a worker's reply does; a page of rows never does, as with a large row group still
  * being decoded.
  */
+const signals: AbortSignal[] = [];
+
 vi.mock('@/lib/worker', () => ({
   workerCallback: <T>(callback: T) => callback,
   createWorkerClient: () => {
@@ -30,6 +32,7 @@ vi.mock('@/lib/worker', () => ({
     };
     return {
       run<R>(call: (remote: typeof api) => Promise<R>, signal?: AbortSignal): Promise<R> {
+        if (signal) signals.push(signal);
         return new Promise<R>((resolve, reject) => {
           const fail = (error: Error) => {
             inFlight.delete(fail);
@@ -55,6 +58,7 @@ let root: Root;
 let container: HTMLElement;
 
 beforeEach(() => {
+  signals.length = 0;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement('div');
   document.body.append(container);
@@ -97,4 +101,29 @@ it('opens a second file while a page of the first is still being read', async ()
   await loadSample(readingRows);
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(readingRows()).not.toBeNull();
+});
+
+it('aborts active export and page worker jobs on unmount', async () => {
+  const { default: ParquetViewer } = await import('./Tool');
+  act(() => root.render(createElement(ParquetViewer)));
+  const readingRows = () => container.querySelector(`[aria-label="${s.loadingRows}"]`);
+  await loadSample(readingRows);
+  const exportButton = [...container.querySelectorAll('button')].find(
+    (element) => element.textContent === s.exportCsv,
+  );
+  if (!exportButton) throw new Error('no export button');
+  await act(async () => {
+    exportButton.click();
+    await Promise.resolve();
+  });
+  // Signals recorded: open, page, exportCsv.
+  expect(signals.length).toBeGreaterThanOrEqual(3);
+  const pageSignal = signals.at(-2)!;
+  const exportSignal = signals.at(-1)!;
+  expect(pageSignal.aborted).toBe(false);
+  expect(exportSignal.aborted).toBe(false);
+
+  act(() => root.unmount());
+  expect(pageSignal.aborted).toBe(true);
+  expect(exportSignal.aborted).toBe(true);
 });

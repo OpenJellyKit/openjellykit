@@ -1,5 +1,5 @@
-import { ToolError } from '@/lib/errors';
-import { canvasToBlob } from '@/lib/files';
+import { abortError, ToolError } from '@/lib/errors';
+import { canvasToBlob, releaseCanvas } from '@/lib/files';
 import { openPdf } from '@/lib/vendor/pdfjs';
 import { grayPlane } from './pixels';
 import { CANVAS_PIXEL_LIMIT, checkDpi, rasterSize } from './size';
@@ -50,6 +50,7 @@ export async function rasterizePdf(
     const q = encoding.quality;
     if (!Number.isFinite(q) || q < 1 || q > 100) throw new ToolError(s.badQuality);
   }
+  signal?.throwIfAborted();
   onProgress?.({ stage: 'loading' });
   const pdf = await openPdf(data);
   try {
@@ -61,26 +62,39 @@ export async function rasterizePdf(
       signal?.throwIfAborted();
       onProgress?.({ stage: 'page', page: number, pages: pdf.numPages });
       const page = await pdf.getPage(number);
-      const base = page.getViewport({ scale: 1 });
-      const size = rasterSize(
-        base.width,
-        base.height,
-        dpi,
-        options.maxPixels ?? CANVAS_PIXEL_LIMIT,
-      );
-      if (size.reduced) reducedPages.push(number);
-      lowestDpi = Math.min(lowestDpi, size.dpi);
-      const canvas = document.createElement('canvas');
-      canvas.width = size.width;
-      canvas.height = size.height;
+      let canvas: HTMLCanvasElement | null = null;
       try {
+        signal?.throwIfAborted();
+        const base = page.getViewport({ scale: 1 });
+        const size = rasterSize(
+          base.width,
+          base.height,
+          dpi,
+          options.maxPixels ?? CANVAS_PIXEL_LIMIT,
+        );
+        if (size.reduced) reducedPages.push(number);
+        lowestDpi = Math.min(lowestDpi, size.dpi);
+        canvas = document.createElement('canvas');
+        canvas.width = size.width;
+        canvas.height = size.height;
         const context = canvas.getContext('2d', { willReadFrequently: true });
         if (!context) throw new ToolError(s.noDrawingSurface, { detail: s.noDrawingSurfaceDetail });
         // PDF pages have no background of their own; paper is white.
         context.fillStyle = '#ffffff';
         context.fillRect(0, 0, size.width, size.height);
         const viewport = page.getViewport({ scale: size.width / base.width });
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
+        signal?.throwIfAborted();
+        const task = page.render({ canvas, canvasContext: context, viewport });
+        const stop = () => task.cancel();
+        signal?.addEventListener('abort', stop, { once: true });
+        try {
+          await task.promise;
+        } catch (error) {
+          if (signal?.aborted) throw abortError();
+          throw error;
+        } finally {
+          signal?.removeEventListener('abort', stop);
+        }
         signal?.throwIfAborted();
         if (encoding.kind === 'gray' || options.pixels) {
           const image = context.getImageData(0, 0, size.width, size.height);
@@ -97,6 +111,7 @@ export async function rasterizePdf(
           context.putImageData(image, 0, 0);
         }
         const blob = await canvasToBlob(canvas, 'image/jpeg', Math.round(encoding.quality) / 100);
+        signal?.throwIfAborted();
         await writer.addPage(base.width, base.height, {
           kind: 'jpeg',
           bytes: new Uint8Array(await blob.arrayBuffer()),
@@ -104,8 +119,7 @@ export async function rasterizePdf(
       } finally {
         page.cleanup();
         // Release the pixel buffer right away; large pages add up quickly.
-        canvas.width = 0;
-        canvas.height = 0;
+        releaseCanvas(canvas);
       }
     }
     signal?.throwIfAborted();

@@ -1,7 +1,7 @@
 'use client';
 
 import { Eraser, FileText, Sparkles, Tags } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '@/lib/errors';
 import { readText } from '@/lib/files';
 import { code } from '@/lib/strings';
@@ -73,6 +73,16 @@ export default function LabelSheetPrinter() {
   const [refusal, setRefusal] = useState<unknown>(null);
   const [job, setJob] = useState<Job>({ state: 'idle' });
   const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, []);
 
   const inputs = useMemo(() => ({ text, values }), [text, values]);
   const preview = useLiveResult(inputs, previewOf, 250);
@@ -89,7 +99,9 @@ export default function LabelSheetPrinter() {
     const tooLarge = checkTextFile(file);
     setRefusal(tooLarge);
     if (tooLarge) return;
-    takeText(await readText(file));
+    const content = await readText(file);
+    if (!mounted.current) return;
+    takeText(content);
   }
 
   function loadSample() {
@@ -110,7 +122,7 @@ export default function LabelSheetPrinter() {
             text,
             values,
             workerCallback((fraction: number) => {
-              if (controller.current !== abort) return;
+              if (controller.current !== abort || abort.signal.aborted || !mounted.current) return;
               setJob((current) =>
                 current.state === 'running' ? { state: 'running', progress: fraction } : current,
               );
@@ -118,9 +130,15 @@ export default function LabelSheetPrinter() {
           ),
         abort.signal,
       );
+      if (abort.signal.aborted || !mounted.current) return;
       setJob({ state: 'done', built: { ...result, inputs: startedWith } });
     } catch (error) {
-      setJob(isAbortError(error) ? { state: 'idle' } : { state: 'error', error });
+      if (!mounted.current) return;
+      if (abort.signal.aborted || isAbortError(error)) {
+        if (controller.current === abort) setJob({ state: 'idle' });
+        return;
+      }
+      setJob({ state: 'error', error });
     } finally {
       if (controller.current === abort) controller.current = null;
     }

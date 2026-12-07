@@ -3,7 +3,7 @@
 import { Eraser, FileText, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ToolError, isAbortError } from '@/lib/errors';
-import { baseName, extensionOf, readBytes, readText } from '@/lib/files';
+import { baseName, extensionOf, readBytes, readText, releaseCanvas } from '@/lib/files';
 import { createWorkerClient, workerCallback } from '@/lib/worker';
 import {
   Button,
@@ -62,7 +62,17 @@ export default function TextToPdf() {
   const [job, setJob] = useState<Job>({ state: 'idle' });
   const [previewFailed, setPreviewFailed] = useState<Built | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, []);
 
   // A new object whenever anything that shapes the PDF changes: a PDF made
   // from an older one is out of date.
@@ -72,17 +82,20 @@ export default function TextToPdf() {
   const previewError = built !== null && previewFailed === built;
   useEffect(() => {
     if (!built || !canvas.current) return;
-    let live = true;
+    const abort = new AbortController();
     const target = canvas.current;
     void import('./preview')
       .then(({ drawFirstPage }) =>
-        live ? drawFirstPage(built.bytes, target, PREVIEW_WIDTH) : undefined,
+        abort.signal.aborted
+          ? undefined
+          : drawFirstPage(built.bytes, target, PREVIEW_WIDTH, abort.signal),
       )
-      .catch(() => {
-        if (live) setPreviewFailed(built);
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted && !isAbortError(error)) setPreviewFailed(built);
       });
     return () => {
-      live = false;
+      abort.abort();
+      releaseCanvas(target);
     };
   }, [built]);
 
@@ -105,6 +118,7 @@ export default function TextToPdf() {
       return;
     }
     const [{ formatFromName }, content] = await Promise.all([import('./logic'), readText(file)]);
+    if (!mounted.current) return;
     const format = formatFromName(file.name);
     if (format && format !== values.format) set('format', format);
     takeText(content, file.name);
@@ -112,6 +126,7 @@ export default function TextToPdf() {
 
   async function addImages(files: File[]) {
     const { MAX_IMAGES } = await import('./logic');
+    if (!mounted.current) return;
     const room = MAX_IMAGES - images.length;
     if (files.length > room) setRefusal(new ToolError(s.tooManyImages(MAX_IMAGES)));
     const added: NamedBytes[] = [];
@@ -121,9 +136,11 @@ export default function TextToPdf() {
         setRefusal(tooLarge);
         continue;
       }
-      added.push({ name: file.name, bytes: await readBytes(file) });
+      const bytes = await readBytes(file);
+      if (!mounted.current) return;
+      added.push({ name: file.name, bytes });
     }
-    if (added.length > 0) {
+    if (added.length > 0 && mounted.current) {
       setImages((current) => [
         ...current.filter((image) => !added.some((next) => next.name === image.name)),
         ...added,
@@ -144,7 +161,9 @@ export default function TextToPdf() {
       return;
     }
     setRefusal(null);
-    setFont({ name: file.name, bytes: await readBytes(file) });
+    const bytes = await readBytes(file);
+    if (!mounted.current) return;
+    setFont({ name: file.name, bytes });
   }
 
   async function make() {
@@ -155,7 +174,9 @@ export default function TextToPdf() {
     setJob({ state: 'running', progress: null, label: s.layingOut });
     try {
       const { pdfName, setupFor, sourceBlocks } = await import('./logic');
+      abort.signal.throwIfAborted();
       const source = await sourceBlocks(text, values, images, abort.signal);
+      abort.signal.throwIfAborted();
       const title = source.title ?? (fileName ? baseName(fileName) : undefined);
       setJob({ state: 'running', progress: null, label: s.loadingFonts });
       const result = await worker.run(
@@ -167,7 +188,7 @@ export default function TextToPdf() {
             // Progress travels on its own channel and can arrive after the result
             // (Firefox, Safari): it only ever updates a job that is still running.
             workerCallback((fraction: number) => {
-              if (controller.current !== abort) return;
+              if (controller.current !== abort || abort.signal.aborted || !mounted.current) return;
               setJob((current) =>
                 current.state === 'running'
                   ? { state: 'running', progress: fraction, label: s.layingOut }
@@ -177,6 +198,7 @@ export default function TextToPdf() {
           ),
         abort.signal,
       );
+      if (abort.signal.aborted || !mounted.current) return;
       setJob({
         state: 'done',
         built: {
@@ -188,7 +210,12 @@ export default function TextToPdf() {
         },
       });
     } catch (error) {
-      setJob(isAbortError(error) ? { state: 'idle' } : { state: 'error', error });
+      if (!mounted.current) return;
+      if (abort.signal.aborted || isAbortError(error)) {
+        if (controller.current === abort) setJob({ state: 'idle' });
+        return;
+      }
+      setJob({ state: 'error', error });
     } finally {
       if (controller.current === abort) controller.current = null;
     }

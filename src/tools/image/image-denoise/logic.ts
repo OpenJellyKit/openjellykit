@@ -105,48 +105,104 @@ export function bilateralFilter(
   const sigmaS = Math.max(0.5, r / 2);
   const sr = Math.max(0.5, Number.isFinite(sigmaRange) ? sigmaRange : 25);
   const size = 2 * r + 1;
-  const spatial = new Float64Array(size * size);
+  const spatial = new Float32Array(size * size);
   for (let dy = -r; dy <= r; dy++)
     for (let dx = -r; dx <= r; dx++)
       spatial[(dy + r) * size + dx + r] = Math.exp(-(dx * dx + dy * dy) / (2 * sigmaS * sigmaS));
-  // Indexed by the summed squared difference of the three channels.
-  const range = new Float64Array(3 * 255 * 255 + 1);
-  for (let d = 0; d < range.length; d++) range[d] = Math.exp(-d / 3 / (2 * sr * sr));
+  // Indexed by the summed squared difference of the three channels. Past maxD the weight is under
+  // 1.7e-5 (< 0.2 LSB worst-case tail), keeping the LUT compact while letting edges skip distant taps.
+  const denom = 6 * sr * sr;
+  const maxD = Math.min(3 * 255 * 255, Math.ceil(denom * 11));
+  const range = new Float32Array(maxD + 1);
+  for (let d = 0; d <= maxD; d++) range[d] = Math.exp(-d / denom);
   const tick = ticker(height, progress);
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      const r0 = data[i] ?? 0;
-      const g0 = data[i + 1] ?? 0;
-      const b0 = data[i + 2] ?? 0;
-      let sum = 0;
-      let sr0 = 0;
-      let sg0 = 0;
-      let sb0 = 0;
-      for (let dy = -r; dy <= r; dy++) {
-        const ny = y + dy < 0 ? 0 : y + dy >= height ? height - 1 : y + dy;
-        const rowBase = ny * width;
-        const wRow = (dy + r) * size + r;
-        for (let dx = -r; dx <= r; dx++) {
-          const nx = x + dx < 0 ? 0 : x + dx >= width ? width - 1 : x + dx;
-          const j = (rowBase + nx) * 4;
-          const rr = data[j] ?? 0;
-          const gg = data[j + 1] ?? 0;
-          const bb = data[j + 2] ?? 0;
-          const d = (rr - r0) * (rr - r0) + (gg - g0) * (gg - g0) + (bb - b0) * (bb - b0);
-          const w = (spatial[wRow + dx] ?? 0) * (range[d] ?? 0);
-          sum += w;
-          sr0 += rr * w;
-          sg0 += gg * w;
-          sb0 += bb * w;
-        }
+  const filterBorder = (x: number, y: number) => {
+    const i = (y * width + x) * 4;
+    const r0 = data[i] ?? 0;
+    const g0 = data[i + 1] ?? 0;
+    const b0 = data[i + 2] ?? 0;
+    let sum = 0;
+    let sr0 = 0;
+    let sg0 = 0;
+    let sb0 = 0;
+    for (let dy = -r; dy <= r; dy++) {
+      const ny = y + dy < 0 ? 0 : y + dy >= height ? height - 1 : y + dy;
+      const rowBase = ny * width;
+      const wRow = (dy + r) * size + r;
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx < 0 ? 0 : x + dx >= width ? width - 1 : x + dx;
+        const j = (rowBase + nx) * 4;
+        const rr = data[j] ?? 0;
+        const gg = data[j + 1] ?? 0;
+        const bb = data[j + 2] ?? 0;
+        const dr = rr - r0;
+        const dg = gg - g0;
+        const db = bb - b0;
+        const d = dr * dr + dg * dg + db * db;
+        if (d > maxD) continue;
+        const w = (spatial[wRow + dx] ?? 0) * (range[d] ?? 0);
+        sum += w;
+        sr0 += rr * w;
+        sg0 += gg * w;
+        sb0 += bb * w;
       }
-      // The centre pixel always weighs 1, so the sum is never 0.
-      out[i] = Math.round(sr0 / sum);
-      out[i + 1] = Math.round(sg0 / sum);
-      out[i + 2] = Math.round(sb0 / sum);
-      out[i + 3] = data[i + 3] ?? 0;
+    }
+    // The centre pixel always weighs 1, so the sum is never 0.
+    out[i] = Math.round(sr0 / sum);
+    out[i + 1] = Math.round(sg0 / sum);
+    out[i + 2] = Math.round(sb0 / sum);
+    out[i + 3] = data[i + 3] ?? 0;
+  };
+
+  const hasInterior = width > 2 * r && height > 2 * r;
+  const rowStride = width * 4;
+  const xEnd = width - r;
+  const yEnd = height - r;
+
+  for (let y = 0; y < height; y++) {
+    if (hasInterior && y >= r && y < yEnd) {
+      for (let x = 0; x < r; x++) filterBorder(x, y);
+      const yOffset = y * rowStride;
+      for (let x = r; x < xEnd; x++) {
+        const i = yOffset + x * 4;
+        const r0 = data[i]!;
+        const g0 = data[i + 1]!;
+        const b0 = data[i + 2]!;
+        let sum = 0;
+        let sr0 = 0;
+        let sg0 = 0;
+        let sb0 = 0;
+        let rowJ = (y - r) * rowStride + (x - r) * 4;
+        let wIdx = 0;
+        for (let dy = 0; dy < size; dy++) {
+          let j = rowJ;
+          for (let dx = 0; dx < size; dx++, j += 4, wIdx++) {
+            const rr = data[j]!;
+            const gg = data[j + 1]!;
+            const bb = data[j + 2]!;
+            const dr = rr - r0;
+            const dg = gg - g0;
+            const db = bb - b0;
+            const d = dr * dr + dg * dg + db * db;
+            if (d > maxD) continue;
+            const w = spatial[wIdx]! * range[d]!;
+            sum += w;
+            sr0 += rr * w;
+            sg0 += gg * w;
+            sb0 += bb * w;
+          }
+          rowJ += rowStride;
+        }
+        // The centre pixel always weighs 1, so the sum is never 0.
+        out[i] = Math.round(sr0 / sum);
+        out[i + 1] = Math.round(sg0 / sum);
+        out[i + 2] = Math.round(sb0 / sum);
+        out[i + 3] = data[i + 3]!;
+      }
+      for (let x = xEnd; x < width; x++) filterBorder(x, y);
+    } else {
+      for (let x = 0; x < width; x++) filterBorder(x, y);
     }
     tick(y);
   }

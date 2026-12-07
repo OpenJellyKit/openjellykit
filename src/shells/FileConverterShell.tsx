@@ -83,7 +83,7 @@ type CommonProps<F extends Fields> = {
   dropTitle?: string;
   dropHint?: string;
   /** Extra detail per input file, shown next to its size: "12 pages". */
-  describe?: (file: File) => Promise<string | undefined>;
+  describe?: (file: File, options: { signal: AbortSignal }) => Promise<string | undefined>;
   /** Show image thumbnails for inputs and outputs. */
   thumbnails?: boolean;
   /**
@@ -144,9 +144,34 @@ type Combined = {
 /** What the shell said about the last batch of files it was given. */
 type Intake = { refused: string[]; refusedCount: number; warnings: string[] };
 
+type DescribeFn = (file: File, options: { signal: AbortSignal }) => Promise<string | undefined>;
+
+type DescribeTask = {
+  id: string;
+  file: File;
+  controller: AbortController;
+  describe: DescribeFn;
+};
+
 const NO_FIELDS: Fields = {};
 const IDLE_COMBINED: Combined = { status: 'idle', progress: null, outputs: [] };
 let sequence = 0;
+
+/**
+ * Concurrency ceiling for per-file `describe()` probes: 1 on coarse/mobile pointers
+ * to avoid spiking decode memory on phones, 2 on desktop.
+ */
+function describeConcurrency(): number {
+  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches ? 1 : 2;
+}
+
+function abortDescribeTasks(queue: DescribeTask[], active: Map<string, AbortController>): void {
+  const pending = queue.splice(0);
+  for (const task of pending) task.controller.abort();
+  const inFlight = [...active.values()];
+  active.clear();
+  for (const abort of inFlight) abort.abort();
+}
 
 /** Focus is nowhere: the element that had it has been taken off the page. */
 function focusIsLost(): boolean {
@@ -299,21 +324,82 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
   const [stopped, setStopped] = useState(false);
   const [startedWithFocus, setStartedWithFocus] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const describeQueue = useRef<DescribeTask[]>([]);
+  const describeActive = useRef<Map<string, AbortController>>(new Map());
+  const mounted = useRef(true);
   // One ref for the queue: its rows slide and fade as the list changes, and
   // the result bar finds the row with a problem through it.
   const queue = useListMotion<HTMLUListElement>();
   const runButton = useRef<HTMLButtonElement>(null);
   const hadBar = useRef(false);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    const pending = describeQueue.current;
+    const active = describeActive.current;
+    return () => {
+      mounted.current = false;
       controller.current?.abort();
-    },
-    [],
-  );
+      abortDescribeTasks(pending, active);
+    };
+  }, []);
 
   function update(id: string, patch: Partial<Item>) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }
+
+  function pumpDescribes() {
+    if (!mounted.current) return;
+    const limit = describeConcurrency();
+    while (describeActive.current.size < limit && describeQueue.current.length > 0) {
+      const task = describeQueue.current.shift();
+      if (!task || task.controller.signal.aborted) continue;
+      describeActive.current.set(task.id, task.controller);
+      let work: Promise<string | undefined>;
+      try {
+        work = Promise.resolve(task.describe(task.file, { signal: task.controller.signal }));
+      } catch {
+        if (describeActive.current.get(task.id) === task.controller) {
+          describeActive.current.delete(task.id);
+        }
+        continue;
+      }
+      void work
+        .then(
+          (info) => {
+            if (
+              mounted.current &&
+              !task.controller.signal.aborted &&
+              describeActive.current.get(task.id) === task.controller
+            ) {
+              update(task.id, { info });
+            }
+          },
+          () => undefined,
+        )
+        .finally(() => {
+          if (describeActive.current.get(task.id) === task.controller) {
+            describeActive.current.delete(task.id);
+          }
+          if (mounted.current) pumpDescribes();
+        });
+    }
+  }
+
+  function cancelDescribe(id: string) {
+    const pending = describeQueue.current;
+    for (let index = pending.length - 1; index >= 0; index -= 1) {
+      if (pending[index]?.id === id) {
+        const [removed] = pending.splice(index, 1);
+        removed?.controller.abort();
+      }
+    }
+    const active = describeActive.current.get(id);
+    if (active) {
+      describeActive.current.delete(id);
+      active.abort();
+      pumpDescribes();
+    }
   }
 
   async function runEach(targets: Item[]) {
@@ -442,13 +528,17 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
     // Files are in: a result is likely, so the bar that will hold it is fetched now.
     preloadResultBar();
     if (combineMode) setCombined(IDLE_COMBINED);
+    if (!multiple) abortDescribeTasks(describeQueue.current, describeActive.current);
     if (describe) {
       for (const item of incoming) {
-        describe(item.file).then(
-          (info) => update(item.id, { info }),
-          () => undefined,
-        );
+        describeQueue.current.push({
+          id: item.id,
+          file: item.file,
+          controller: new AbortController(),
+          describe,
+        });
       }
+      pumpDescribes();
     }
     if (autoRun) {
       setStartedWithFocus(false);
@@ -457,6 +547,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
   }
 
   function remove(id: string) {
+    cancelDescribe(id);
     setItems((current) => current.filter((item) => item.id !== id));
     if (combineMode) setCombined(IDLE_COMBINED);
   }
@@ -475,6 +566,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
   }
 
   function clear() {
+    abortDescribeTasks(describeQueue.current, describeActive.current);
     setItems([]);
     setCombined(IDLE_COMBINED);
     setIntake(null);
@@ -483,6 +575,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
   }
 
   function run() {
+    abortDescribeTasks(describeQueue.current, describeActive.current);
     void (combineMode ? runCombine() : runEach(items));
   }
 

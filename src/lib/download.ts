@@ -191,8 +191,9 @@ export async function saveAs(
       throw error;
     }
     return 'saved';
-  } catch {
-    return 'failed';
+  } catch (error) {
+    const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : '';
+    return name === 'AbortError' ? 'cancelled' : 'failed';
   }
 }
 

@@ -37,7 +37,7 @@ import {
   setDragDownload,
   zipFiles,
 } from '@/lib/download';
-import { isToolError } from '@/lib/errors';
+import { isAbortError, isToolError } from '@/lib/errors';
 import { fileNameOf, mimeFromName, type OutputFile } from '@/lib/files';
 import { formatBytes } from '@/lib/format';
 import { scrollBehavior } from '@/lib/motion-nav';
@@ -193,6 +193,20 @@ const TOUCH = 'max-sm:size-11 pointer-coarse:size-11';
  */
 function plainReason(error: unknown): string | null {
   return isToolError(error) ? error.message : null;
+}
+
+type ZipCacheEntry = {
+  of: readonly OutputFile[];
+  controller: AbortController;
+  making: Promise<Blob>;
+  made?: Blob;
+};
+
+function releaseZip(ref: { current: ZipCacheEntry | null }): void {
+  const current = ref.current;
+  if (!current) return;
+  ref.current = null;
+  current.controller.abort();
 }
 
 function sameOutputs(a: readonly OutputFile[], b: readonly OutputFile[]): boolean {
@@ -494,9 +508,7 @@ export function ResultBar({
   const releaseDrag = useRef<(() => void) | null>(null);
   // A share sheet is open: a second press would be refused by the browser and reported as a failure.
   const sharing = useRef(false);
-  const zip = useRef<{ of: readonly OutputFile[]; making: Promise<Blob>; made?: Blob } | null>(
-    null,
-  );
+  const zip = useRef<ZipCacheEntry | null>(null);
 
   const working = status === 'working';
   const stale = status === 'stale';
@@ -540,15 +552,16 @@ export function ResultBar({
   );
   const asText = Boolean(text || readout);
   const asImage = Boolean(image);
+  const failed = status === 'failed';
   const shareKind = useMemo<'text' | 'image' | 'files' | 'zip' | null>(() => {
-    if (!mounted || working) return null;
+    if (!mounted || working || failed) return null;
     if (asText) return canShare() ? 'text' : null;
     if (asImage) {
       const standIn = new File([], name, { type: mimeFromName(name) });
       return canShareFiles([standIn]) ? 'image' : null;
     }
     return sharePlan(shareable, name);
-  }, [mounted, working, asText, asImage, name, shareable]);
+  }, [mounted, working, failed, asText, asImage, name, shareable]);
 
   const canCopy =
     Boolean(text) ||
@@ -628,7 +641,21 @@ export function ResultBar({
     pencil.current?.focus();
   }, [editing]);
 
-  useEffect(() => () => releaseDrag.current?.(), []);
+  useEffect(
+    () => () => {
+      releaseDrag.current?.();
+      releaseZip(zip);
+    },
+    [],
+  );
+
+  // Release any cached ZIP (and abort in-flight packing) as soon as a new run
+  // begins, the run fails, outputs drop to <= 1 file, or the output list changes.
+  useEffect(() => {
+    if (working || status === 'failed' || files.length <= 1 || zip.current?.of !== files) {
+      releaseZip(zip);
+    }
+  }, [working, status, files]);
 
   // The ZIP an iPhone will be handed is packed ahead of the tap, for the same
   // reason the picture is.
@@ -668,10 +695,16 @@ export function ResultBar({
   /** One archive per set of files, however many times Save and Share ask for it. */
   function archive(): Promise<Blob> {
     if (zip.current?.of !== files) {
-      const entry: NonNullable<typeof zip.current> = { of: files, making: zipFiles([...files]) };
+      releaseZip(zip);
+      const controller = new AbortController();
+      const entry: ZipCacheEntry = {
+        of: files,
+        controller,
+        making: zipFiles([...files], { signal: controller.signal }),
+      };
       entry.making.then(
         (blob) => {
-          entry.made = blob;
+          if (zip.current === entry) entry.made = blob;
         },
         () => {
           if (zip.current === entry) zip.current = null;
@@ -693,6 +726,7 @@ export function ResultBar({
       }
       onSaved?.();
     } catch (error) {
+      if (isAbortError(error)) return;
       toast(plainReason(error) ?? (several ? s.zipFailed : s.saveFailed), { tone: 'danger' });
     } finally {
       setBusy(null);
@@ -819,6 +853,7 @@ export function ResultBar({
       }
     } catch (error) {
       setBusy(null);
+      if (isAbortError(error)) return 'dismissed';
       toast(plainReason(error) ?? (shareKind === 'zip' ? s.zipFailed : s.shareFailed), {
         tone: 'danger',
       });

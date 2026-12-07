@@ -1,8 +1,8 @@
 'use client';
 
 import type { Sides } from '@/engines/pdf-page-geometry';
-import { ToolError } from '@/lib/errors';
-import { bytesToBlob, readBytes } from '@/lib/files';
+import { abortError, ToolError } from '@/lib/errors';
+import { bytesToBlob, readBytes, releaseCanvas } from '@/lib/files';
 import { openPdf } from '@/lib/vendor/pdfjs';
 import { FileConverterShell } from '@/shells';
 import {
@@ -24,12 +24,14 @@ async function findContent(
   options: Options,
   { signal, progress }: Hooks,
 ): Promise<(Sides | null)[]> {
+  signal.throwIfAborted();
   const padding = paddingPoints(options);
   progress(null, s.loadingEngine);
   // pdf.js takes ownership of the buffer it is given, so it gets a copy.
   const pdf = await openPdf(data.slice());
+  const canvas = document.createElement('canvas');
   try {
-    const canvas = document.createElement('canvas');
+    signal.throwIfAborted();
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new ToolError(s.noCanvas);
     const found: (Sides | null)[] = [];
@@ -37,23 +39,37 @@ async function findContent(
       signal.throwIfAborted();
       progress((number - 1) / pdf.numPages, s.scanning(number, pdf.numPages));
       const page = await pdf.getPage(number);
-      const shown = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: scanScale(shown) });
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
-      // PDF pages have no background of their own; paper is white.
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: context, viewport }).promise;
-      const image = context.getImageData(0, 0, canvas.width, canvas.height);
-      const bounds = contentBounds(image.data, canvas.width, canvas.height, options.tolerance);
-      found.push(bounds ? trimsFromBounds(bounds, canvas, shown, padding) : null);
-      page.cleanup();
+      try {
+        signal.throwIfAborted();
+        const shown = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: scanScale(shown) });
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        // PDF pages have no background of their own; paper is white.
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        const task = page.render({ canvas, canvasContext: context, viewport });
+        const stop = () => task.cancel();
+        signal.addEventListener('abort', stop, { once: true });
+        try {
+          await task.promise;
+        } catch (error) {
+          if (signal.aborted) throw abortError();
+          throw error;
+        } finally {
+          signal.removeEventListener('abort', stop);
+        }
+        signal.throwIfAborted();
+        const image = context.getImageData(0, 0, canvas.width, canvas.height);
+        const bounds = contentBounds(image.data, canvas.width, canvas.height, options.tolerance);
+        found.push(bounds ? trimsFromBounds(bounds, canvas, shown, padding) : null);
+      } finally {
+        page.cleanup();
+      }
     }
-    canvas.width = 0;
-    canvas.height = 0;
     return found;
   } finally {
+    releaseCanvas(canvas);
     await pdf.loadingTask.destroy();
   }
 }

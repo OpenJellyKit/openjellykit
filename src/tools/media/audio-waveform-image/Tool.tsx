@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { decodeAudio, probeDuration } from '@/engines/audio-buffer';
 import { downloadBlob } from '@/lib/download';
 import { isAbortError } from '@/lib/errors';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { formatDuration } from '@/lib/format';
 import { createWorkerClient, transfer } from '@/lib/worker';
 import {
@@ -125,8 +125,14 @@ export default function AudioWaveformImage() {
         return;
       }
       const target = createCanvas(geometry.width, geometry.height);
-      drawGeometry(context2d(target), geometry);
-      downloadBlob(await canvasToBlob(target, 'image/png'), name);
+      let blob: Blob;
+      try {
+        drawGeometry(context2d(target), geometry);
+        blob = await canvasToBlob(target, 'image/png');
+      } finally {
+        releaseCanvas(target);
+      }
+      downloadBlob(blob, name);
     } catch (caught) {
       setError(caught);
     }

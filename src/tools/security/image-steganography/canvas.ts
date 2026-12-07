@@ -1,6 +1,6 @@
 import { decodeImage, maxCanvasPixels } from '@/engines/image-canvas';
 import { ToolError } from '@/lib/errors';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { s } from './strings';
 
 export type LoadedImage = { width: number; height: number; pixels: Uint8ClampedArray };
@@ -18,11 +18,15 @@ function assertExactCanvas(): void {
     pattern[index] = index % 4 === 3 ? 255 : (index * 37) & 0xff;
   }
   const canvas = createCanvas(size, size);
-  const context = context2d(canvas);
-  context.putImageData(new ImageData(pattern, size, size), 0, 0);
-  const back = context.getImageData(0, 0, size, size).data;
-  for (let index = 0; index < pattern.length; index += 1) {
-    if (back[index] !== pattern[index]) throw new ToolError(s.canvasNoisy);
+  try {
+    const context = context2d(canvas);
+    context.putImageData(new ImageData(pattern, size, size), 0, 0);
+    const back = context.getImageData(0, 0, size, size).data;
+    for (let index = 0; index < pattern.length; index += 1) {
+      if (back[index] !== pattern[index]) throw new ToolError(s.canvasNoisy);
+    }
+  } finally {
+    releaseCanvas(canvas);
   }
 }
 
@@ -32,10 +36,14 @@ export async function readPixels(file: Blob, signal?: AbortSignal): Promise<Load
   const image = await decodeImage(file, { maxPixels: maxCanvasPixels(), signal });
   try {
     const canvas = createCanvas(image.width, image.height);
-    const context = context2d(canvas);
-    context.drawImage(image.bitmap, 0, 0);
-    const pixels = context.getImageData(0, 0, image.width, image.height).data;
-    return { width: image.width, height: image.height, pixels };
+    try {
+      const context = context2d(canvas);
+      context.drawImage(image.bitmap, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      return { width: image.width, height: image.height, pixels };
+    } finally {
+      releaseCanvas(canvas);
+    }
   } finally {
     image.close();
   }
@@ -48,6 +56,14 @@ export async function writePng(
   height: number,
 ): Promise<Blob> {
   const canvas = createCanvas(width, height);
-  context2d(canvas).putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
-  return canvasToBlob(canvas, 'image/png');
+  try {
+    context2d(canvas).putImageData(
+      new ImageData(new Uint8ClampedArray(pixels), width, height),
+      0,
+      0,
+    );
+    return await canvasToBlob(canvas, 'image/png');
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
