@@ -28,7 +28,6 @@ export default defineTool({
     'pdf/unlock-pdf',
     'pdf/pdf-metadata-editor',
   ],
-  flags: { heavy: true, needsWorker: true },
   howItWorks: [
     'The version comes from the %PDF- header at the start of the file, raised to the catalog’s /Version entry when that names a later one, which is how readers decide.',
     'Encryption, its method and the permission bits are read from the encryption dictionary itself, so they are reported even for a file that needs a password to open.',
@@ -61,4 +60,5 @@ export default defineTool({
     relevance: 15,
   },
   limits: { maxInputBytes: 300 * 1024 * 1024, warnBytes: 80 * 1024 * 1024 },
+  preset: { of: 'pdf/pdf-structure-inspector', values: { view: 'version' } },
 });

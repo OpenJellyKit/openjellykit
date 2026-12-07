@@ -12,12 +12,10 @@ import {
   type Header,
   type RequestBody,
 } from '@/engines/http-request';
-import type { Readout } from '@/lib/readout';
 import { code } from '@/lib/strings';
+import type { Generated } from './logic';
 import type { Inputs } from './options';
 import { s } from './strings';
-
-export type Generated = { code: string; notes: string[] };
 
 const LIST = ', ';
 const CONTENT_TYPE = code`Content-Type`;
@@ -42,7 +40,7 @@ function dataExpression(body: RequestBody, headers: Header[], notes: string[]): 
   if (body.kind === 'text') {
     if (!hasType) {
       headers.push({ name: CONTENT_TYPE, value: code`text/plain` });
-      notes.push(s.textContentType);
+      notes.push(s.axiosTextContentType);
     }
     return jsString(body.text);
   }
@@ -51,7 +49,7 @@ function dataExpression(body: RequestBody, headers: Header[], notes: string[]): 
     return jsonToJs(body.raw);
   }
   if (!hasType) headers.push({ name: CONTENT_TYPE, value: code`application/json` });
-  notes.push(s.jsonAsText);
+  notes.push(s.axiosJsonAsText);
   return jsString(minifyJson(body.raw));
 }
 
@@ -71,12 +69,12 @@ export function generateAxios(inputs: Inputs): Generated {
   const url = jsString(request.url);
 
   if (request.body && !browserSendsBody(request.method)) {
-    notes.push(s.bodyOnGet(request.method));
+    notes.push(s.axiosBodyOnGet(request.method));
   }
   const data = request.body ? dataExpression(request.body, headers, notes) : null;
   if (merged.length) notes.push(s.merged(merged.join(LIST)));
   const forbidden = browserForbiddenHeaders(headers);
-  if (forbidden.length) notes.push(s.forbidden(forbidden.join(LIST)));
+  if (forbidden.length) notes.push(s.axiosForbidden(forbidden.join(LIST)));
 
   let call: string;
   if (inputs.call === 'config') {
@@ -110,14 +108,4 @@ export function generateAxios(inputs: Inputs): Generated {
     );
   }
   return { code: parts.join('\n\n'), notes };
-}
-
-export function calculate(inputs: Inputs): Readout {
-  const { code: text, notes } = generateAxios(inputs);
-  return {
-    sections: [
-      { kind: 'code', title: s.codeTitle, text },
-      ...notes.map((note) => ({ kind: 'note' as const, tone: 'info' as const, text: note })),
-    ],
-  };
 }

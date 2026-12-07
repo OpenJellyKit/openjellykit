@@ -5,9 +5,9 @@ export default defineTool({
   category: 'code',
   title: 'Fetch Code Generator',
   description:
-    'Fill in a method, URL, headers and body and get JavaScript fetch() code, written with async/await or with .then().',
+    'Fill in a method, URL, headers and body and get JavaScript fetch() code, written with async/await or with .then(), or the same request for Axios or HTTPie.',
   intro:
-    'Describe the request once and copy working fetch() code for the browser, Node.js 18 or later, Deno or Bun. JSON bodies become a readable object passed to JSON.stringify, form fields become URLSearchParams, and the status check that fetch leaves out is written in for you.\n\nThe code updates as you type, and notes under it explain anything it had to change: a body dropped from a GET, a Content-Type header added for JSON, or a header that browsers will not let a script set.',
+    'Describe the request once and copy working fetch() code for the browser, Node.js 18 or later, Deno or Bun. JSON bodies become a readable object passed to JSON.stringify, form fields become URLSearchParams, and the status check that fetch leaves out is written in for you.\n\nThe code updates as you type, and notes under it explain anything it had to change: a body dropped from a GET, a Content-Type header added for JSON, or a header that browsers will not let a script set.\n\nThe same form writes the request two other ways: switch Write for to Axios for axios.post() or an axios({ … }) config object, or to HTTPie for an http command quoted for bash and zsh.',
   keywords: [
     'javascript http request',
     'fetch api example',
@@ -17,6 +17,8 @@ export default defineTool({
     'rest api call',
     'urlsearchparams',
     'browser request code',
+    'http request code generator',
+    'api request snippet',
   ],
   related: [
     'code/axios-code-generator',

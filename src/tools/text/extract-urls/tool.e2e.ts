@@ -9,7 +9,7 @@ test('lists links by default and emails when switched', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Found' })).toHaveValue(
     'https://b.example.com/x\nwww.a.example.org',
   );
-  await page.getByText('Email addresses', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Find' }).selectOption('emails');
   await expect(page.getByRole('textbox', { name: 'Found' })).toHaveValue('ann@example.com');
   watch.assertClean();
 });

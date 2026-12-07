@@ -7,7 +7,7 @@ export default defineTool({
   description:
     'Pull every email address out of a block of text and list them one per line, deduplicated and sorted.',
   intro:
-    'Paste an email thread, a page of a document, a CSV export or a web page’s source, and every email address in it is listed one per line, ready to paste into a spreadsheet, a mail merge or a contact list. Duplicates are removed without regard to case, so Ann@Example.com and ann@example.com count once, and the list is sorted A to Z unless you want it in the order the addresses appear.\n\nThe same tool can pull out web links instead: switch Find to Links.',
+    'Paste an email thread, a page of a document, a CSV export or a web page’s source, and every email address in it is listed one per line, ready to paste into a spreadsheet, a mail merge or a contact list. Duplicates are removed without regard to case, so Ann@Example.com and ann@example.com count once, and the list is sorted A to Z unless you want it in the order the addresses appear.\n\nThe same page pulls other things out of text too: switch Find to Links, Hashtags, Mentions, Numbers or Phone numbers, and the options for that find take the place of these.',
   keywords: [
     'email address extractor',
     'find emails',
@@ -18,7 +18,14 @@ export default defineTool({
     'deduplicate emails',
     'mailing list cleanup',
   ],
-  related: ['text/extract-urls', 'text/case-converter', 'text/text-analyzer', 'code/regex-tester'],
+  related: [
+    'text/extract-urls',
+    'text/extract-phone-numbers',
+    'text/email-list-cleaner',
+    'text/case-converter',
+    'text/text-analyzer',
+    'code/regex-tester',
+  ],
   howItWorks: [
     'The text is scanned once for @ signs. Around each one the tool reads the name and the domain, then keeps the address only if the domain has at least two parts and ends in a top-level domain of two or more letters.',
     'Punctuation around an address, such as angle brackets, brackets, a trailing full stop or a mailto: prefix, is left behind.',
@@ -36,7 +43,7 @@ export default defineTool({
     },
     {
       q: 'How much text can I paste?',
-      a: 'Up to 5 MB, which is far more than a long email archive. The scan takes a fraction of a second.',
+      a: 'Up to 5 MB, which is far more than a long email archive. The scan takes a fraction of a second. Two of the other finds read less at a time: Numbers up to 1 MB and Phone numbers up to 2 MB.',
     },
   ],
   accepts: {

@@ -13,6 +13,8 @@ import {
 } from '@/engines/http-request';
 import type { Readout } from '@/lib/readout';
 import { code } from '@/lib/strings';
+import { generateAxios } from './axios';
+import { generateHttpie } from './httpie';
 import type { Inputs } from './options';
 import { s } from './strings';
 
@@ -105,11 +107,17 @@ export function generateFetch(inputs: Inputs): Generated {
   return { code: [call, ...steps].join('\n'), notes };
 }
 
+const GENERATORS: Record<Inputs['target'], (inputs: Inputs) => Generated> = {
+  fetch: generateFetch,
+  axios: generateAxios,
+  httpie: generateHttpie,
+};
+
 export function calculate(inputs: Inputs): Readout {
-  const { code: text, notes } = generateFetch(inputs);
+  const { code: text, notes } = GENERATORS[inputs.target](inputs);
   return {
     sections: [
-      { kind: 'code', title: s.codeTitle, text },
+      { kind: 'code', title: inputs.target === 'httpie' ? s.shellTitle : s.codeTitle, text },
       ...notes.map((note) => ({ kind: 'note' as const, tone: 'info' as const, text: note })),
     ],
   };

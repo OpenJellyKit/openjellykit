@@ -7,13 +7,68 @@ import {
 } from '@/engines/pdf-inspect';
 import { formatBytes, formatFixed } from '@/lib/format';
 import type { Readout, ReadoutRow, ReadoutSection } from '@/lib/readout';
+import { buildColorsReadout } from './colors';
+import { buildFontsReadout } from './fonts';
+import type { View } from './options';
 import { s } from './strings';
+import { buildVersionReadout } from './version';
 
 /** The tables render every row they get; past this the page would slow down. */
 export const MAX_ROWS = 300;
 
 export async function inspectStructure(bytes: Uint8Array, signal?: AbortSignal): Promise<Readout> {
   return buildReadout(await inspectPdf(bytes, { signal }));
+}
+
+const REPORTS: Record<View, (result: PdfInspection) => Readout> = {
+  structure: buildReadout,
+  version: buildVersionReadout,
+  fonts: buildFontsReadout,
+  colors: buildColorsReadout,
+};
+
+/** Only the version report can do without the walk through every page's resources. */
+const walksResources = (view: View) => view !== 'version';
+
+/** One report on a PDF: the same inspection each of these reports has always been written from. */
+export async function inspectView(
+  bytes: Uint8Array,
+  view: View,
+  signal?: AbortSignal,
+): Promise<Readout> {
+  return REPORTS[view](await inspectPdf(bytes, { resources: walksResources(view), signal }));
+}
+
+/**
+ * Writes reports on one file at a time and keeps that file's inspection, so that asking for
+ * another report on the same file is answered at once instead of by reading it again.
+ *
+ * `token` names the file: the page gives each file it is handed a number of its own. `read` is
+ * only called when the file has to be inspected. A version report asked for first is written
+ * from the header and catalog alone, as it always was; the first report that needs the fonts and
+ * images then reads the file in full, and every later report, the version's included, is written
+ * from that.
+ */
+export function createInspector(inspect: typeof inspectPdf = inspectPdf) {
+  let held: { token: number; full: boolean; result: Promise<PdfInspection> } | null = null;
+  return async function report(
+    token: number,
+    view: View,
+    read: () => Promise<Uint8Array>,
+  ): Promise<Readout> {
+    const full = walksResources(view);
+    if (!held || held.token !== token || (full && !held.full)) {
+      const result = read().then((bytes) => inspect(bytes, { resources: full }));
+      const entry = { token, full, result };
+      held = entry;
+      // A file that could not be read is not kept: the next report tries again, and one that
+      // needs less of the file may succeed.
+      result.catch(() => {
+        if (held === entry) held = null;
+      });
+    }
+    return REPORTS[view](await held.result);
+  };
 }
 
 /** Points to "210 × 297 mm (8.27 × 11.69 in)". */

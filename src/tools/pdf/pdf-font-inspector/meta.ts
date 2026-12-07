@@ -27,7 +27,6 @@ export default defineTool({
     'pdf/pdf-to-text',
     'pdf/compress-pdf',
   ],
-  flags: { heavy: true, needsWorker: true },
   howItWorks: [
     'Each page’s resources are followed, including form XObjects, tiling patterns, Type 3 font resources and annotation appearances, and every font dictionary they reach is listed once, with the pages that reach it.',
     'A font counts as embedded when its descriptor holds a font program (FontFile, FontFile2 or FontFile3). Type 3 fonts draw their glyphs with PDF operators, so they are always in the file.',
@@ -60,4 +59,5 @@ export default defineTool({
     demoteWhen: ['encrypted'],
   },
   limits: { maxInputBytes: 300 * 1024 * 1024, warnBytes: 80 * 1024 * 1024 },
+  preset: { of: 'pdf/pdf-structure-inspector', values: { view: 'fonts' } },
 });

@@ -15,42 +15,42 @@ import { s } from './strings';
 export const MAX_IMAGE_ROWS = 500;
 
 export async function inspectColors(bytes: Uint8Array, signal?: AbortSignal): Promise<Readout> {
-  return buildReadout(await inspectPdf(bytes, { signal }));
+  return buildColorsReadout(await inspectPdf(bytes, { signal }));
 }
 
 const MODEL_ORDER: ColorModel[] = ['rgb', 'cmyk', 'gray', 'spot', 'lab', 'other'];
 const MODEL_LABELS: Record<ColorModel, string> = {
-  gray: s.modelGray,
-  rgb: s.modelRgb,
-  cmyk: s.modelCmyk,
-  lab: s.modelLab,
-  spot: s.modelSpot,
-  other: s.modelOther,
+  gray: s.colorsModelGray,
+  rgb: s.colorsModelRgb,
+  cmyk: s.colorsModelCmyk,
+  lab: s.colorsModelLab,
+  spot: s.colorsModelSpot,
+  other: s.colorsModelOther,
 };
 const SOURCE_LABELS: Record<ColorSpaceSource, string> = {
-  resource: s.sourceResource,
-  shading: s.sourceShading,
-  group: s.sourceGroup,
+  resource: s.colorsSourceResource,
+  shading: s.colorsSourceShading,
+  group: s.colorsSourceGroup,
 };
 
-const count = (value: number | null) => (value === null ? s.unknownValue : String(value));
+const count = (value: number | null) => (value === null ? s.colorsUnknownValue : String(value));
 
 /** A color space in words, base spaces included. */
 export function colorSpaceLabel(space: ColorSpaceFact): string {
-  const base = space.base ? colorSpaceLabel(space.base) : s.csNone;
+  const base = space.base ? colorSpaceLabel(space.base) : s.colorsCsNone;
   switch (space.family) {
     case 'ICCBased':
       return space.profile
-        ? s.csIccNamed(count(space.components), space.profile)
-        : s.csIcc(count(space.components));
+        ? s.colorsCsIccNamed(count(space.components), space.profile)
+        : s.colorsCsIcc(count(space.components));
     case 'Indexed':
-      return s.csIndexed(count(space.colors), base);
+      return s.colorsCsIndexed(count(space.colors), base);
     case 'Separation':
-      return s.csSeparation(space.colorants[0] ?? s.unknownValue, base);
+      return s.colorsCsSeparation(space.colorants[0] ?? s.colorsUnknownValue, base);
     case 'DeviceN':
-      return s.csDeviceN(space.colorants.join(s.listJoin), base);
+      return s.colorsCsDeviceN(space.colorants.join(s.colorsListJoin), base);
     case 'Pattern':
-      return space.base ? s.csPatternOn(base) : s.csPattern;
+      return space.base ? s.colorsCsPatternOn(base) : s.colorsCsPattern;
     default:
       return space.family;
   }
@@ -58,11 +58,11 @@ export function colorSpaceLabel(space: ColorSpaceFact): string {
 
 export function imageColorLabel(image: ImageFact): string {
   let label: string;
-  if (image.stencilMask) label = s.csStencil;
+  if (image.stencilMask) label = s.colorsCsStencil;
   else if (image.colorSpace) label = colorSpaceLabel(image.colorSpace);
-  else if (image.filters.includes('JPXDecode')) label = s.csInImage;
-  else label = s.csNone;
-  return image.masked ? s.withMask(label) : label;
+  else if (image.filters.includes('JPXDecode')) label = s.colorsCsInImage;
+  else label = s.colorsCsNone;
+  return image.masked ? s.colorsWithMask(label) : label;
 }
 
 /** Spot colorant names, excluding the process inks and the special `All`/`None`. */
@@ -78,13 +78,13 @@ function spotNames(spaces: ColorSpaceFact[]): string[] {
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-export function buildReadout(result: PdfInspection): Readout {
+export function buildColorsReadout(result: PdfInspection): Readout {
   const resources = result.resources;
   const document = result.document;
   if (!resources || !document) {
     return {
-      summary: { tone: 'warn', text: s.summaryLocked },
-      sections: [{ kind: 'note', tone: 'info', text: s.lockedHint }],
+      summary: { tone: 'warn', text: s.colorsSummaryLocked },
+      sections: [{ kind: 'note', tone: 'info', text: s.colorsLockedHint }],
     };
   }
   const pictures = resources.images.filter((image) => !image.stencilMask);
@@ -107,7 +107,7 @@ export function buildReadout(result: PdfInspection): Readout {
     {
       kind: 'stats',
       stats: [
-        { label: s.images, value: String(pictures.length) },
+        { label: s.colorsImages, value: String(pictures.length) },
         ...(['rgb', 'cmyk', 'gray', 'spot'] as const).map((model) => ({
           label: MODEL_LABELS[model],
           value: String(imageModels.get(model) ?? 0),
@@ -119,16 +119,16 @@ export function buildReadout(result: PdfInspection): Readout {
   if (resources.images.length > 0) {
     sections.push({
       kind: 'table',
-      title: s.imagesTitle,
-      columns: [s.page, s.size, s.colorSpace, s.bits, s.compression],
+      title: s.colorsImagesTitle,
+      columns: [s.colorsPage, s.colorsSize, s.colorsColorSpace, s.colorsBits, s.colorsCompression],
       rows: resources.images
         .slice(0, MAX_IMAGE_ROWS)
         .map((image) => [
           formatPageList(image.pages),
-          s.pixels(count(image.width), count(image.height)),
+          s.colorsPixels(count(image.width), count(image.height)),
           imageColorLabel(image),
           count(image.bitsPerComponent),
-          image.filters.length > 0 ? image.filters.join(s.listJoin) : s.none,
+          image.filters.length > 0 ? image.filters.join(s.colorsListJoin) : s.colorsNone,
         ]),
       numeric: [3],
     });
@@ -136,7 +136,7 @@ export function buildReadout(result: PdfInspection): Readout {
       sections.push({
         kind: 'note',
         tone: 'info',
-        text: s.imageRowsCapped(MAX_IMAGE_ROWS, resources.images.length),
+        text: s.colorsImageRowsCapped(MAX_IMAGE_ROWS, resources.images.length),
       });
     }
   }
@@ -144,8 +144,8 @@ export function buildReadout(result: PdfInspection): Readout {
   if (resources.colorSpaces.length > 0) {
     sections.push({
       kind: 'table',
-      title: s.otherTitle,
-      columns: [s.colorSpace, s.usedAs, s.page],
+      title: s.colorsOtherTitle,
+      columns: [s.colorsColorSpace, s.colorsUsedAs, s.colorsPage],
       rows: resources.colorSpaces.map((use) => [
         colorSpaceLabel(use.colorSpace),
         SOURCE_LABELS[use.source],
@@ -158,11 +158,11 @@ export function buildReadout(result: PdfInspection): Readout {
   if (intents.length > 0) {
     sections.push({
       kind: 'rows',
-      title: s.outputIntentTitle,
+      title: s.colorsOutputIntentTitle,
       rows: intents.flatMap((intent) => [
-        { label: s.outputType, value: intent.subtype ?? s.unknownValue, mono: true },
-        { label: s.outputCondition, value: intent.condition ?? s.unknownValue },
-        { label: s.outputProfile, value: intent.profile ?? s.unknownValue },
+        { label: s.colorsOutputType, value: intent.subtype ?? s.colorsUnknownValue, mono: true },
+        { label: s.colorsOutputCondition, value: intent.condition ?? s.colorsUnknownValue },
+        { label: s.colorsOutputProfile, value: intent.profile ?? s.colorsUnknownValue },
       ]),
     });
   }
@@ -187,14 +187,14 @@ export function buildReadout(result: PdfInspection): Readout {
   if (byType.size > 0) {
     sections.push({
       kind: 'table',
-      title: s.annotationsTitle,
-      columns: [s.annotationType, s.count, s.prints, s.page],
+      title: s.colorsAnnotationsTitle,
+      columns: [s.colorsAnnotationType, s.colorsCount, s.colorsPrints, s.colorsPage],
       rows: [...byType.entries()]
         .sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]))
         .map(([type, entry]) => [
           type,
           String(entry.total),
-          s.printsCount(entry.printable, entry.total),
+          s.colorsPrintsCount(entry.printable, entry.total),
           formatPageList(entry.pages),
         ]),
       numeric: [1],
@@ -202,13 +202,18 @@ export function buildReadout(result: PdfInspection): Readout {
   }
 
   const rgbImages = imageModels.get('rgb') ?? 0;
-  if (rgbImages > 0) sections.push({ kind: 'note', tone: 'info', text: s.rgbNote(rgbImages) });
+  if (rgbImages > 0)
+    sections.push({ kind: 'note', tone: 'info', text: s.colorsRgbNote(rgbImages) });
   if (models.has('rgb') && models.has('cmyk')) {
-    sections.push({ kind: 'note', tone: 'info', text: s.cmykRgbNote });
+    sections.push({ kind: 'note', tone: 'info', text: s.colorsCmykRgbNote });
   }
   const spots = spotNames(allSpaces);
   if (spots.length > 0) {
-    sections.push({ kind: 'note', tone: 'info', text: s.spotNote(spots.join(s.listJoin)) });
+    sections.push({
+      kind: 'note',
+      tone: 'info',
+      text: s.colorsSpotNote(spots.join(s.colorsListJoin)),
+    });
   }
   // Links never print and are not meant to; only count annotations that put marks on a page.
   const unprintable = resources.annotations.filter(
@@ -219,21 +224,22 @@ export function buildReadout(result: PdfInspection): Readout {
       annotation.subtype !== 'Popup',
   ).length;
   if (unprintable > 0) {
-    sections.push({ kind: 'note', tone: 'warn', text: s.annotationsNote(unprintable) });
+    sections.push({ kind: 'note', tone: 'warn', text: s.colorsAnnotationsNote(unprintable) });
   }
   if (intents.length === 0 && allSpaces.length > 0) {
-    sections.push({ kind: 'note', tone: 'info', text: s.noOutputIntentNote });
+    sections.push({ kind: 'note', tone: 'info', text: s.colorsNoOutputIntentNote });
   }
-  if (resources.truncated) sections.push({ kind: 'note', tone: 'warn', text: s.truncatedNote });
-  sections.push({ kind: 'note', tone: 'info', text: s.scopeNote });
+  if (resources.truncated)
+    sections.push({ kind: 'note', tone: 'warn', text: s.colorsTruncatedNote });
+  sections.push({ kind: 'note', tone: 'info', text: s.colorsScopeNote });
 
   return {
     summary: {
       tone: 'info',
       text:
         modelList.length > 0
-          ? s.summary(pictures.length, modelList.join(s.listJoin))
-          : s.summaryNoColor(pictures.length),
+          ? s.colorsSummary(pictures.length, modelList.join(s.colorsListJoin))
+          : s.colorsSummaryNoColor(pictures.length),
     },
     sections,
   };

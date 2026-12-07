@@ -3,6 +3,12 @@ import { code } from '@/lib/strings';
 import { s } from './strings';
 
 export const fields = {
+  // What the request is written as. The Axios and HTTPie routes are this page opened on theirs.
+  target: field.segmented(
+    s.target,
+    { fetch: s.targetFetch, axios: s.targetAxios, httpie: s.targetHttpie },
+    'fetch',
+  ),
   method: field.select(
     s.method,
     {
@@ -40,13 +46,33 @@ export const fields = {
     help: s.bodyHelp,
     when: (values) => values.bodyKind !== 'none',
   }),
-  style: field.segmented(s.style, { async: s.asyncAwait, then: s.promises }, 'async'),
+
+  // JavaScript: fetch() and Axios.
+  call: field.segmented(s.call, { shorthand: s.shorthand, config: s.config }, 'shorthand', {
+    when: (values) => values.target === 'axios',
+  }),
+  style: field.segmented(s.style, { async: s.asyncAwait, then: s.promises }, 'async', {
+    when: (values) => values.target !== 'httpie',
+  }),
   response: field.select(
     s.responseAs,
     { json: s.responseJson, text: s.responseText, none: s.responseNone },
     'json',
+    { when: (values) => values.target === 'fetch' },
   ),
-  checkStatus: field.toggle(s.checkStatus, true, { help: s.checkStatusHelp }),
+  checkStatus: field.toggle(s.checkStatus, true, {
+    help: s.checkStatusHelp,
+    when: (values) => values.target === 'fetch',
+  }),
+  loading: field.segmented(s.loading, { import: s.esImport, global: s.scriptTag }, 'import', {
+    when: (values) => values.target === 'axios',
+  }),
+
+  // The HTTPie command line.
+  multiline: field.toggle(s.multiline, true, { when: (values) => values.target === 'httpie' }),
+  verbose: field.toggle(s.verbose, false, { when: (values) => values.target === 'httpie' }),
+  follow: field.toggle(s.follow, false, { when: (values) => values.target === 'httpie' }),
+  offline: field.toggle(s.offline, false, { when: (values) => values.target === 'httpie' }),
 } satisfies Fields;
 
 export type Inputs = FieldValues<typeof fields>;

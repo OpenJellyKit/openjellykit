@@ -27,7 +27,6 @@ export default defineTool({
     'pdf/pdf-version-checker',
     'pdf/flatten-pdf',
   ],
-  flags: { heavy: true, needsWorker: true },
   howItWorks: [
     'Each page’s resources are followed into forms, patterns, soft masks and annotation appearances. Every image XObject is listed once, with the pages that use it.',
     'An ICC-based space is described by its channel count and the profile’s own name; indexed images by their palette size and base space; Separation and DeviceN spaces by their ink names.',
@@ -61,4 +60,5 @@ export default defineTool({
     demoteWhen: ['encrypted'],
   },
   limits: { maxInputBytes: 300 * 1024 * 1024, warnBytes: 80 * 1024 * 1024 },
+  preset: { of: 'pdf/pdf-structure-inspector', values: { view: 'colors' } },
 });

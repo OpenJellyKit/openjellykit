@@ -27,7 +27,7 @@ export default defineTool({
     'Numbers are found with their sign, thousands separators, decimal part and an optional exponent (1.5e3). Each is listed in plain form: no grouping, a point for decimals.',
     'A minus sign counts only where it cannot be a hyphen, so COVID-19 gives 19 and 2020-2021 gives two years. A number glued to the end of a word (Q3, mp3) is skipped; one followed by a unit (12kg, 100%) is kept.',
     'The sum and average are worked out in exact decimal arithmetic. The average is rounded to ten decimal places.',
-    'Removing repeats compares values, so 1.50 and 1.5 count as the same number; the first spelling is kept.',
+    'Removing duplicates compares values, so 1.50 and 1.5 count as the same number; the first spelling is kept.',
   ],
   faq: [
     {
@@ -56,4 +56,5 @@ export default defineTool({
   },
   produces: { kinds: ['text/plain'] },
   limits: { maxTextBytes: 1024 * 1024 },
+  preset: { of: 'text/extract-emails', values: { find: 'numbers' } },
 });

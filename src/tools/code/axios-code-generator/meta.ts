@@ -50,4 +50,14 @@ export default defineTool({
       a: 'No. This tool only writes code, and the form is not saved in the address bar, so a token in a header stays out of your history.',
     },
   ],
+  // The form opens on the example this page has always shown.
+  preset: {
+    of: 'code/fetch-code-generator',
+    values: {
+      target: 'axios',
+      url: 'https://api.example.com/v1/customers',
+      headers: 'Authorization: Bearer YOUR_TOKEN',
+      body: '{\n  "name": "Ada Lovelace",\n  "email": "ada@example.com",\n  "plan": "team",\n  "seats": 5\n}',
+    },
+  },
 });

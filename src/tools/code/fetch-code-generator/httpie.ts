@@ -7,12 +7,10 @@ import {
   type Header,
   type RequestBody,
 } from '@/engines/http-request';
-import type { Readout } from '@/lib/readout';
 import { code } from '@/lib/strings';
+import type { Generated } from './logic';
 import type { Inputs } from './options';
 import { s } from './strings';
-
-export type Generated = { code: string; notes: string[] };
 
 const CONTENT_TYPE = code`Content-Type`;
 /**
@@ -40,7 +38,7 @@ function bodyArguments(body: RequestBody): Body {
       flags: [code`--raw`, body.text],
       items: [],
       contentType: code`text/plain`,
-      note: s.rawText,
+      note: s.httpieRawText,
     };
   }
   if (body.kind === 'form') {
@@ -54,7 +52,7 @@ function bodyArguments(body: RequestBody): Body {
       flags: [code`--raw`, new URLSearchParams(body.fields).toString()],
       items: [],
       contentType: code`application/x-www-form-urlencoded`,
-      note: s.rawForm,
+      note: s.httpieRawForm,
     };
   }
   const value = body.value;
@@ -72,7 +70,7 @@ function bodyArguments(body: RequestBody): Body {
       flags: [code`--raw`, minifyJson(body.raw)],
       items: [],
       contentType: code`application/json`,
-      note: s.rawJson,
+      note: s.httpieRawJson,
     };
   }
   // key=value sends a string; key:=json sends any other JSON value as written.
@@ -92,10 +90,10 @@ export function generateHttpie(inputs: Inputs): Generated {
   if (body.note) notes.push(body.note);
   if (body.contentType && !findHeader(headers, CONTENT_TYPE)) {
     headers.push({ name: CONTENT_TYPE, value: body.contentType });
-    notes.push(s.contentTypeAdded(body.contentType));
+    notes.push(s.httpieContentTypeAdded(body.contentType));
   }
   for (const header of headers) {
-    if (header.value.includes('\\')) notes.push(s.backslash(header.name));
+    if (header.value.includes('\\')) notes.push(s.httpieBackslash(header.name));
   }
 
   const options: string[] = [];
@@ -118,14 +116,4 @@ export function generateHttpie(inputs: Inputs): Generated {
   }
   const separator = inputs.multiline && lines.length > 2 ? ' \\\n  ' : ' ';
   return { code: code`http ${lines.join(separator)}`, notes };
-}
-
-export function calculate(inputs: Inputs): Readout {
-  const { code: text, notes } = generateHttpie(inputs);
-  return {
-    sections: [
-      { kind: 'code', title: s.codeTitle, text },
-      ...notes.map((note) => ({ kind: 'note' as const, tone: 'info' as const, text: note })),
-    ],
-  };
 }

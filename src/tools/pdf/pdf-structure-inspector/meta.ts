@@ -7,7 +7,7 @@ export default defineTool({
   description:
     'One report on what a PDF contains: version, encryption, page sizes, fonts, images, attachments, bookmarks, forms, scripts and tagging.',
   intro:
-    'When a PDF misbehaves, or before you send one on, it helps to see what is really inside it. Drop a PDF here for a single report: the version and page sizes, whether it is encrypted or carries JavaScript, how many times it was updated, its fonts and how many are missing, the color models of its images, its output intent, attached files, bookmarks, form fields, annotations, tagging and language, and any PDF/A, PDF/X or PDF/UA claim.\n\nFor detail on one area, the font, color space and version tools give the full lists. The file is read on your device and is never uploaded.',
+    'When a PDF misbehaves, or before you send one on, it helps to see what is really inside it. Drop a PDF here for a single report: the version and page sizes, whether it is encrypted or carries JavaScript, how many times it was updated, its fonts and how many are missing, the color models of its images, its output intent, attached files, bookmarks, form fields, annotations, tagging and language, and any PDF/A, PDF/X or PDF/UA claim.\n\nFor detail on one area, switch Report on: Version adds the encryption method and the permissions set, Fonts lists every font with its type and embedding, and Color spaces lists every image. The same file is shown again; you do not choose it twice. It is read on your device and is never uploaded.',
   keywords: [
     'pdf info',
     'pdf properties',

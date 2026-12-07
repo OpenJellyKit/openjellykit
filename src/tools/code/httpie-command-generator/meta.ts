@@ -50,4 +50,14 @@ export default defineTool({
       a: 'No. The tool only writes the command; you run it yourself. The form is not saved in the address bar, so a token in a header stays out of your history.',
     },
   ],
+  // The form opens on the example this page has always shown.
+  preset: {
+    of: 'code/fetch-code-generator',
+    values: {
+      target: 'httpie',
+      url: 'https://api.example.com/v1/tickets?notify=true',
+      headers: 'Authorization: Bearer YOUR_TOKEN\nX-Request-Id: 7f3a9c',
+      body: '{\n  "title": "Printer on floor 3 is offline",\n  "priority": 2,\n  "tags": ["hardware", "office"]\n}',
+    },
+  },
 });

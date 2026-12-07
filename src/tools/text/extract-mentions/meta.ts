@@ -52,4 +52,5 @@ export default defineTool({
   },
   produces: { kinds: ['text/plain'] },
   limits: { maxTextBytes: 5 * 1024 * 1024 },
+  preset: { of: 'text/extract-emails', values: { find: 'mentions' } },
 });

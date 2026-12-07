@@ -12,6 +12,14 @@ export type FoundPhone = {
   international: boolean;
 };
 
+/** The options of the Phone numbers find, under the names its functions have always used. */
+export type PhoneOptions = {
+  format: Options['phoneFormat'];
+  countryCode: string;
+  dropTrunkZero: boolean;
+  unique: boolean;
+};
+
 export type PhoneResult = { output: string; notice: { tone: 'ok' | 'info'; text: string } };
 
 const SPACE = '[ \\t\\u00A0]';
@@ -100,10 +108,10 @@ function cleanCountryCode(value: string): string {
   return trimmed;
 }
 
-export function extractPhoneNumbers(text: string, options: Options): PhoneResult {
+export function extractPhoneNumbers(text: string, options: PhoneOptions): PhoneResult {
   const countryCode = options.format === 'e164' ? cleanCountryCode(options.countryCode) : '';
   const found = findPhoneNumbers(text);
-  if (found.length === 0) return { output: '', notice: { tone: 'info', text: s.noneFound } };
+  if (found.length === 0) return { output: '', notice: { tone: 'info', text: s.noPhones } };
 
   const shown = found.map((phone) => {
     if (options.format === 'written') return { line: phone.written, converted: true };
@@ -119,12 +127,12 @@ export function extractPhoneNumbers(text: string, options: Options): PhoneResult
   const lines = kept.map((item) => item.line);
   const notConverted = kept.filter((item) => !item.converted).length;
 
-  let notice = s.found(lines.length);
+  let notice = s.foundPhones(lines.length);
   if (notConverted > 0) {
     const needCode = !countryCode && found.some((phone) => !phone.international);
     notice = needCode
-      ? s.foundNeedCode(lines.length, notConverted)
-      : s.foundSomeLeft(lines.length, notConverted);
+      ? s.foundPhonesNeedCode(lines.length, notConverted)
+      : s.foundPhonesSomeLeft(lines.length, notConverted);
   }
   return { output: lines.join('\n'), notice: { tone: 'ok', text: notice } };
 }

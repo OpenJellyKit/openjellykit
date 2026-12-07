@@ -9,7 +9,15 @@ export type FoundNumber = { text: string; value: Decimal };
 
 export type NumbersResult = { output: string; notice: { tone: 'ok' | 'info'; text: string } };
 
-type Style = Options['separators'];
+/** The options of the Numbers find, under the names its functions have always used. */
+export type NumberOptions = {
+  separators: Options['separators'];
+  negatives: boolean;
+  order: Options['numOrder'];
+  unique: boolean;
+};
+
+type Style = NumberOptions['separators'];
 
 // A number with an exponent beyond this is left out: 1e999999 would otherwise
 // become a number with a million digits.
@@ -129,9 +137,9 @@ export function averageDecimals(values: readonly Decimal[]): Decimal {
   return normalise({ negative: sum.negative, digits: quotient, scale: AVERAGE_PLACES });
 }
 
-export function extractNumbers(text: string, options: Options): NumbersResult {
+export function extractNumbers(text: string, options: NumberOptions): NumbersResult {
   let found = findNumbers(text, options.separators, options.negatives);
-  if (found.length === 0) return { output: '', notice: { tone: 'info', text: s.noneFound } };
+  if (found.length === 0) return { output: '', notice: { tone: 'info', text: s.noNumbers } };
 
   if (options.unique) {
     // 1.50 and 1.5 are the same number, so the key is the value, not the spelling.
@@ -152,12 +160,12 @@ export function extractNumbers(text: string, options: Options): NumbersResult {
   const sorted = [...values].sort(compareDecimals);
   const min = sorted[0];
   const max = sorted[sorted.length - 1];
-  if (!min || !max) return { output: '', notice: { tone: 'info', text: s.noneFound } };
+  if (!min || !max) return { output: '', notice: { tone: 'info', text: s.noNumbers } };
   return {
     output: found.map((item) => item.text).join('\n'),
     notice: {
       tone: 'ok',
-      text: s.summary(
+      text: s.numbersSummary(
         found.length,
         formatDecimal(sumDecimals(values)),
         formatDecimal(averageDecimals(values)),
