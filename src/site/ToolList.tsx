@@ -21,11 +21,17 @@ export function ToolList({
   columns = 3,
   showCategory = false,
   carriesTitles = true,
+  badges,
   className,
 }: {
   tools: readonly ToolListItem[];
   columns?: 2 | 3;
   showCategory?: boolean;
+  /**
+   * A short note beside a tool's title, by tool id: on a category page, how many shortcuts open
+   * that tool. It is shown only on a card wide enough to keep its title whole.
+   */
+  badges?: Readonly<Record<string, string>>;
   /**
    * Whether a title travels to the top of the page its card opens. Off for a
    * list shown on a tool's own page, whose titles would otherwise also travel
@@ -43,7 +49,7 @@ export function ToolList({
       )}
     >
       {tools.map((tool) => (
-        <li key={`${tool.category}/${tool.slug}`} className="flex min-w-0 bg-surface">
+        <li key={`${tool.category}/${tool.slug}`} className="@container flex min-w-0 bg-surface">
           <Link
             href={toolPath(tool)}
             carriesTitle={carriesTitles}
@@ -66,6 +72,11 @@ export function ToolList({
                   tool.title
                 )}
               </span>
+              {badges?.[`${tool.category}/${tool.slug}`] ? (
+                <span className="hidden shrink-0 rounded-full border border-line px-1.5 font-mono text-2xs text-ink-soft tabular @[21rem]:inline">
+                  {badges[`${tool.category}/${tool.slug}`]}
+                </span>
+              ) : null}
             </span>
             <span className="line-clamp-2 text-[13px] leading-snug text-ink-soft">
               {tool.description}

@@ -13,7 +13,13 @@ import {
 import { Link } from '@/site/Link';
 import { pageMetadata } from '@/site/metadata';
 import { PageHeader } from '@/site/PageHeader';
-import { allTools, toolCount, toolsInCategory } from '@/site/registry';
+import {
+  allTools,
+  presetToolsInCategory,
+  primaryToolsInCategory,
+  toolCount,
+} from '@/site/registry';
+import { ShortcutChips } from '@/site/ShortcutChips';
 import { ToolList } from '@/site/ToolList';
 import { s } from '@/strings/site/pages';
 
@@ -44,7 +50,11 @@ function BreadcrumbChevron() {
   );
 }
 
-/** Complete static directory of every tool, grouped by category, for users and crawlers. */
+/**
+ * Complete static directory of every tool, grouped by category, for users and crawlers. A
+ * category's own tools are cards; its preset routes follow as a strip of small links, so the
+ * page names every route of the site without a card for each.
+ */
 export default function AllToolsPage() {
   const url = absoluteUrl('/tools/');
 
@@ -84,7 +94,7 @@ export default function AllToolsPage() {
                 <CategoryMark id={category.id} size="sm" />
                 {category.name}
                 <span className="font-mono text-2xs text-ink-faint tabular">
-                  {toolsInCategory(category.id).length}
+                  {toolCount(category.id)}
                 </span>
               </a>
             </li>
@@ -94,7 +104,8 @@ export default function AllToolsPage() {
 
       <div className="flex flex-col gap-14">
         {categories.map((category) => {
-          const tools = toolsInCategory(category.id);
+          const tools = primaryToolsInCategory(category.id);
+          const presets = presetToolsInCategory(category.id);
           return (
             <section
               key={category.id}
@@ -118,10 +129,16 @@ export default function AllToolsPage() {
                   </div>
                 </div>
                 <span className="font-mono text-xs text-ink-faint tabular">
-                  {s.toolCount(tools.length)}
+                  {s.categoryCounts(tools.length, presets.length)}
                 </span>
               </div>
               <ToolList tools={tools} />
+              {presets.length > 0 ? (
+                <div className="mt-3 grid gap-x-5 gap-y-2 px-1 md:grid-cols-[8.5rem_minmax(0,1fr)] md:items-baseline">
+                  <h3 className="label-caps">{s.quickShortcuts}</h3>
+                  <ShortcutChips tools={presets} />
+                </div>
+              ) : null}
             </section>
           );
         })}

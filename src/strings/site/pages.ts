@@ -126,6 +126,18 @@ export const s = defineStrings('site/pages', {
   categoryMetaDescription: (siteName: string, label: string, count: number, blurb: string) =>
     `${count} private offline ${label.replace(/\b[A-Z][a-z]+\b/g, (word) => word.toLowerCase())} on ${siteName}. ${blurb} Local in your browser — zero uploads, no ads.`,
   otherCategories: 'Other categories',
+  // A category's own tools, then the preset routes that open one of them ready-made.
+  categoryCounts: (tools: number, shortcuts: number) =>
+    shortcuts > 0
+      ? `${pluralize(tools, 'tool')} · ${pluralize(shortcuts, 'shortcut')}`
+      : pluralize(tools, 'tool'),
+  jumpToTask: 'Jump to a task',
+  quickShortcuts: 'Quick shortcuts',
+  quickShortcutsLead:
+    'Popular jobs, one click away. Each shortcut opens a tool with the right options already set.',
+  shortcutCount: (count: number) => pluralize(count, 'shortcut'),
+  // On the card of a tool that has shortcuts: +17 shortcuts
+  shortcutBadge: (count: number) => `+${pluralize(count, 'shortcut')}`,
   pdfsImagesAudioVideo:
     'PDFs, images, audio, video, code and data. Processed locally in your browser, never uploaded.',
   cardTools: (tools: number) => `${tools} free tools`,

@@ -271,23 +271,59 @@ test.describe('responsive containers', () => {
       for (const route of routes) {
         await page.goto(route);
         await expectNoSidewaysScroll(page, `${route} at ${width} px`);
-        const clipped = await page.evaluate(() => {
-          const hits: string[] = [];
-          for (const el of document.querySelectorAll('*')) {
-            const style = getComputedStyle(el);
-            if (style.overflowX !== 'hidden' && style.overflowX !== 'clip') continue;
-            if (style.textOverflow === 'ellipsis' || style.whiteSpace === 'nowrap') continue;
-            const rect = el.getBoundingClientRect();
-            if (rect.width < 40 || rect.height < 16) continue;
-            if (el.scrollWidth > el.clientWidth + 2) {
-              const cls = typeof el.className === 'string' ? el.className : '';
-              hits.push(`${el.tagName.toLowerCase()}(${el.scrollWidth}>${el.clientWidth}) ${cls}`);
-            }
-          }
-          return hits;
+        expect(await clippedContainers(page), `${route} at ${width} px clipped containers`).toEqual(
+          [],
+        );
+      }
+    }
+  });
+
+  test('the browse pages keep their jump bars, cards and shortcut chips inside the screen from phone to desktop', async ({
+    page,
+  }) => {
+    test.slow();
+    // The category with the most shortcuts, one with long tool names, one with a single
+    // shortcut, and the directory that lists them all.
+    const routes = ['/image/', '/pdf/', '/design/', '/tools/'];
+    for (const width of [320, 390, 768, 820, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const route of routes) {
+        const where = `${route} at ${width} px`;
+        await page.goto(route);
+        await expectNoSidewaysScroll(page, where);
+        expect(await clippedContainers(page), `${where}: clipped containers`).toEqual([]);
+        // Nothing a visitor follows may reach past the edge of the screen, where a page that
+        // hides its overflow would cut it off without a scroll bar to show for it.
+        const outside = await page.evaluate(() => {
+          const edge = document.documentElement.clientWidth;
+          return [...document.querySelectorAll('main a, main h2, main h3')]
+            .filter((element) => {
+              const rect = element.getBoundingClientRect();
+              return rect.width > 0 && (rect.left < -0.5 || rect.right > edge + 0.5);
+            })
+            .map((element) => (element.textContent ?? '').trim().slice(0, 40));
         });
-        expect(clipped, `${route} at ${width} px clipped containers`).toEqual([]);
+        expect(outside, `${where}: reaches past the screen`).toEqual([]);
       }
     }
   });
 });
+
+/** Boxes that hide their overflow and have content wider than themselves: clipped content. */
+function clippedContainers(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const hits: string[] = [];
+    for (const el of document.querySelectorAll('*')) {
+      const style = getComputedStyle(el);
+      if (style.overflowX !== 'hidden' && style.overflowX !== 'clip') continue;
+      if (style.textOverflow === 'ellipsis' || style.whiteSpace === 'nowrap') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 16) continue;
+      if (el.scrollWidth > el.clientWidth + 2) {
+        const cls = typeof el.className === 'string' ? el.className : '';
+        hits.push(`${el.tagName.toLowerCase()}(${el.scrollWidth}>${el.clientWidth}) ${cls}`);
+      }
+    }
+    return hits;
+  });
+}

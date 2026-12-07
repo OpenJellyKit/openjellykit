@@ -14,8 +14,12 @@ import {
   findRegistryProblems,
   getTool,
   getToolById,
+  presetShelvesInCategory,
   presetsOf,
+  presetToolsInCategory,
+  primaryToolsInCategory,
   relatedTools,
+  toolCount,
   toolRuntime,
   toolsInCategory,
 } from './registry';
@@ -167,6 +171,64 @@ describe('preset routes', () => {
   });
 });
 
+describe('a category, split into its own tools and its presets', () => {
+  it('divides every category in two with nothing lost and nothing repeated', () => {
+    for (const { id } of categories) {
+      const primary = primaryToolsInCategory(id);
+      const presets = presetToolsInCategory(id);
+      expect(
+        primary.every((tool) => !tool.preset && tool.category === id),
+        id,
+      ).toBe(true);
+      expect(
+        presets.every((tool) => tool.preset && tool.category === id),
+        id,
+      ).toBe(true);
+      expect([...primary, ...presets].map(toolId).toSorted(), id).toEqual(
+        toolsInCategory(id).map(toolId).toSorted(),
+      );
+      expect(primary.length + presets.length, id).toBe(toolCount(id));
+      // A category page needs cards to show: a category of presets alone would be empty.
+      expect(primary.length, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps both halves in title order', () => {
+    for (const { id } of categories) {
+      for (const half of [primaryToolsInCategory(id), presetToolsInCategory(id)]) {
+        const titles = half.map((tool) => tool.title);
+        expect(titles, id).toEqual(titles.toSorted((a, b) => a.localeCompare(b)));
+      }
+    }
+  });
+
+  it('shelves every preset of a category once, under the tool it opens', () => {
+    for (const { id } of categories) {
+      const shelves = presetShelvesInCategory(id);
+      expect(shelves.flatMap((shelf) => shelf.presets.map(toolId)).toSorted(), id).toEqual(
+        presetToolsInCategory(id).map(toolId).toSorted(),
+      );
+      for (const { host, presets } of shelves) {
+        expect(host, id).toBeDefined();
+        expect(host?.preset, id).toBeUndefined();
+        expect(presets.length, id).toBeGreaterThan(0);
+        for (const preset of presets) expect(preset.host, toolId(preset)).toBe(toolId(host!));
+      }
+      const hosts = shelves.map((shelf) => toolId(shelf.host!));
+      expect(new Set(hosts).size, id).toBe(hosts.length);
+    }
+  });
+
+  it('puts the tool with the most presets first, and shelves a host from another category', () => {
+    const image = presetShelvesInCategory('image');
+    expect(toolId(image[0]!.host!)).toBe('image/image-converter');
+    const sizes = image.map((shelf) => shelf.presets.length);
+    expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
+    // "Strip Image Metadata" is an image route that opens a security tool.
+    expect(image.map((shelf) => toolId(shelf.host!))).toContain('security/exif-remover');
+  });
+});
+
 describe('what a tool page tells its tool', () => {
   it('expands the declared file kinds into what a file input understands', () => {
     const runtime = toolRuntime(getToolById('data/json-to-csv')!);
@@ -278,8 +340,9 @@ describe('import-time side effects', () => {
 });
 
 /*
- * Only what git tracks: a checkout can hold worktrees, build output and
- * reports, none of which is this repository's source.
+ * Only what git tracks: a checkout can hold other checkouts (agents' worktrees
+ * under .claude/), build output and reports, none of which is this
+ * repository's source and each of which may carry the name legitimately.
  */
 function trackedSourceFiles(): string[] {
   return execFileSync('git', ['ls-files', '-z', '--cached'], { cwd: ROOT, encoding: 'utf8' })
@@ -289,21 +352,13 @@ function trackedSourceFiles(): string[] {
     .filter((file) => existsSync(path.join(ROOT, file)));
 }
 
-const IDENTITY_FILES = new Set([
-  'src/site.config.ts',
-  'package.json',
-  'README.md',
-  'CONTRIBUTING.md',
-  'SECURITY.md',
-]);
-
 describe('site identity', () => {
-  it('lives only in src/site.config.ts and repository root metadata', () => {
+  it('lives only in src/site.config.ts', () => {
     const name = siteConfig.name.toLowerCase();
     const files = trackedSourceFiles();
     expect(files).toContain('src/site.config.ts');
     const offenders = files
-      .filter((file) => !IDENTITY_FILES.has(file))
+      .filter((file) => file !== 'src/site.config.ts')
       .filter((file) => readFileSync(path.join(ROOT, file), 'utf8').toLowerCase().includes(name));
     expect(offenders, 'Import siteConfig instead of writing the name').toEqual([]);
   });

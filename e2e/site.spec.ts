@@ -1,5 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openTool, watchPage } from './support';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { allTools, openTool, watchPage } from './support';
 
 /** A Content-Security-Policy header as directive name -> its sources, spaces normalised. */
 function directives(header: string): Map<string, string> {
@@ -27,6 +27,17 @@ async function expectChosen(input: Locator, options: Locator, index: number): Pr
 /** The tool title a search result shows, without its description. */
 async function optionTitle(option: Locator): Promise<string> {
   return (await option.locator('span.block').first().textContent())?.trim() ?? '';
+}
+
+/** The `href` of every link a locator matches. */
+function hrefs(links: Locator): Promise<string[]> {
+  return links.evaluateAll((found) => found.map((link) => link.getAttribute('href') ?? ''));
+}
+
+/** A page that runs no script: what it shows is what the server sent, as a crawler reads it. */
+async function scriptlessPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  return context.newPage();
 }
 
 test.describe('security headers', () => {
@@ -627,6 +638,170 @@ test.describe('navigation', () => {
       .getByRole('link', { name: /Regex Tester/ })
       .click();
     await expect(page).toHaveURL(/\/code\/regex-tester\/$/);
+  });
+
+  test('a category page sorts its tools into task sections, each with a jump link', async ({
+    page,
+  }) => {
+    await page.goto('/image/');
+    const jump = page.getByRole('navigation', { name: 'Jump to a task' });
+    const targets = await jump
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+    // Three to six task groups, then the shortcuts.
+    expect(targets.length).toBeGreaterThanOrEqual(4);
+    expect(targets.length).toBeLessThanOrEqual(7);
+    expect(targets.at(-1)).toBe('#presets');
+    expect(new Set(targets).size).toBe(targets.length);
+
+    // Every jump link names a section of the page, in the order the sections come, and its
+    // count is the number of cards in that section.
+    const sections = await page.locator('main section[id]').evaluateAll((found) =>
+      found.map((section) => ({
+        id: section.id,
+        heading: section.querySelector('h2')?.textContent ?? '',
+        cards: section.querySelectorAll(':scope > ul > li').length,
+      })),
+    );
+    expect(sections.map((section) => `#${section.id}`)).toEqual(targets);
+    for (const section of sections.slice(0, -1)) {
+      expect(section.heading, section.id).not.toBe('');
+      expect(section.cards, section.id).toBeGreaterThanOrEqual(2);
+      await expect(jump.locator(`a[href="#${section.id}"]`)).toHaveText(
+        `${section.heading}${section.cards}`,
+      );
+      await expect(page.locator(`section#${section.id}`)).toContainText(`${section.cards} tools`);
+    }
+    await expect(page.getByRole('heading', { level: 2, name: 'Convert & compress' })).toBeVisible();
+    await expect(page.getByRole('main').locator('.label-caps').first()).toHaveText(
+      /^\d+ tools · \d+ shortcuts$/,
+    );
+  });
+
+  test('a jump link brings its section to the top, clear of the header', async ({ page }) => {
+    await page.goto('/image/');
+    const jump = page.getByRole('navigation', { name: 'Jump to a task' });
+    for (const [name, id] of [
+      [/^Quick shortcuts/, 'presets'],
+      [/^Resize, crop & rotate/, 'resize'],
+    ] as const) {
+      const link = jump.getByRole('link', { name });
+      if (test.info().project.use.hasTouch) await link.tap();
+      else await link.click();
+      await expect(page).toHaveURL(new RegExp(`/image/#${id}$`));
+      const heading = page.locator(`section#${id} h2`);
+      await expect(heading).toBeInViewport();
+      const { top, headerBottom, height } = await heading.evaluate((element) => ({
+        top: element.getBoundingClientRect().top,
+        headerBottom: document.querySelector('header')?.getBoundingClientRect().bottom ?? 0,
+        height: window.innerHeight,
+      }));
+      expect(top, `#${id} is below the header`).toBeGreaterThanOrEqual(headerBottom);
+      expect(top, `#${id} is in the top half of the screen`).toBeLessThan(height / 2);
+    }
+  });
+
+  test('every category lists its own tools as cards and every preset as a shortcut, without script', async ({
+    browser,
+    baseURL,
+  }) => {
+    test.slow();
+    const page = await scriptlessPage(browser, baseURL);
+    const tools = allTools();
+    const categories = [...new Set(tools.map((tool) => tool.id.split('/')[0]!))];
+    expect(categories).toHaveLength(12);
+    for (const category of categories) {
+      const mine = tools.filter((tool) => tool.id.startsWith(`${category}/`));
+      const primary = mine.filter((tool) => !tool.presetOf).map((tool) => `/${tool.id}/`);
+      const presets = mine.filter((tool) => tool.presetOf).map((tool) => `/${tool.id}/`);
+      await page.goto(`/${category}/`);
+
+      // The cards of the task sections: every tool of the category's own, once, and no preset.
+      const cards = await hrefs(page.locator('main section[id]:not(#presets) > ul > li > a'));
+      expect(cards.toSorted(), `${category}: cards`).toEqual(primary.toSorted());
+
+      // The shortcuts: every preset route of the category, once, as a link in the HTML.
+      const chips = await hrefs(page.locator('#presets ul ul a'));
+      expect(chips.toSorted(), `${category}: shortcuts`).toEqual(presets.toSorted());
+      await expect(page.locator('#presets'), category).toHaveCount(presets.length > 0 ? 1 : 0);
+      await expect(
+        page.getByRole('navigation', { name: 'Jump to a task' }).locator('a[href="#presets"]'),
+        category,
+      ).toHaveCount(presets.length > 0 ? 1 : 0);
+
+      // Each shelf is headed by the tool its shortcuts open.
+      const shelves = await page.locator('#presets > ul > li').evaluateAll((items) =>
+        items.map((item) => ({
+          host: item.querySelector('h3 a')?.getAttribute('href') ?? '',
+          presets: [...item.querySelectorAll(':scope ul a')].map(
+            (a) => a.getAttribute('href') ?? '',
+          ),
+        })),
+      );
+      for (const shelf of shelves) {
+        for (const preset of shelf.presets) {
+          const entry = mine.find((tool) => `/${tool.id}/` === preset);
+          expect(`/${entry?.presetOf}/`, `${preset} sits under its host`).toBe(shelf.host);
+        }
+      }
+
+      // The structured data still names every route, own tools and presets alike.
+      const listed = await page
+        .locator('script[type="application/ld+json"]')
+        .evaluateAll((blocks) =>
+          blocks.flatMap((block) => {
+            const data = JSON.parse(block.textContent ?? '{}') as {
+              '@graph'?: {
+                '@type'?: string;
+                mainEntity?: { itemListElement?: { url: string }[] };
+              }[];
+            };
+            return (data['@graph'] ?? [])
+              .filter((node) => node['@type'] === 'CollectionPage')
+              .flatMap((node) => node.mainEntity?.itemListElement ?? [])
+              .map((item) => new URL(item.url).pathname);
+          }),
+        );
+      expect(listed.toSorted(), `${category}: JSON-LD`).toEqual(
+        [...primary, ...presets].toSorted(),
+      );
+    }
+    await page.context().close();
+  });
+
+  test('the all-tools directory links every route without script, presets as shortcuts', async ({
+    browser,
+    baseURL,
+  }) => {
+    const page = await scriptlessPage(browser, baseURL);
+    const tools = allTools();
+    await page.goto('/tools/');
+    const cards = await hrefs(page.locator('main section[id] > ul > li > a'));
+    const chips = await hrefs(page.locator('main section[id] > div ul a'));
+    expect(cards.toSorted()).toEqual(
+      tools
+        .filter((tool) => !tool.presetOf)
+        .map((tool) => `/${tool.id}/`)
+        .toSorted(),
+    );
+    expect(chips.toSorted()).toEqual(
+      tools
+        .filter((tool) => tool.presetOf)
+        .map((tool) => `/${tool.id}/`)
+        .toSorted(),
+    );
+    // A preset is listed under the category its own address is in.
+    const misplaced = await page
+      .locator('main section[id]')
+      .evaluateAll((sections) =>
+        sections.flatMap((section) =>
+          [...section.querySelectorAll('ul a')]
+            .map((a) => a.getAttribute('href') ?? '')
+            .filter((href) => !href.startsWith(`/${section.id}/`)),
+        ),
+      );
+    expect(misplaced).toEqual([]);
+    await page.context().close();
   });
 
   test('links prefetch on keyboard focus, not on sight', async ({ page }) => {

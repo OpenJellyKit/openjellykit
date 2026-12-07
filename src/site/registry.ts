@@ -114,7 +114,16 @@ const byId = new Map(allTools.map((tool) => [toolId(tool), tool]));
 const byCategory = new Map<CategoryId, ResolvedTool[]>(
   categories.map((category) => [category.id, []]),
 );
-for (const tool of allTools) byCategory.get(tool.category)?.push(tool);
+const primaryByCategory = new Map<CategoryId, ResolvedTool[]>(
+  categories.map((category) => [category.id, []]),
+);
+const presetsByCategory = new Map<CategoryId, ResolvedTool[]>(
+  categories.map((category) => [category.id, []]),
+);
+for (const tool of allTools) {
+  byCategory.get(tool.category)?.push(tool);
+  (tool.preset ? presetsByCategory : primaryByCategory).get(tool.category)?.push(tool);
+}
 
 const presetsByHost = new Map<string, ResolvedTool[]>();
 for (const tool of allTools) {
@@ -138,6 +147,45 @@ export function toolsInCategory(category: CategoryId): readonly ResolvedTool[] {
 
 export function toolCount(category?: CategoryId): number {
   return category ? toolsInCategory(category).length : allTools.length;
+}
+
+/**
+ * A category's own tools, sorted by title: every route in it that is not a preset. These are
+ * what a category page lists as cards; its presets are shown under the tools they open.
+ */
+export function primaryToolsInCategory(category: CategoryId): readonly ResolvedTool[] {
+  return primaryByCategory.get(category) ?? [];
+}
+
+/** A category's preset routes, sorted by title. With its own tools they make `toolsInCategory`. */
+export function presetToolsInCategory(category: CategoryId): readonly ResolvedTool[] {
+  return presetsByCategory.get(category) ?? [];
+}
+
+export type PresetShelf = {
+  /** The tool the presets open. It may live in another category than they do. */
+  host: ResolvedTool | undefined;
+  presets: readonly ResolvedTool[];
+};
+
+/**
+ * A category's preset routes gathered under the tool each one opens: the tools with the most
+ * presets first, then by the tool's title. Every preset of the category is on exactly one shelf.
+ */
+export function presetShelvesInCategory(category: CategoryId): readonly PresetShelf[] {
+  const shelves = new Map<string, ResolvedTool[]>();
+  for (const preset of presetToolsInCategory(category)) {
+    const shelf = shelves.get(preset.host) ?? [];
+    shelf.push(preset);
+    shelves.set(preset.host, shelf);
+  }
+  return [...shelves]
+    .map(([host, presets]) => ({ host: byId.get(host), presets }))
+    .toSorted(
+      (a, b) =>
+        b.presets.length - a.presets.length ||
+        (a.host?.title ?? '').localeCompare(b.host?.title ?? ''),
+    );
 }
 
 /**

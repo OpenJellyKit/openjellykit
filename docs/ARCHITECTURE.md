@@ -35,14 +35,15 @@ src/
   tools/<category>/<slug>/   one folder per route: a tool, or a preset of one
   generated/            output of the registry and licence generators (gitignored)
 scripts/                generate-registry, generate-licenses, copy-vendor, new-tool, tool-check, serve, dev,
-                        build-offline, page-weight, guard-tool-branch, ci-shards;
-                        shared code in scripts/lib/;
+                        build-offline, page-weight, plan-status, plan-slice,
+                        guard-tool-branch, ci-shards; shared code in scripts/lib/;
                         the project's own lint rule in scripts/eslint/
 scripts/licenses/       the licence policy, the gate and the report behind /licenses/
 third-party/            source records and licence texts of the vendored engines
 vendor/                 the one dependency installed from a committed tarball (xlsx)
 vendor-manifest.json    size and SHA-256 of every file under public/vendor/
 e2e/                    Playwright specs shared by the whole site (a tool's own is tool.e2e.ts)
+planning/               the build plan: data and notes, never shipped (planning/README.md)
 page-weight.config.json the JavaScript budgets enforced by `pnpm weight`
 public/vendor/          engine assets copied from node_modules (gitignored)
 public/notices/         one licence notice per package, generated (gitignored)
@@ -100,8 +101,8 @@ A folder is a **tool** (`meta.ts`, `logic.ts`, `logic.test.ts`, `Tool.tsx`) or a
 at a missing tool or at another preset, or whose host has no `options.ts`.
 
 It runs before `dev`, `build`, `lint`, `typecheck` and `test`, and in watch mode during `pnpm dev`.
-Its output is never committed. That lets tool pull requests merge without conflicts: adding a tool
-creates files in one new folder and changes nothing else.
+Its output is never committed. That is the property that lets many tool branches merge without
+conflicts: adding a tool creates files in one new folder and changes nothing else.
 
 The generator only looks at folder structure. The _content_ of each `meta.ts` is validated by
 `validateToolMeta`, and a preset against its host by `validatePreset` (both in `src/lib/tool.ts`).
@@ -176,33 +177,33 @@ mechanism is there so that a translation can be added later without editing the 
 
 ## Routes
 
-| Route                                                                                        | Source                                                              |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `/`                                                                                          | `app/page.tsx`                                                      |
-| `/tools/`                                                                                    | `app/tools/page.tsx` (complete directory of every tool)             |
-| `/<category>/`                                                                               | `app/<category>/page.tsx` → `site/CategoryPage.tsx`                 |
-| `/<category>/<slug>/`                                                                        | `app/<category>/[slug]/page.tsx` → `site/ToolPage.tsx`              |
-| `/favorites/`, `/recent/`, `/settings/`, `/privacy/`, `/about/`, `/verify/`                  | `app/*/page.tsx`; titles and descriptions in `site/static-pages.ts` |
-| `/terms/`, `/contact/`, `/methodology/`                                                      | `app/*/page.tsx`, long-form pages linked from the footer            |
-| `/offline/`                                                                                  | `app/offline/page.tsx`; also shown for unsaved pages offline        |
-| `/licenses/`                                                                                 | `app/licenses/page.tsx`, from `generated/licenses.ts`               |
-| `/notices/*.txt`, `/vendor/**`                                                               | static files written by the generators into `public/`               |
-| `/sw.js`                                                                                     | written into `out/` by `scripts/build-offline.mjs`                  |
-| 404                                                                                          | `app/not-found.tsx` → `out/404.html`                                |
-| `/search-index.json`, `/file-index.json`, `/file-routes.json`, `/llms.txt`, `/og.png`, icons | `app/*/route.ts(x)`, prerendered to files                           |
-| `/sitemap.xml`, `/robots.txt`, `/manifest.webmanifest`                                       | `app/sitemap.ts`, `robots.ts`, `manifest.ts`                        |
+| Route                                                                           | Source                                                              |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `/`                                                                             | `app/page.tsx`                                                      |
+| `/<category>/`                                                                  | `app/<category>/page.tsx` → `site/CategoryPage.tsx`                 |
+| `/<category>/<slug>/`                                                           | `app/<category>/[slug]/page.tsx` → `site/ToolPage.tsx`              |
+| `/favorites/`, `/recent/`, `/settings/`, `/privacy/`, `/about/`                 | `app/*/page.tsx`; titles and descriptions in `site/static-pages.ts` |
+| `/terms/`, `/contact/`, `/methodology/`                                         | `app/*/page.tsx`, long-form pages linked from the footer            |
+| `/offline/`                                                                     | `app/offline/page.tsx`; also shown for unsaved pages offline        |
+| `/licenses/`                                                                    | `app/licenses/page.tsx`, from `generated/licenses.ts`               |
+| `/notices/*.txt`, `/vendor/**`                                                  | static files written by the generators into `public/`               |
+| `/sw.js`                                                                        | written into `out/` by `scripts/build-offline.mjs`                  |
+| 404                                                                             | `app/not-found.tsx` → `out/404.html`                                |
+| `/search-index.json`, `/file-index.json`, `/file-routes.json`, `/og.png`, icons | `app/*/route.ts(x)`, prerendered to files                           |
+| `/sitemap.xml`, `/robots.txt`, `/manifest.webmanifest`                          | `app/sitemap.ts`, `robots.ts`, `manifest.ts`                        |
 
 There are twelve small `app/<category>/` folders rather than one `[category]` route. Each tool route
-imports only its own category's host, so a tool page carries a loader map for its category's
-siblings rather than the entire catalogue. The category ids are fixed, so these files never change.
+imports only its own category's host, so a tool page carries a loader map for roughly fifty
+siblings, not for six hundred tools. The category ids are fixed, so these files never change.
 
 A static export cannot build a dynamic route with no pages, so **every category must contain at
 least one tool** (a test asserts this).
 
-## Page metadata checks
+## Search results and trust
 
-Every page is validated against consistent metadata, accessibility, and structured-data rules
-during tests and at build time:
+The owner holds every site to a launch standard: legal and contact pages, a methodology that
+cites public standards, structured data, and titles and descriptions search results show in full.
+What enforces it here:
 
 - **Ranges.** A page title is 30 to 65 characters and a meta description 100 to 160
   (`src/lib/page-copy.ts`). Tool pages build their title with `toolDocumentTitle`, which adds the
@@ -210,16 +211,22 @@ during tests and at build time:
   its title, description and breadcrumb name from `src/site/static-pages.ts`. `pnpm test` checks
   them all with the configured site name, the registry refuses a tool whose page title is out of
   range, and `pageMetadata` stops the production build on any page that is.
-- **The whole export.** `scripts/site-health.mjs` runs at the end of `pnpm build` (right after
-  `scripts/build-offline.mjs`) and reads every page in `out/`: a visible `<h1>`, the two ranges, a
-  canonical link to the page itself, JSON-LD that parses, `BreadcrumbList` on every page but home,
-  the home page's `Organization` publisher and server-rendered table, the core info pages
-  (`/about/`, `/privacy/`, `/terms/`, `/contact/`, `/methodology/`) present, and at least four
-  external sources cited on `/methodology/`. Run it alone with `pnpm site-health` after a build.
-- **Copy.** Static info pages describe only what the code does. The contact address is `hello@` on
+- **The whole export.** `scripts/site-health.mjs` runs last in `pnpm build` and reads every page in
+  `out/`: a visible `<h1>`, the two ranges, a canonical link to the page itself, JSON-LD that
+  parses, `BreadcrumbList` on every page but home, the home page's `Organization` publisher and
+  server-rendered table, the trust pages (`/about/`, `/privacy/`, `/terms/`, `/contact/`,
+  `/methodology/`) present and free of vendor names, at least four external sources cited on
+  `/methodology/`, no invented person as author and no parent company in a footer. Run it alone
+  with `pnpm site-health` after a build.
+- **Copy.** The trust pages describe only what the code does. The contact address is `hello@` on
   the configured domain (`contactEmail()`), never typed into a page.
+- **Product cohesion.** The standard asks whether routes should share state in one workspace. The
+  answer here is no: each tool is a one-shot job with its own inputs, and results are used on the
+  spot. Tools link to related tools instead (`relatedTools` in `src/site/registry.ts`); there is no
+  workspace shell. Revisit this if tools start consuming each other's output.
 
-The sitemap (`app/sitemap.ts`) lists the site's static pages alongside every category and tool route.
+The sitemap (`app/sitemap.ts`) is the owner's file and lists `/about/` and `/privacy/` only by
+hand; the newer pages appear in it once the owner adds them.
 
 ## How a tool page loads
 
@@ -244,6 +251,16 @@ is running).
 - The home page shows categories with counts and the first twelve of a curated list
   (`content/popular.ts`); its size does not depend on how many tools exist. Category pages grow only
   by their own list.
+- A category page (`site/CategoryPage.tsx`) and the directory at `/tools/` are HTML from the server
+  with no script of their own. A category's own tools are cards, sorted into three to six task
+  groups (`content/category-groups.ts`) with a bar of plain anchors to jump between them. Its
+  preset routes are not cards: they are small links in one "Quick shortcuts" section (`#presets`),
+  gathered under the tool each one opens (`presetShelvesInCategory`), and a strip of the same links
+  under each category at `/tools/`. Every route is still a link in the HTML of both pages and an
+  entry in their JSON-LD: `toolsInCategory` and `allTools` keep returning presets, and
+  `primaryToolsInCategory` and `presetToolsInCategory` are the two halves. A new tool appears under
+  "More tools" until it is given a group; `content/category-groups.test.ts` fails until then, so the
+  integrator adds it when the tool is merged, as with `content/popular.ts`.
 - Search loads nothing until it is used. Opening the palette or focusing the home search fetches
   `/search-index.json` (one compact row per tool) and the matching code in parallel. The palette's
   window and search field are part of every page (`site/PaletteMount.tsx`), opened synchronously
@@ -316,10 +333,9 @@ Opening a page saves it. Reloading or reopening it later works with no connectio
 tool on it.
 
 - **The worker.** `src/sw/sw.js` is a hand-written classic service worker with no dependencies.
-  `scripts/build-offline.mjs` runs during `pnpm build` (right before `scripts/site-health.mjs`) and
-  writes it to `out/sw.js` with the build's configuration in front. It is registered in production
-  builds only; in development it is not registered and any worker left over from a production build
-  on the same port is removed.
+  `scripts/build-offline.mjs`, the last step of `pnpm build`, writes it to `out/sw.js` with the
+  build's configuration in front. It is registered in production builds only; in development it
+  is not registered and any worker left over from a production build on the same port is removed.
 - **What a page needs.** The same build step appends a comment to every page's HTML listing the
   chunks that page can load later: a tool and the libraries it imports on first use, its workers,
   the search panel and palette. The worker reads a page's needs out of the page's own HTML (its
@@ -510,8 +526,8 @@ first; pick one and the file is already in it. Nothing is uploaded and nothing i
   is found first by its title and has a way to receive that is wired up, and it holds the promises
   made to someone with a common file (a PDF is offered Compress, three are offered Merge, a locked
   one has the tools that cannot open it set apart, an unknown file still gets real options). Those
-  promises name no order and no full list, on purpose: the catalogue grows over time, so a test
-  that pinned today's three suggestions would become brittle as new tools are added.
+  promises name no order and no full list, on purpose: tool branches add tools every day and cannot
+  edit a shared test, so a test that pinned today's three suggestions would fail on the next tool.
   For the same reason the end-to-end tests find the tool they need by its title
   (`findTool` in `e2e/file-support.ts`) and never by its place among the suggestions.
 - **On a tool page** a drop or paste goes to that tool: to its registered file targets (every
@@ -539,7 +555,7 @@ sheet enter through `give()` in `site/file-inbox.ts` like every other entry poin
 (a tool's output offered to the next tool) is `offerFiles({ source: 'chain', from })` in
 `lib/file-entry.ts`; the set already records `from` and the ranking already excludes it. A fix for
 a blocked tool is computed (`blocked.fix`) and linked, but not chained. Recent files would be a
-store of its own and would be opt-in by design: nothing is remembered today. The confirm
+store of its own and is opt-in by the owner's decision: nothing is remembered today. The confirm
 step before replacing the file a single-file tool already holds is not built: a drop on its page
 replaces the file, as a drop on the tool's own area does.
 
@@ -591,10 +607,10 @@ blob:`; no `object`, no framing by other sites.
   carries `noindex` and `robots.txt` disallows everything. When it is on, `robots.txt` blocks
   nothing: the per-device pages (`/favorites/`, `/recent/`, `/settings/`) stay out of search through
   their own `noindex` tag, which a crawler can only read on a page it is allowed to fetch.
-- **IndexNow key (optional).** To use IndexNow, add a 32-hex-character `<key>.txt` file to `public/`
-  whose body is `<key>` itself: search engines fetch it to confirm ownership. It is public by
-  design, and the service worker bypasses it. Run `pnpm indexnow -- --site <url>` after a deploy to
-  submit the sitemap URLs.
+- **IndexNow key.** The 32-character `.txt` file in `public/` is the IndexNow ownership key: search
+  engines fetch it to confirm that a URL submission came from this site. It is public by design.
+  Deleting it makes every later submission with that key fail. Run
+  `pnpm indexnow -- --site <url>` after a deploy to submit the sitemap URLs.
 
 Dev differs from production in exactly two ways, both required by the dev server: `'unsafe-eval'`
 and a websocket in the CSP. `output: 'export'` is also left unset in dev, only because Next.js will
@@ -695,13 +711,11 @@ by a test.
   into a plain address (`stackIsOwn`). At most five reports per page
   load, a repeat of the same error is dropped, and nothing is sent or kept while offline.
 - **Where it goes.** The client posts to `/_reports/errors/` on the site's own origin (the
-  library's `tunnel` option) so the content security policy stays `connect-src 'self'`. The public
-  repository ships without a Sentry rewrite in `vercel.json`; self-hosters enabling
-  `NEXT_PUBLIC_SENTRY_DSN` on Vercel must add a rewrite forwarding `/_reports/errors/` to their
-  project's Sentry envelope URL (with `sentry_key` and `sentry_version=7` in the query string),
-  which `scripts/build-reporter.mjs` verifies on Vercel builds against `NEXT_PUBLIC_SENTRY_DSN`.
-  The service worker never touches `/_reports/`. `scripts/serve.mjs` has no rewrites, so locally
-  the path is a 404 and the tests answer it themselves.
+  library's `tunnel` option). `vercel.json` rewrites that path to the project's envelope endpoint,
+  with the public key in the query string, so the content security policy stays
+  `connect-src 'self'`. On Vercel the build fails if the rewrite and the DSN name different
+  projects. The service worker never touches `/_reports/`. `scripts/serve.mjs` has no rewrites, so
+  locally the path is a 404 and the tests answer it themselves.
 - **Off switch.** "Send error reports" in Settings, beside the page-view switch, stored under its
   own key (`toolbox.error-reports`) so the settings every page reads do not grow. The boot script
   reads it each time an error happens: off, nothing is recorded and the chunk is never fetched.
@@ -798,7 +812,7 @@ is installed from the tarball committed in `vendor/` and checked against a pinne
 
 - **Unit (Vitest):** every tool's `logic.ts`; the shared library; `validateToolMeta` over every
   tool; the generator and scaffold scripts; a check that the site name appears only in
-  `site.config.ts` and root metadata; the service worker,
+  `site.config.ts`; the plan (every tool and every `related` id is planned); the service worker,
   run unmodified in a sandbox with an in-memory cache and a scripted network; the page-weight and
   offline build steps against a miniature export; the redaction of analytics events; the shape of
   the CI workflow; the licence gate on made-up packages and on the real tree; the engine records
@@ -871,6 +885,9 @@ is installed from the tarball committed in `vendor/` and checked against a pinne
   when its host is in the same run (while still scanning a preset tested without its host, and
   running every non-axe smoke assertion on every preset). Everything else the smoke test checks runs
   on every page in every engine. `E2E_AXE_EVERY_ENGINE=1` scans every page and preset everywhere.
+  Measured on 60 tool routes in the three engines (180 smoke tests, two workers, on the shared build
+  machine at a load average of about 55): 6.5 minutes with the scan in every engine, twice; 3.5 and
+  2.1 minutes without it. The scan was well over half the smoke test's time in those engines.
 - **Offline (`e2e/offline.spec.ts`, project `offline`):** opens a tool, cuts the connection,
   reloads and uses it: a text tool, a tool whose library had not loaded yet, a worker tool, and
   pdf.js and Tesseract after one run online, and the files of qpdf, LAME and libheif saved by their first use. Also the shell pages, the offline page, the
@@ -897,18 +914,18 @@ is installed from the tarball committed in `vendor/` and checked against a pinne
   paths and the bare site a visitor came from are reported, the Settings switch stops it, and
   nothing is loaded or sent when the referrer cannot be narrowed.
 
-**The server the suite runs against.** The suite serves this checkout's `out/` on a port derived
-from the checkout's path (`scripts/lib/e2e-port.mjs`; `E2E_PORT` overrides it), never reuses a
-server that is already listening there, and before any test compares the server's `sw.js`, which
-differs in every build, with the one on disk (`e2e/global-setup.ts`). A suite that would run
-against another checkout's build stops instead.
+**The server the suite runs against.** Many checkouts share one machine. The suite serves this
+checkout's `out/` on a port derived from the checkout's path (`scripts/lib/e2e-port.mjs`;
+`E2E_PORT` overrides it), never reuses a server that is already listening there, and before any
+test compares the server's `sw.js`, which differs in every build, with the one on disk
+(`e2e/global-setup.ts`). A suite that would run against another checkout's build stops instead.
 
 **One tool at a time.** `pnpm test:tool <id>` and `pnpm e2e:tool <id>` (`scripts/tool-check.mjs`)
 run a tool's unit tests, those of the engines it imports and meta validation, and its page in all five browser projects plus the
 offline check and its own `tool.e2e.ts`.
 
-**What a change can affect (`pnpm e2e:affected`).** A PR that adds a tool does not need every
-unchanged route re-tested in three engines. `scripts/e2e-affected.mjs` builds, reads
+**What a change can affect (`pnpm e2e:affected`).** A batch that adds twenty tools does not need
+the 600 it left alone re-tested in three engines. `scripts/e2e-affected.mjs` builds, reads
 `git diff` against `--base` (default `origin/main`; committed, staged, unstaged and new files all
 count, and a rename counts as its old and its new path) and decides with a pure function
 (`selectAffected` in `scripts/lib/affected.mjs`, unit-tested over invented diffs in
@@ -935,37 +952,58 @@ command runs the three full suites and says why. When in doubt it chooses the fu
 "nothing affected" is the one answer it may never give, and a test feeds it every tracked file
 outside the tool folders, engines and docs to prove each one selects everything. `--plan` prints
 the decision without running anything, `--changed <path>` asks about a hypothetical change, and
-`--no-build` reuses `out/`. Tool-only pull requests use it for fast validation; a change that
-touches shared code runs the full suites (the command decides automatically).
+`--no-build` reuses `out/`. Integrators run it for a tool-only batch; a batch that touches shared
+code runs the full suites (the command does that by itself). Measured on the shared build machine
+(two workers, load average 40 to 100) at 633 routes: `pnpm e2e:browsers` alone took 65 minutes
+(3,324 tests); `pnpm e2e:affected` for a change to five tools and the `markdown` engine (28 routes)
+took 8 minutes for all three suites together (721 tests: 455 in Chromium, 47 offline, 219 in
+WebKit and Firefox).
 
-**Full-sweep optimisations.** When a change requires the full sweep (shared code, pushes to `main`,
-or nightly runs), five optimisations keep per-route cost low without weakening any check:
+**Full-sweep speedups.** When a change does require the full sweep (shared code, pushes to `main`,
+or nightly runs), five optimisations keep the per-route cost low without weakening any check:
 
-1. **Trace on CI retries only (`playwright.config.ts`).** `trace` is `process.env.CI ? 'on-first-retry' : 'off'`.
-2. **Block service workers in `e2e/smoke.spec.ts`.** `test.use({ serviceWorkers: 'block' })` skips redundant SW registration in smoke runs; SW behaviour is covered by `e2e/offline.spec.ts` and `e2e/offline-all.spec.ts`.
-3. **Short network-quiet window.** `watchNetwork(page).quiet()` defaults to `150` ms, and `e2e/offline-all.spec.ts` checks `fromServiceWorker()`, `toolReady()`, offline indicators, and `watch.assertClean()` directly instead of waiting on `networkidle`.
-4. **Worker-scoped page reuse (`createReusablePageTest` in `e2e/support.ts`).** `e2e/smoke.spec.ts` and `e2e/offline-all.spec.ts` reuse one context/page per worker while clearing storage, listeners, SW state, and HTTP cache between routes (recreating the context on any error or timeout).
-5. **Preset axe deduplication and memoised static server.** `shouldScanAccessibility` skips redundant axe scans on presets when their host runs in the same sweep, and `scripts/serve.mjs` memoises `vercel.json` headers and caches immutable `/_next/static/` files in memory (up to 128 MiB).
+1. **Trace on CI retries only (`playwright.config.ts`).** `trace` is `process.env.CI ? 'on-first-retry' : 'off'` so passing tests never record and discard traces to disk, while CI retries still attach full traces on failure.
+2. **Block service workers in `e2e/smoke.spec.ts`.** `test.use({ serviceWorkers: 'block' })` skips redundant SW registration and caching across 753 routes × 5 engines; service-worker behaviour is tested in `e2e/offline.spec.ts` and `e2e/offline-all.spec.ts`.
+3. **Shorter network-quiet wait and no redundant offline `networkidle`.** `watchNetwork(page).quiet()` defaults to `150` ms (still verified by `the network wait` test in `e2e/smoke.spec.ts`), and `e2e/offline-all.spec.ts` drops `waitForLoadState('networkidle')` after the offline reload since `fromServiceWorker()`, `toolReady()`, `[data-offline-strip="offline"]`, `[data-offline-fact]` and `watch.assertClean()` already verify the offline render.
+4. **Worker-scoped `BrowserContext` and `Page` reuse (`createReusablePageTest` in `e2e/support.ts`).** `e2e/smoke.spec.ts` and `e2e/offline-all.spec.ts` reuse one context and page per Playwright worker across per-route `test(...)` blocks (keeping sharding, retries and per-route reporting intact). `watchPage`, `watchScripts` and `watchNetwork` expose `dispose()` called in `finally` so no listeners or errors bleed across routes; between passing tests the fixture clears `localStorage` and `sessionStorage`, navigates to `about:blank`, and (in `offline-all`) restores online state and removes the site's service worker and everything stored for it (CDP `Storage.clearDataForOrigin`), so every route's first visit is answered by the network exactly as in a fresh context and an incomplete lazy-chunk list in a page's HTML still fails; any failure, timeout or closed page discards and recreates the context; and on `desktop-light` a persistent CDP `Network.setCacheDisabled({ cacheDisabled: true })` session keeps cold-load `expectWithinWeight` identical to a fresh context. Invariant tests in `e2e/smoke.spec.ts` and `e2e/offline-all.spec.ts` prove each property.
+5. **Preset axe deduplication and memoised static server.** `shouldScanAccessibility` skips redundant axe scans on presets when their host is in the same run (strengthening `data-tool-host` to assert `tool.presetOf ?? tool.id`), and `scripts/serve.mjs` memoises `vercel.json` headers per pathname (`createHeaderResolver`), single-stats files and LRU-caches immutable `/_next/static/` assets in memory (up to 128 MiB, strictly bypassed whenever `rewrite` is passed).
+
+Measured on a representative 60-tool sample across all 12 categories (including 12 presets with
+their hosts, matching the catalogue's ~20% preset ratio, `--workers=4`, `E2E_PORT=6300`):
+
+| Suite (60-tool sample + static pages)                 | Before (tests) | After (tests) | Change   |
+| ----------------------------------------------------- | -------------- | ------------- | -------- |
+| `e2e/smoke.spec.ts` (`desktop-light` + `phone-dark`)  | 48.7s (174)    | 35.9s (180)   | -26%     |
+| `e2e/smoke.spec.ts` (WebKit desktop/iPhone + Firefox) | ~62.0s (261)   | 38.1s (270)   | -39%     |
+| `e2e/offline-all.spec.ts` (`offline-all`)             | 21.0s (82)     | 13.6s (83)    | -35%     |
+| **Combined sample total**                             | **~131.7s**    | **87.6s**     | **-33%** |
+
+(After counts include 6 new reused-page invariant tests in Chromium smoke, 9 in WebKit/Firefox smoke, and 1 uncached-fallback invariant test in `offline-all`.)
+
+Removing the service worker between `offline-all` routes was added after these figures; on another
+60-tool sample it took that suite from 13.0 s to 14.8 s (83 and 85 tests, two runs each).
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and on `main`:
 
-| Job         | Does                                                                                |
-| ----------- | ----------------------------------------------------------------------------------- |
-| `check`     | lint, typecheck, licence gate, unit tests                                           |
-| `build`     | `pnpm build`, `pnpm weight`, the selection; uploads `out/` (without engines) and it |
-| `e2e`       | `pnpm e2e:only` (Chromium), sharded                                                 |
-| `offline`   | `pnpm e2e:offline`, sharded                                                         |
-| `browsers`  | `pnpm e2e:browsers` (WebKit desktop and iPhone, Firefox), sharded                   |
-| `analytics` | a second build with counting and error reports on, their specs, `pnpm weight` again |
-| `ci`        | passes only if all of the above passed: the one status check to require             |
+| Job         | Does                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------ |
+| `check`     | lint, typecheck, licence gate, unit tests; writes the plan status to the run summary |
+| `build`     | `pnpm build`, `pnpm weight`, the selection; uploads `out/` (without engines) and it  |
+| `e2e`       | `pnpm e2e:only` (Chromium), sharded                                                  |
+| `offline`   | `pnpm e2e:offline`, sharded                                                          |
+| `browsers`  | `pnpm e2e:browsers` (WebKit desktop and iPhone, Firefox), sharded                    |
+| `analytics` | a second build with counting and error reports on, their specs, `pnpm weight` again  |
+| `ci`        | passes only if all of the above passed: the one status check to require              |
 
-The number of shards is computed from the number of tools by `scripts/ci-shards.mjs`, targeting
-roughly ten minutes of tests per job against a twenty-minute limit. The
+The number of shards is computed from the number of tools by `scripts/ci-shards.mjs`, from the
+pace measured on the runners (about 300 Chromium tests, 300 offline tests or 180 WebKit and Firefox
+tests per job, each about nine minutes against a twenty-minute limit): six, two and thirteen at
+484 tools; ten, three and twenty-three at 850. The
 pnpm store, the Next.js build cache and the Playwright browsers are cached; every job has a
-timeout; traces are uploaded when a browser job fails. Standard GitHub-hosted runners have
-two to four cores, so Playwright runs two workers there.
+timeout; traces are uploaded when a browser job fails. Standard private-repository runners have
+two cores, so Playwright runs two workers there.
 
 **Pull requests test what they can affect.** After the build, the `build` job runs
 `scripts/e2e-affected.mjs --plan` against the pull request's base (it checks out the whole history
@@ -1012,11 +1050,19 @@ Set at build time:
 | `SENTRY_AUTH_TOKEN`            | Secret, production only. With the next two, source maps are uploaded and then removed from `out/`.      |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | The organisation and project slugs the maps are uploaded to.                                            |
 
-## Tool PR boundary check
+## The plan
+
+`planning/` holds the list of tools that are meant to exist (547 that match a reference tool, 309
+of our own), cut into 37 slices. It is data for people and scripts and is excluded from the build,
+lint and deployment. `pnpm plan:status` reports progress per slice, counting a preset as a built
+route and saying how many of the built routes are presets; `pnpm plan:slice <id>` prints one slice
+as a brief for its author. Tests fail when a tool folder or a `related` id is not in the plan, so
+adding an unplanned tool is a deliberate edit to the plan. See `planning/README.md`.
 
 `pnpm guard:tool-branch [--base main] [--allow <category>] [--engine <family>]
-[--edit <category>/<slug>]` verifies that a tool pull request stays within its intended tool
-folders and engines: new tool folders only, plus any existing tool named with `--edit`
-(or `--tool`), any engines named with `--engine`, and no symbolic links. It compares against the
-later of `main` and `origin/main` so an un-fetched local `main` does not count upstream commits as
-part of the PR. Contributors run it before opening a pull request and maintainers run it before merge.
+[--edit <category>/<slug>]` fails when a branch changes anything outside the tool folders, and the
+engines, it is allowed to touch: new tool folders only, plus any existing tool named with `--edit`
+(or `--tool`), the engines named with `--engine`, and no symbolic links. It compares with the later
+of the points where the branch left `main` and `origin/main`, so a local `main` that a fetch did
+not move does not count upstream commits as the branch's own. Authors run it before handing a
+branch back and the merge step runs it again.

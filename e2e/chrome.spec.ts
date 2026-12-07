@@ -421,11 +421,13 @@ test.describe('page frame', () => {
       const results = await page.locator('main ul.grid').evaluateAll((lists) =>
         lists.flatMap((list) => {
           const items = Array.from(list.children) as HTMLElement[];
-          const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
-          if (items.length === 0 || items.length % columns === 0) return [];
+          if (items.length === 0) return [];
           const last = items[items.length - 1]!;
           last.scrollIntoView({ block: 'center' });
           const box = last.getBoundingClientRect();
+          // A last cell that reaches the edge of the grid leaves no empty cell beside it: the
+          // row is full, or the cell spans it (a category's shortcuts do, see CategoryPage).
+          if (list.getBoundingClientRect().right - box.right < box.width / 2) return [];
           const hit = document.elementFromPoint(
             box.right + box.width / 2,
             box.top + box.height / 2,
