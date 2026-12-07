@@ -1,8 +1,13 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useStore } from '@/ui/store-hooks';
+import { useChromeCode } from './lazy-chrome';
 import { applySettings, settingsStore } from './settings-store';
+import type { StarPromptWords } from './StarPrompt';
+import { canShowStarPrompt, STAR_PROMPT_DELAY_MS } from './star-prompt-storage';
+
+const loadStarPrompt = () => import('./StarPrompt');
 
 /** Keeps <html> in step with the stored settings and the system theme. */
 export function ThemeSync() {
@@ -51,5 +56,70 @@ export function ThemeToggle({
       <span className="hidden dark:flex [&>svg]:size-[1.125rem]">{sun}</span>
       <span className="flex dark:hidden [&>svg]:size-[1.125rem]">{moon}</span>
     </button>
+  );
+}
+
+/**
+ * Ultra-thin mount shell for the floating GitHub Star prompt. Lives in this
+ * module (already shared by every route) so adding it costs no extra client
+ * chunk; the prompt UI itself is fetched lazily only when eligible and after
+ * a polite delay on a visible tab.
+ */
+export function StarPromptMount({
+  repoUrl,
+  githubIcon,
+  starIcon,
+  closeIcon,
+  words,
+}: {
+  repoUrl: string;
+  githubIcon: ReactNode;
+  starIcon: ReactNode;
+  closeIcon: ReactNode;
+  words: StarPromptWords;
+}) {
+  const [closed, setClosed] = useState(false);
+  const code = useChromeCode(loadStarPrompt);
+  const { request, status } = code;
+  const handleClose = useCallback(() => setClosed(true), []);
+
+  useEffect(() => {
+    if (closed || status === 'ready' || !canShowStarPrompt()) return;
+    let timer: number | null = null;
+    const arm = () => {
+      if (document.hidden || timer !== null || !canShowStarPrompt()) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (!document.hidden && canShowStarPrompt()) request();
+      }, STAR_PROMPT_DELAY_MS);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+      } else {
+        arm();
+      }
+    };
+    arm();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [closed, request, status]);
+
+  if (closed || !code.Component) return null;
+  return (
+    <code.Component
+      repoUrl={repoUrl}
+      githubIcon={githubIcon}
+      starIcon={starIcon}
+      closeIcon={closeIcon}
+      words={words}
+      onClose={handleClose}
+    />
   );
 }
