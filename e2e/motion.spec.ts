@@ -535,8 +535,8 @@ test.describe('moving between pages', () => {
     await watchTransitions(page);
     await page.goto('/pdf/');
     await page.waitForLoadState('networkidle');
-    await follow(page, /^Add Page Numbers to PDF/);
-    await expect(page.locator('h1')).toHaveText('Add Page Numbers to PDF');
+    await follow(page, /^Merge PDF/);
+    await expect(page.locator('h1')).toHaveText('Merge PDF');
     test.skip(!(await hasViewTransitions(page)), 'this browser has no view transitions');
     const first = await page.evaluate(() => document.documentElement.dataset.pageMove);
     // A phone has to scroll to reach even the first cards; a desktop does not.
@@ -545,8 +545,8 @@ test.describe('moving between pages', () => {
     await page.goto('/pdf/');
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await follow(page, /^Split PDF/);
-    await expect(page.locator('h1')).toHaveText('Split PDF');
+    await follow(page, /^Add Page Numbers to PDF/);
+    await expect(page.locator('h1')).toHaveText('Add Page Numbers to PDF');
     expect(await page.evaluate(() => document.documentElement.dataset.pageMove)).toBe('cut');
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     // No group moves the page: the stylesheet takes the animation off it.

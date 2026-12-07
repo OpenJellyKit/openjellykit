@@ -1,6 +1,5 @@
 'use client';
 
-import { inspectVideo, prepareJob, runVideoJob } from '@/engines/video-transcode';
 import { FileConverterShell } from '@/shells';
 import { describeFacts, outputName, progressLabel, requestFor } from './logic';
 import { fields } from './options';
@@ -14,9 +13,13 @@ export default function ResizeVideo() {
       dropTitle={s.dropTitle}
       dropHint={s.dropHint}
       zipName="resized-videos.zip"
-      describe={async (file) => describeFacts(await inspectVideo(file))}
+      describe={async (file) => {
+        const { inspectVideo } = await import('@/engines/video-transcode');
+        return describeFacts(await inspectVideo(file));
+      }}
       convert={async (file, options, { signal, progress }) => {
         progress(null, s.reading);
+        const { inspectVideo, prepareJob, runVideoJob } = await import('@/engines/video-transcode');
         const facts = await inspectVideo(file, { signal });
         const request = requestFor(facts, options);
         progress(null, s.checking);
