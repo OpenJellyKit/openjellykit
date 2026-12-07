@@ -17,11 +17,20 @@ export const MAX_RECORDING_MS = 60 * 60_000;
 export const MAX_RECORDING_BYTES = 200 * 1024 * 1024;
 
 /**
- * Longest recording offered as WAV. Decoding needs 4 bytes per sample per
- * channel; the audio-buffer engine's budget covers about 23 minutes of 48 kHz
- * stereo, so 20 leaves room.
+ * Longest recording offered as WAV or MP3. Decoding needs 4 bytes per sample
+ * per channel; the audio-buffer engine's budget covers about 23 minutes of
+ * 48 kHz stereo, so 20 leaves room.
  */
 export const WAV_MAX_MS = 20 * 60_000;
+/** An MP3 is made from the same decoded samples as a WAV, so it has the same limit. */
+export const MP3_MAX_MS = WAV_MAX_MS;
+
+/**
+ * The MP3 bitrate for a recording, in kbps, by how many channels it has: 128
+ * is clear for one voice, and a stereo recording gets 192 so that neither
+ * side is starved.
+ */
+export const MP3_KBPS = { mono: 128, stereo: 192 } as const;
 
 export const FILE_STEM = code`voice`;
 
@@ -35,6 +44,20 @@ export function microphoneRequest(options: Options, deviceId: string | undefined
 
 export function canConvertToWav(durationMs: number): boolean {
   return durationMs > 0 && durationMs <= WAV_MAX_MS;
+}
+
+export function canConvertToMp3(durationMs: number): boolean {
+  return durationMs > 0 && durationMs <= MP3_MAX_MS;
+}
+
+/** The bitrate an MP3 of this many channels is encoded at, in kbps. */
+export function mp3Bitrate(channels: number): number {
+  return channels >= 2 ? MP3_KBPS.stereo : MP3_KBPS.mono;
+}
+
+/** What the progress bar says while an MP3 is made: the share encoded, once encoding has begun. */
+export function mp3ProgressLabel(fraction: number | null): string {
+  return fraction === null ? s.decodingForMp3 : s.encodingMp3;
 }
 
 /** What to tell the person when a recording ended other than by their Stop. */
@@ -85,4 +108,17 @@ export function describeRecording(
 /** "voice-….webm" -> "voice-….wav" */
 export function wavName(name: string): string {
   return replaceExtension(name, code`wav`);
+}
+
+/** "voice-….webm" -> "voice-….mp3" */
+export function mp3Name(name: string): string {
+  return replaceExtension(name, code`mp3`);
+}
+
+/** What to say once a converted copy can be saved: which ones are under the arrow beside Save. */
+export function convertedNote(made: { wav: boolean; mp3: boolean }): string | null {
+  if (made.wav && made.mp3) return s.bothReady;
+  if (made.wav) return s.wavReady;
+  if (made.mp3) return s.mp3Ready;
+  return null;
 }

@@ -43,14 +43,21 @@ export const s = defineStrings('media/voice-recorder', {
   resultBar: 'Save or share the recording',
   recordingReady: 'Recording ready',
   saveWav: 'Save as WAV',
+  saveMp3: 'Save as MP3',
   wavReady: 'The WAV is ready: open the arrow beside Save.',
+  mp3Ready: 'The MP3 is ready: open the arrow beside Save.',
+  bothReady: 'The WAV and the MP3 are ready: open the arrow beside Save.',
   convertWav: 'Convert to WAV',
+  convertMp3: 'Convert to MP3',
   converting: 'Converting to WAV…',
+  convertingMp3: 'Converting to MP3…',
+  decodingForMp3: 'Reading the recording',
+  encodingMp3: 'Encoding MP3',
   wavTooLong:
-    'WAV is offered for recordings up to 20 minutes. Save this one in the recorded format.',
+    'WAV and MP3 are offered for recordings up to 20 minutes. Save this one in the recorded format.',
   discard: 'Discard',
   formatHelp:
-    'The recorded format is what this browser makes: WebM in Chrome, Edge and Firefox, M4A in Safari. WAV opens in almost any audio program.',
+    'The recorded format is what this browser makes: WebM in Chrome, Edge and Firefox, M4A in Safari. WAV opens in almost any audio program. MP3 is small and plays everywhere; the first MP3 fetches its encoder (about 130 KB) from this site.',
 
   stoppedAtTime: 'Recording stopped at the 60-minute limit. Everything up to that point is kept.',
   stoppedAtSize: 'Recording stopped at the size limit. Everything up to that point is kept.',

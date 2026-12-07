@@ -293,6 +293,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
       label: 'Edit audio',
       tools: [
         'audio-trimmer',
+        'ringtone-maker',
         'audio-joiner',
         'audio-volume',
         'normalize-audio',

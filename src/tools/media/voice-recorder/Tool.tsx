@@ -43,11 +43,15 @@ import {
   FILE_STEM,
   MAX_RECORDING_BYTES,
   MAX_RECORDING_MS,
+  canConvertToMp3,
   canConvertToWav,
   clockText,
+  convertedNote,
   describeRecording,
   meterReading,
   microphoneRequest,
+  mp3Name,
+  mp3ProgressLabel,
   stopMessage,
   wavName,
 } from './logic';
@@ -63,6 +67,8 @@ import { s } from './strings';
 
 type Phase = 'off' | 'starting' | 'ready' | 'recording' | 'paused';
 type Take = { result: Recording; name: string };
+/** The formats a take can be converted to. */
+type Copy = 'wav' | 'mp3';
 
 export default function VoiceRecorder() {
   const { values, set } = useFieldValues(fields);
@@ -78,7 +84,10 @@ export default function VoiceRecorder() {
   const [canPause, setCanPause] = useState(true);
   const [take, setTake] = useState<Take | null>(null);
   const [wav, setWav] = useState<Blob | null>(null);
-  const [converting, setConverting] = useState(false);
+  const [mp3, setMp3] = useState<Blob | null>(null);
+  // One conversion at a time: each holds the whole decoded recording in memory.
+  const [converting, setConverting] = useState<Copy | null>(null);
+  const [mp3Progress, setMp3Progress] = useState<number | null>(null);
 
   const handleRef = useRef<CaptureHandle | null>(null);
   const meterRef = useRef<LevelMeter | null>(null);
@@ -197,6 +206,7 @@ export default function VoiceRecorder() {
     convertingRef.current?.abort();
     setTake(null);
     setWav(null);
+    setMp3(null);
     setElapsed(0);
     try {
       const recorder = createRecorder(handle.stream, {
@@ -235,19 +245,37 @@ export default function VoiceRecorder() {
     }
   }
 
-  async function convert() {
+  async function convert(copy: Copy) {
     if (!take) return;
     const controller = new AbortController();
+    const { signal } = controller;
     convertingRef.current = controller;
-    setConverting(true);
+    setConverting(copy);
+    setMp3Progress(null);
     setError(null);
     try {
-      setWav(await recordingToWav(take.result.blob, { signal: controller.signal }));
+      if (copy === 'wav') {
+        setWav(await recordingToWav(take.result.blob, { signal }));
+      } else {
+        // Fetched for the first MP3 only: recording and WAV never load the encoder.
+        const { recordingToMp3 } = await import('./mp3');
+        const made = await recordingToMp3(take.result.blob, {
+          signal,
+          onProgress: (fraction) => {
+            if (convertingRef.current === controller && !signal.aborted) setMp3Progress(fraction);
+          },
+        });
+        // A take that was replaced meanwhile does not get this one's MP3.
+        if (!signal.aborted) setMp3(made);
+      }
     } catch (caught) {
-      if (!controller.signal.aborted) setError(caught);
+      if (!signal.aborted) setError(caught);
     } finally {
-      if (convertingRef.current === controller) convertingRef.current = null;
-      setConverting(false);
+      if (convertingRef.current === controller) {
+        convertingRef.current = null;
+        setConverting(null);
+        setMp3Progress(null);
+      }
     }
   }
 
@@ -255,6 +283,7 @@ export default function VoiceRecorder() {
     convertingRef.current?.abort();
     setTake(null);
     setWav(null);
+    setMp3(null);
     setNotice(null);
   }
 
@@ -263,6 +292,22 @@ export default function VoiceRecorder() {
     () => (take ? [{ name: take.name, blob: take.result.blob }] : []),
     [take],
   );
+  // Each copy that has been made is another way to save the take, under the arrow beside Save.
+  const copies = useMemo(
+    () =>
+      take
+        ? [
+            ...(wav
+              ? [{ label: s.saveWav, filename: wavName(take.name), content: () => wav }]
+              : []),
+            ...(mp3
+              ? [{ label: s.saveMp3, filename: mp3Name(take.name), content: () => mp3 }]
+              : []),
+          ]
+        : [],
+    [take, wav, mp3],
+  );
+  const madeNote = convertedNote({ wav: wav !== null, mp3: mp3 !== null });
 
   if (problem) {
     return (
@@ -447,29 +492,32 @@ export default function VoiceRecorder() {
               label={s.resultBar}
               headline={s.recordingReady}
               outputs={outputs}
-              // Once the WAV has been made, it is the other way to save the take.
-              alternatives={
-                wav
-                  ? [{ label: s.saveWav, filename: wavName(take.name), content: () => wav }]
-                  : undefined
-              }
+              alternatives={copies.length > 0 ? copies : undefined}
             />
             <div className="flex flex-wrap items-center gap-2">
               {!canConvertToWav(take.result.durationMs) || wav ? null : (
-                <Button disabled={converting} onClick={() => void convert()}>
-                  {converting ? s.converting : s.convertWav}
+                <Button disabled={converting !== null} onClick={() => void convert('wav')}>
+                  {converting === 'wav' ? s.converting : s.convertWav}
                 </Button>
               )}
-              {wav ? (
+              {!canConvertToMp3(take.result.durationMs) || mp3 ? null : (
+                <Button disabled={converting !== null} onClick={() => void convert('mp3')}>
+                  {converting === 'mp3' ? s.convertingMp3 : s.convertMp3}
+                </Button>
+              )}
+              {madeNote ? (
                 <p role="status" className="text-sm text-ink-soft">
-                  {s.wavReady}
+                  {madeNote}
                 </p>
               ) : null}
               <Button variant="ghost" icon={<Trash2 aria-hidden="true" />} onClick={discard}>
                 {s.discard}
               </Button>
             </div>
-            {converting ? <ProgressBar label={s.converting} /> : null}
+            {converting === 'wav' ? <ProgressBar label={s.converting} /> : null}
+            {converting === 'mp3' ? (
+              <ProgressBar value={mp3Progress} label={mp3ProgressLabel(mp3Progress)} />
+            ) : null}
             {canConvertToWav(take.result.durationMs) ? null : (
               <p className="text-sm text-ink-soft">{s.wavTooLong}</p>
             )}

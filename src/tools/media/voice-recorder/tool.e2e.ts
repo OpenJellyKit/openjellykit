@@ -9,6 +9,7 @@ import {
   watchPage,
   withoutMediaRecorder,
 } from '@e2e/support';
+import { readMp3Stream } from '@/lib/vendor/mp3-format';
 
 /*
  * The test browsers have no microphone, and the shared config passes no
@@ -173,6 +174,88 @@ test('a new recording never inherits the WAV of the one before', async ({ page }
   // Long enough for the first conversion to have finished, had it not been cancelled.
   await page.waitForTimeout(3_000);
   await expect(page.getByRole('button', { name: 'More ways to save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Convert to WAV' })).toBeEnabled();
+  dropWebKitControlIcons(watch.problems);
+  watch.assertClean();
+});
+
+test('converts a take to a valid MP3, and fetches the encoder only when MP3 is asked for', async ({
+  page,
+}) => {
+  const watch = watchPage(page);
+  await fakeMicrophone(page, 'tone');
+  // Every request for the MP3 encoder the page or its workers make, as far as the browser tells.
+  const encoderRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/vendor/mp3/')) encoderRequests.push(request.url());
+  });
+  await openTool(page, 'media/voice-recorder');
+  if (!(await offered(page))) {
+    watch.assertClean();
+    return;
+  }
+
+  await turnOn(page).click();
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(page.getByRole('timer')).toContainText('0:01', { timeout: 5_000 });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByText(/^Recorded 0:0\d\.$/)).toBeVisible();
+
+  // Recording, playback and the WAV copy never touch the encoder.
+  const original = page.getByRole('button', { name: /^Save voice-.+\.(webm|m4a|ogg), / });
+  const label = (await original.getAttribute('aria-label')) ?? '';
+  const recorded = /^Save (voice-[^,]+), /.exec(label)?.[1] ?? '';
+  await page.getByRole('button', { name: 'Convert to WAV' }).click();
+  await expect(page.getByText('The WAV is ready: open the arrow beside Save.')).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(encoderRequests).toEqual([]);
+
+  await page.getByRole('button', { name: 'Convert to MP3' }).click();
+  await expect(
+    page.getByText('The WAV and the MP3 are ready: open the arrow beside Save.'),
+  ).toBeVisible({ timeout: 60_000 });
+  // Both copies have been made, so neither is offered again.
+  await expect(page.getByRole('button', { name: 'Convert to MP3' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Convert to WAV' })).toHaveCount(0);
+
+  const mp3 = await savedFile(page, async () =>
+    (await otherWayToSave(page, 'Save as MP3')).click({ timeout: 30_000 }),
+  );
+  expect(mp3.name).toBe(recorded.replace(/\.\w+$/, '.mp3'));
+  expect(mp3.name).toMatch(/^voice-\d{4}-\d\d-\d\d-\d{6}\.mp3$/);
+  const stream = readMp3Stream(mp3.bytes);
+  expect(stream).not.toBeNull();
+  expect([1, 2]).toContain(stream!.channels);
+  // One voice at 128 kbps, a stereo recording at 192.
+  expect(stream!.bitrates).toEqual([stream!.channels === 1 ? 128 : 192]);
+  expect(stream!.tag).toMatchObject({
+    kind: 'Info',
+    frames: stream!.frames,
+    bytes: mp3.bytes.length,
+    crcMatches: true,
+    musicCrcMatches: true,
+  });
+  const seconds = await page.evaluate(async (base64) => {
+    const data = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const scope = window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext };
+    const Context = window.OfflineAudioContext ?? scope.webkitOfflineAudioContext;
+    return (await new Context(1, 1, 44_100).decodeAudioData(data.buffer)).duration;
+  }, mp3.bytes.toString('base64'));
+  expect(seconds).toBeGreaterThan(0.5);
+  expect(seconds).toBeLessThan(6);
+
+  // The original is still the file Save gives, in the format it was recorded in.
+  await page.keyboard.press('Escape');
+  await expect(original).toBeVisible();
+
+  // A new take starts clean: no MP3 or WAV of the one before, and both offered again.
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(page.getByRole('timer')).toContainText('0:01', { timeout: 5_000 });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByText(/^Recorded 0:0\d\.$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'More ways to save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Convert to MP3' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Convert to WAV' })).toBeEnabled();
   dropWebKitControlIcons(watch.problems);
   watch.assertClean();
