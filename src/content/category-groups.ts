@@ -148,6 +148,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
         'compress-image-to-size',
         'batch-image-compressor',
         'tiff-to-png',
+        'image-to-svg-tracer',
         'image-to-ico',
         'image-to-base64',
         'base64-to-image',

@@ -50,17 +50,6 @@ export const notYetEntries: readonly NotYetEntry[] = [
     closest: 'image/image-resizer',
   },
   {
-    key: 'image-to-svg',
-    title: 'Trace an image to SVG',
-    planned: 'image/image-to-svg-tracer',
-    convert: [
-      ['png', 'svg'],
-      ['jpg', 'svg'],
-    ],
-    words: [['vectorize'], ['vectorise'], ['trace', 'image']],
-    closest: 'image',
-  },
-  {
     key: 'merge-videos',
     title: 'Join videos',
     planned: 'media/video-merger',

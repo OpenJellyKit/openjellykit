@@ -136,6 +136,26 @@ describe('search rows', () => {
     expect(view.rows.map(describeRow)).toEqual(['browse']);
   });
 
+  it('answers a request to trace a picture with the tracer, first', () => {
+    for (const query of [
+      'png to svg',
+      'jpg to svg',
+      'jpeg to svg',
+      'vectorize image',
+      'trace image to svg',
+    ]) {
+      const view = searchView(context, query, false);
+      expect(view.rows[0], query).toMatchObject({
+        type: 'tool',
+        id: 'image/image-to-svg-tracer',
+      });
+      expect(
+        view.rows.some((row) => row.type === 'not-yet'),
+        query,
+      ).toBe(false);
+    }
+  });
+
   it('puts one honest "not here yet" row first, opening the closest tool', () => {
     const view = searchView(context, 'speech to text', false);
     expect(view.rows[0]).toMatchObject({
@@ -157,7 +177,25 @@ describe('findNotYet', () => {
     findNotYet(query, notYetEntries, context.searcher.answer(query), lookup)?.key;
 
   it('matches conversions by kind, whatever the extension', () => {
-    expect(find('jpeg to svg')).toBe('image-to-svg');
+    // No entry of the live list asks by conversion any more, so the matching is shown on one
+    // made for the purpose: "jpeg" is the kind "jpg" names, and a PNG is not asked for.
+    const wanted: NotYetEntry = {
+      key: 'photo-to-vector',
+      title: 'Photo to vector',
+      convert: [['jpg', 'svg']],
+      closest: 'image',
+    };
+    const findIn = (query: string) =>
+      findNotYet(query, [wanted], context.searcher.answer(query), lookup)?.key;
+    expect(findIn('jpeg to svg')).toBe('photo-to-vector');
+    expect(findIn('convert jpg 2 svg')).toBe('photo-to-vector');
+    expect(findIn('png to svg')).toBeUndefined();
+    expect(findIn('svg to jpg')).toBeUndefined();
+    // Shipped: image-to-svg-tracer is a live tool, so tracing is no longer "not here yet".
+    expect(find('jpeg to svg')).toBeUndefined();
+    expect(find('png to svg')).toBeUndefined();
+    expect(find('vectorize image')).toBeUndefined();
+    expect(find('trace image')).toBeUndefined();
     // Shipped: video-to-mp3, audio-to-mp3, wav-to-mp3 and m4a-to-mp3 are live tools.
     expect(find('mp4 to mp3')).toBeUndefined();
     expect(find('mov 2 mp3')).toBeUndefined();

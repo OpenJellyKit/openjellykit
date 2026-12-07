@@ -39,6 +39,16 @@ const PHRASES: [query: string, expected: string][] = [
   ['compare two pdfs', 'pdf/compare-pdfs'],
   ['pdf diff', 'pdf/compare-pdfs'],
   ['diff two pdfs', 'pdf/compare-pdfs'],
+  ['png to svg', 'image/image-to-svg-tracer'],
+  ['jpg to svg', 'image/image-to-svg-tracer'],
+  ['jpeg to svg', 'image/image-to-svg-tracer'],
+  ['vectorize image', 'image/image-to-svg-tracer'],
+  ['vectorize', 'image/image-to-svg-tracer'],
+  ['trace image to svg', 'image/image-to-svg-tracer'],
+  ['trace image', 'image/image-to-svg-tracer'],
+  ['image to svg', 'image/image-to-svg-tracer'],
+  ['convert logo to svg', 'image/image-to-svg-tracer'],
+  ['raster to vector', 'image/image-to-svg-tracer'],
 ];
 
 describe('search phrases fixed by keywords', () => {
