@@ -21,12 +21,13 @@ export default defineTool({
     'polaroid style',
   ],
   related: [
+    'image/screenshot-studio',
     'image/add-text-to-image',
     'image/image-resizer',
     'image/image-rotator',
     'image/image-watermark',
     'image/meme-generator',
-    'image/photo-editor',
+    'image/image-effects',
   ],
   howItWorks: [
     'Your photo is decoded by your browser and drawn on a canvas made larger by the border and the space around it; nothing is uploaded.',

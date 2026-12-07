@@ -22,11 +22,12 @@ export default defineTool({
   ],
   related: [
     'image/add-caption-to-image',
+    'image/screenshot-studio',
     'image/meme-generator',
     'image/image-watermark',
     'image/image-border-frame',
     'image/image-resizer',
-    'image/photo-editor',
+    'image/image-effects',
   ],
   howItWorks: [
     'Your picture is decoded by your browser and drawn on a canvas the same size as the original; nothing is uploaded.',

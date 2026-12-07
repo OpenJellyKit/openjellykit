@@ -21,6 +21,7 @@ export default defineTool({
     'vector',
   ],
   related: [
+    'image/image-to-svg-tracer',
     'design/svg-inspector',
     'design/svg-to-png',
     'design/svg-viewer',

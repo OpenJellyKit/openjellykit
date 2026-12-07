@@ -21,6 +21,7 @@ export default defineTool({
     'iphone video',
   ],
   related: [
+    'media/video-merger',
     'media/compress-video',
     'media/video-metadata',
     'media/trim-video',

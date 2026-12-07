@@ -28,12 +28,12 @@ export default defineTool({
   related: [
     'pdf/redact-pdf',
     'pdf/sign-pdf',
+    'pdf/compare-pdfs',
     'pdf/fill-pdf-form',
     'pdf/watermark-pdf',
     'pdf/add-image-to-pdf',
     'pdf/pdf-page-organizer',
-    'pdf/flatten-pdf',
-    'pdf/unlock-pdf',
+    'pdf/rasterize-pdf',
   ],
   flags: { heavy: true, needsWorker: true },
   howItWorks: [

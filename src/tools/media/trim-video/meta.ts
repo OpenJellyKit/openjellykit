@@ -21,6 +21,7 @@ export default defineTool({
     'keyframe',
   ],
   related: [
+    'media/video-merger',
     'media/mute-video',
     'media/rotate-flip-video',
     'media/compress-video',

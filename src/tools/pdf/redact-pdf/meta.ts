@@ -23,10 +23,10 @@ export default defineTool({
     'redact ssn',
   ],
   related: [
+    'pdf/pdf-editor',
     'pdf/sign-pdf',
     'pdf/remove-pdf-metadata',
     'security/text-redactor',
-    'pdf/flatten-pdf',
     'pdf/rasterize-pdf',
     'pdf/crop-pdf',
     'pdf/watermark-pdf',

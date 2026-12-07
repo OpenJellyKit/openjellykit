@@ -25,7 +25,7 @@ export default defineTool({
     'pdf/pdf-structure-inspector',
     'pdf/extract-pdf-images',
     'pdf/pdf-version-checker',
-    'pdf/flatten-pdf',
+    'pdf/rasterize-pdf',
   ],
   howItWorks: [
     'Each page’s resources are followed into forms, patterns, soft masks and annotation appearances. Every image XObject is listed once, with the pages that use it.',

@@ -22,6 +22,8 @@ export default defineTool({
     'music',
   ],
   related: [
+    'media/ringtone-maker',
+    'media/audio-to-mp3',
     'media/audio-fade',
     'media/audio-to-wav',
     'media/normalize-audio',

@@ -24,14 +24,14 @@ export default defineTool({
     'initials',
   ],
   related: [
+    'pdf/pdf-editor',
     'pdf/fill-pdf-form',
     'pdf/redact-pdf',
     'image/signature-extractor',
     'image/signature-generator',
     'pdf/pdf-date-stamp',
     'pdf/watermark-pdf',
-    'pdf/flatten-pdf',
-    'pdf/unlock-pdf',
+    'pdf/rasterize-pdf',
   ],
   flags: { heavy: true, needsWorker: true },
   howItWorks: [

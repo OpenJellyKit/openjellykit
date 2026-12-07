@@ -26,7 +26,7 @@ export default defineTool({
     'pdf/pdf-size-analyzer',
     'pdf/pdf-structure-inspector',
     'pdf/redact-pdf',
-    'pdf/flatten-pdf',
+    'pdf/rasterize-pdf',
   ],
   flags: { heavy: true },
   howItWorks: [

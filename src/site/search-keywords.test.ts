@@ -59,6 +59,13 @@ const PHRASES: [query: string, expected: string][] = [
   ['concatenate videos', 'media/video-merger'],
   ['stitch clips together', 'media/video-merger'],
   ['put videos together', 'media/video-merger'],
+  ['svg to jpg', 'design/svg-to-jpg'],
+  ['svg to jpeg', 'design/svg-to-jpg'],
+  ['svg to webp', 'design/svg-to-webp'],
+  ['webm to mp4', 'media/webm-to-mp4'],
+  ['mp4 to webm', 'media/mp4-to-webm'],
+  ['flac to mp3', 'media/flac-to-mp3'],
+  ['ogg to mp3', 'media/ogg-to-mp3'],
 ];
 
 describe('search phrases fixed by keywords', () => {

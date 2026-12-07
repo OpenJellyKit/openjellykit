@@ -20,7 +20,14 @@ export default defineTool({
     'compare files',
     'track changes',
   ],
-  related: ['text/word-counter', 'code/json-formatter', 'text/case-converter', 'code/regex-tester'],
+  related: [
+    'pdf/compare-pdfs',
+    'code/diff-checker',
+    'text/word-counter',
+    'code/json-formatter',
+    'text/case-converter',
+    'code/regex-tester',
+  ],
   flags: { needsWorker: true },
   howItWorks: [
     'Both texts are split into lines, words or characters, depending on the comparison level you choose. Words are found with the browser’s language-aware segmenter, and a character is what you see: an emoji, a flag or an accented letter is one character.',

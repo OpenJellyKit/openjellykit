@@ -20,12 +20,12 @@ export default defineTool({
     'mark pages',
   ],
   related: [
+    'pdf/pdf-editor',
     'pdf/pdf-header-footer',
     'pdf/pdf-date-stamp',
     'pdf/add-pdf-page-numbers',
     'pdf/pdf-bates-numbering',
     'pdf/merge-pdf',
-    'pdf/rotate-pdf',
     'pdf/sign-pdf',
     'pdf/redact-pdf',
   ],

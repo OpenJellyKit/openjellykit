@@ -20,6 +20,7 @@ export default defineTool({
     'transparent background',
   ],
   related: [
+    'image/image-to-svg-tracer',
     'design/svg-optimizer',
     'design/svg-inspector',
     'image/image-resizer',

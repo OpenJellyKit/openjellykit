@@ -19,6 +19,7 @@ export default defineTool({
     'pdf form filler',
   ],
   related: [
+    'pdf/pdf-editor',
     'pdf/sign-pdf',
     'pdf/pdf-form-fields-inspector',
     'pdf/pdf-metadata-editor',

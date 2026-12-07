@@ -20,7 +20,14 @@ export default defineTool({
     'put pdfs together',
     'document',
   ],
-  related: ['pdf/split-pdf', 'pdf/compress-pdf', 'pdf/pdf-to-images', 'files/zip-maker'],
+  related: [
+    'pdf/split-pdf',
+    'pdf/compress-pdf',
+    'pdf/pdf-editor',
+    'pdf/compare-pdfs',
+    'pdf/pdf-to-images',
+    'files/zip-maker',
+  ],
   flags: { heavy: true },
   howItWorks: [
     'Each PDF is parsed in your browser and its pages are copied, along with the fonts and images they use, into a new document.',
