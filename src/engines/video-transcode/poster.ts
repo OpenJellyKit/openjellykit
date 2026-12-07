@@ -4,6 +4,7 @@
  * Browser only (window or worker).
  */
 import type { ByteSource } from '@/engines/media-container';
+import { releaseCanvas } from '@/lib/files';
 import type { Demuxed } from './demux';
 import { fitSize, frameTransform, shownSize } from './geometry';
 import { SampleReader } from './mux';
@@ -49,6 +50,7 @@ export async function clipPoster(
     },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let canvas: OffscreenCanvas | null = null;
   try {
     decoder.configure(config);
     const table = track.table;
@@ -77,7 +79,7 @@ export async function clipPoster(
       crop: null,
       size,
     });
-    const canvas = new OffscreenCanvas(transform.width, transform.height);
+    canvas = new OffscreenCanvas(transform.width, transform.height);
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) return null;
     context.setTransform(...transform.matrix);
@@ -87,6 +89,7 @@ export async function clipPoster(
     return null;
   } finally {
     clearTimeout(timer);
+    releaseCanvas(canvas);
     (picture as VideoFrame | null)?.close();
     release(decoder);
   }

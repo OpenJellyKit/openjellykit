@@ -51,6 +51,8 @@ export const s = defineStrings('code/ai-token-counter', {
     'Hover or click any token chip to inspect its index, type, and UTF-8 byte length.',
   tokenSelectedSummary: (index: number, kind: string, bytes: number) =>
     `Token #${index} · ${kind} · ${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`,
+  tokenAriaLabel: (index: number, kind: string, preview: string) =>
+    preview ? `Token ${index} (${kind}): ${preview}` : `Token ${index} (${kind})`,
   tokenTruncatedNotice: (shown: string, total: string) =>
     `Showing the first ${shown} of ${total} tokens to keep the page responsive. Counts, context usage, and cost reflect the full text.`,
 

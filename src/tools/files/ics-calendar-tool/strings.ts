@@ -40,6 +40,8 @@ export const s = defineStrings('files/ics-calendar-tool', {
     tzCount > 0 ? `${method} · ${tzCount} TZ` : method,
 
   exportFormatLabel: 'Export as',
+  exportOutputAria: 'Exported calendar output',
+  generatedOutputAria: 'Generated iCalendar output',
   exportCsv: 'CSV',
   exportJson: 'JSON',
   exportIcs: 'Clean .ics',

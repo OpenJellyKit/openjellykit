@@ -1,4 +1,4 @@
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { code } from '@/lib/strings';
 import type { RasterRun, Rasterizer } from './index';
 
@@ -8,6 +8,15 @@ const SCALE = 4;
 const MAX_SIDE = 4096;
 const FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif';
 
+type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+let measuring: Context2D | undefined;
+
+function measuringContext(): Context2D {
+  measuring ??= context2d(createCanvas(1, 1));
+  return measuring;
+}
+
 /**
  * Draws a run of text with the device's own fonts, which cover far more
  * scripts than the standard PDF fonts, and returns it as a PNG sized in points.
@@ -15,7 +24,7 @@ const FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-
  */
 export const rasterizeWithCanvas: Rasterizer = async (text, style): Promise<RasterRun> => {
   const font = (px: number) => code`${style.bold ? '700' : '400'} ${px}px ${FAMILY}`;
-  const probe = context2d(createCanvas(1, 1));
+  const probe = measuringContext();
   probe.font = font(style.fontSize);
   const metrics = probe.measureText(text);
   const size = style.fontSize;
@@ -34,16 +43,22 @@ export const rasterizeWithCanvas: Rasterizer = async (text, style): Promise<Rast
   const scale = Math.min(SCALE, MAX_SIDE / Math.max(width, ascent + descent, 1));
 
   const canvas = createCanvas(Math.ceil(width * scale), Math.ceil((ascent + descent) * scale));
-  const context = context2d(canvas);
-  context.font = font(size * scale);
-  context.fillStyle = style.color;
-  context.textBaseline = 'alphabetic';
-  context.fillText(text, left * scale, ascent * scale);
-  const blob = await canvasToBlob(canvas, 'image/png');
-  return {
-    png: new Uint8Array(await blob.arrayBuffer()),
-    width: canvas.width / scale,
-    ascent,
-    descent: canvas.height / scale - ascent,
-  };
+  try {
+    const context = context2d(canvas);
+    context.font = font(size * scale);
+    context.fillStyle = style.color;
+    context.textBaseline = 'alphabetic';
+    context.fillText(text, left * scale, ascent * scale);
+    const blob = await canvasToBlob(canvas, 'image/png');
+    const pixelWidth = canvas.width;
+    const pixelHeight = canvas.height;
+    return {
+      png: new Uint8Array(await blob.arrayBuffer()),
+      width: pixelWidth / scale,
+      ascent,
+      descent: pixelHeight / scale - ascent,
+    };
+  } finally {
+    releaseCanvas(canvas);
+  }
 };

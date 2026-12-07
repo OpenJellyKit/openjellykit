@@ -6,7 +6,7 @@
  */
 
 import { abortError, ToolError } from '@/lib/errors';
-import type { CanvasLike } from '@/lib/files';
+import { releaseCanvas, type CanvasLike } from '@/lib/files';
 import { clampTime, formatTimecode } from './plan';
 import { s } from './strings';
 
@@ -268,15 +268,20 @@ export async function openVideoWith(
         const w = frameOptions.width ?? width;
         const h = frameOptions.height ?? height;
         const canvas = env.createCanvas(w, h);
-        draw(env.context(canvas), 0, 0, w, h);
-        return canvas;
+        try {
+          draw(env.context(canvas), 0, 0, w, h);
+          return canvas;
+        } catch (error) {
+          releaseCanvas(canvas);
+          throw error;
+        }
       },
       async *frames(times, framesOptions = {}) {
         const w = framesOptions.width ?? width;
         const h = framesOptions.height ?? height;
         const canvas = env.createCanvas(w, h);
-        const context = env.context(canvas);
         try {
+          const context = env.context(canvas);
           for (const [index, time] of times.entries()) {
             const shown = await seek(time, framesOptions.signal);
             context.clearRect(0, 0, w, h);
@@ -285,8 +290,7 @@ export async function openVideoWith(
             framesOptions.onProgress?.((index + 1) / times.length);
           }
         } finally {
-          canvas.width = 1;
-          canvas.height = 1;
+          releaseCanvas(canvas);
         }
       },
       close,

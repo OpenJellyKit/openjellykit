@@ -22,6 +22,7 @@ import {
   detectCapture,
   extensionFor,
   fitFrame,
+  isWebKitUserAgent,
   listDevices,
   mapCaptureError,
   meterFraction,
@@ -30,6 +31,7 @@ import {
   pickRecordingFormat,
   rmsOf,
   settleFormat,
+  shouldOmitTimeslice,
   sniffContainer,
   sortDevices,
   stopStream,
@@ -1065,6 +1067,357 @@ describe('createAudioTap', () => {
     const { stream } = fakeStream('audio');
     for (const size of [0, 16, 1000, 65_536, 2.5, Number.NaN]) {
       expect(() => createAudioTap(stream, { size })).toThrow(RangeError);
+    }
+  });
+});
+
+describe('Safari/iOS WebKit reliability', () => {
+  const SAFARI_MAC =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
+  const SAFARI_IOS =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
+  const CHROME_IOS =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/123.0.0.0 Mobile/15E148 Safari/604.1';
+  const CHROME_IPADOS_DESKTOP =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/123.0.0.0 Mobile/15E148 Safari/604.1';
+  const FIREFOX_IPADOS_DESKTOP =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/124.0 Mobile/15E148 Safari/605.1.15';
+  const EDGE_IPADOS_DESKTOP =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/123.0.0.0 Mobile/15E148 Safari/605.1.15';
+  const CHROME_MAC =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36';
+  const HEADLESS_CHROME =
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/123.0.0.0 Safari/537.36';
+  const FIREFOX_MAC =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:124.0) Gecko/20100101 Firefox/124.0';
+
+  it('detects Safari/iOS WebKit MP4 recording and omits timeslice unless forced', () => {
+    expect(isWebKitUserAgent(SAFARI_MAC)).toBe(true);
+    expect(isWebKitUserAgent(SAFARI_IOS)).toBe(true);
+    expect(isWebKitUserAgent(CHROME_IOS)).toBe(true);
+    expect(isWebKitUserAgent(CHROME_IPADOS_DESKTOP)).toBe(true);
+    expect(isWebKitUserAgent(FIREFOX_IPADOS_DESKTOP)).toBe(true);
+    expect(isWebKitUserAgent(EDGE_IPADOS_DESKTOP)).toBe(true);
+    expect(isWebKitUserAgent(CHROME_MAC)).toBe(false);
+    expect(isWebKitUserAgent(HEADLESS_CHROME)).toBe(false);
+    expect(isWebKitUserAgent(FIREFOX_MAC)).toBe(false);
+
+    expect(shouldOmitTimeslice('video/mp4;codecs=avc1', SAFARI_MAC)).toBe(true);
+    expect(shouldOmitTimeslice('audio/mp4', SAFARI_IOS)).toBe(true);
+    expect(shouldOmitTimeslice('', SAFARI_MAC)).toBe(true);
+    expect(shouldOmitTimeslice('', CHROME_IPADOS_DESKTOP)).toBe(true);
+    expect(shouldOmitTimeslice('video/mp4', FIREFOX_IPADOS_DESKTOP)).toBe(true);
+    expect(shouldOmitTimeslice('audio/webm;codecs=opus', SAFARI_MAC)).toBe(false);
+    expect(shouldOmitTimeslice('video/mp4', CHROME_MAC)).toBe(false);
+    expect(shouldOmitTimeslice('video/mp4', HEADLESS_CHROME)).toBe(false);
+    expect(shouldOmitTimeslice('', HEADLESS_CHROME)).toBe(false);
+
+    // Safari MP4 calls start() with zero arguments even when a default timesliceMs is passed.
+    const startCalls: unknown[][] = [];
+    const { stream } = fakeStream('video', 'audio');
+    const makeTracked = (mime: string): MediaRecorderLike => {
+      const rec = new FakeRecorder(mime, {});
+      rec.start = (...args: unknown[]) => {
+        startCalls.push(args);
+        rec.state = 'recording';
+      };
+      return rec;
+    };
+
+    const safariMp4 = createRecorder(stream, {
+      kind: 'video',
+      format: { mimeType: 'video/mp4;codecs=avc1,mp4a.40.2', container: 'mp4' },
+      timesliceMs: 1000,
+      userAgent: SAFARI_IOS,
+      createRecorder: () => makeTracked('video/mp4;codecs=avc1,mp4a.40.2'),
+    });
+    safariMp4.start();
+    expect(startCalls[0]).toEqual([]);
+    safariMp4.stop();
+
+    // Empty mimeType on Safari WebKit (browser chooses default MP4) also omits timeslice.
+    const safariEmptyMime = createRecorder(stream, {
+      kind: 'audio',
+      timesliceMs: 1000,
+      userAgent: SAFARI_MAC,
+      createRecorder: () => makeTracked(''),
+    });
+    safariEmptyMime.start();
+    expect(startCalls[1]).toEqual([]);
+    safariEmptyMime.stop();
+
+    // Explicit forceTimeslice: true opts back into timeslicing on Safari MP4.
+    const safariForced = createRecorder(stream, {
+      kind: 'video',
+      format: { mimeType: 'video/mp4', container: 'mp4' },
+      timesliceMs: 500,
+      forceTimeslice: true,
+      userAgent: SAFARI_MAC,
+      createRecorder: () => makeTracked('video/mp4'),
+    });
+    safariForced.start();
+    expect(startCalls[2]).toEqual([500]);
+    safariForced.stop();
+
+    // Chrome WebM, HeadlessChrome MP4, and Firefox WebM keep timeslice as normal.
+    const chromeWebm = createRecorder(stream, {
+      kind: 'video',
+      format: { mimeType: 'video/webm;codecs=vp9,opus', container: 'webm' },
+      userAgent: CHROME_MAC,
+      createRecorder: () => makeTracked('video/webm;codecs=vp9,opus'),
+    });
+    chromeWebm.start();
+    expect(startCalls[3]).toEqual([1000]);
+    chromeWebm.stop();
+
+    const headlessMp4 = createRecorder(stream, {
+      kind: 'video',
+      format: { mimeType: 'video/mp4', container: 'mp4' },
+      timesliceMs: 600,
+      userAgent: HEADLESS_CHROME,
+      createRecorder: () => makeTracked('video/mp4'),
+    });
+    headlessMp4.start();
+    expect(startCalls[4]).toEqual([600]);
+    headlessMp4.stop();
+
+    const firefoxWebm = createRecorder(stream, {
+      kind: 'audio',
+      format: { mimeType: 'audio/webm;codecs=opus', container: 'webm' },
+      timesliceMs: 750,
+      userAgent: FIREFOX_MAC,
+      createRecorder: () => makeTracked('audio/webm;codecs=opus'),
+    });
+    firefoxWebm.start();
+    expect(startCalls[5]).toEqual([750]);
+    firefoxWebm.stop();
+  });
+
+  it('guards pause() and resume() when the browser throws or refuses to change state', async () => {
+    // 1. pause() throws NotSupportedError: stays recording, clock keeps running, canPause -> false.
+    const onChange = vi.fn();
+    const rig = setup({ onChange });
+    rig.fake.pause = () => {
+      throw new DOMException('pause unsupported', 'NotSupportedError');
+    };
+    rig.controller.start();
+    rig.advance(1000);
+    expect(rig.controller.canPause).toBe(true);
+    expect(rig.controller.pause()).toBe(false);
+    expect(rig.controller.canPause).toBe(false);
+    expect(rig.controller.state).toBe('recording');
+    rig.advance(500);
+    expect(rig.controller.elapsedMs()).toBe(1500);
+    rig.controller.stop();
+    await rig.controller.done;
+
+    // 2. pause() silently ignores request (state remains 'recording'): canPause -> false.
+    const silent = setup();
+    silent.fake.pause = () => {
+      // Does not transition state to 'paused'.
+    };
+    silent.controller.start();
+    expect(silent.controller.pause()).toBe(false);
+    expect(silent.controller.canPause).toBe(false);
+    expect(silent.controller.state).toBe('recording');
+    silent.controller.stop();
+    await silent.controller.done;
+
+    // 3. resume() throws: stays paused, clock does not lie, canPause -> false.
+    const stuck = setup();
+    stuck.fake.resume = () => {
+      throw new DOMException('resume failed', 'InvalidStateError');
+    };
+    stuck.controller.start();
+    stuck.advance(1000);
+    expect(stuck.controller.pause()).toBe(true);
+    stuck.advance(5000);
+    expect(stuck.controller.resume()).toBe(false);
+    expect(stuck.controller.canPause).toBe(false);
+    expect(stuck.controller.state).toBe('paused');
+    expect(stuck.controller.elapsedMs()).toBe(1000);
+    stuck.controller.stop();
+    await stuck.controller.done;
+  });
+
+  it('routes analyser through a zero-gain sink to destination and disconnects all nodes on close', () => {
+    const connections: Array<[string, string]> = [];
+    const disconnected: string[] = [];
+    let gainValue = 1;
+    let closed = false;
+
+    const destination = { name: 'destination' };
+    class FullAudioContext extends EventTarget {
+      state: AudioContextState = 'running';
+      sampleRate = 48_000;
+      destination = destination;
+      createMediaStreamSource() {
+        return {
+          name: 'source',
+          connect: (target: { name: string }) => connections.push(['source', target.name]),
+          disconnect: () => disconnected.push('source'),
+        };
+      }
+      createAnalyser() {
+        return {
+          name: 'analyser',
+          fftSize: 2048,
+          connect: (target: { name: string }) => connections.push(['analyser', target.name]),
+          disconnect: () => disconnected.push('analyser'),
+          getFloatTimeDomainData: (into: Float32Array) => into.fill(0.5),
+        };
+      }
+      createGain() {
+        return {
+          name: 'silentGain',
+          gain: {
+            get value() {
+              return gainValue;
+            },
+            set value(next: number) {
+              gainValue = next;
+            },
+          },
+          connect: (target: { name: string }) => connections.push(['silentGain', target.name]),
+          disconnect: () => disconnected.push('silentGain'),
+        };
+      }
+      resume() {
+        return Promise.resolve();
+      }
+      close() {
+        closed = true;
+        return Promise.resolve();
+      }
+    }
+
+    vi.stubGlobal('AudioContext', FullAudioContext);
+    try {
+      const meter = createLevelMeter(fakeStream('audio').stream);
+      expect(meter).not.toBeNull();
+      expect(gainValue).toBe(0);
+      expect(connections).toEqual([
+        ['source', 'analyser'],
+        ['analyser', 'silentGain'],
+        ['silentGain', 'destination'],
+      ]);
+      expect(meter!.read().peakDb).toBeCloseTo(-6.0206, 3);
+      meter!.close();
+      expect(disconnected).toEqual(['source', 'analyser', 'silentGain']);
+      expect(closed).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('auto-resumes a suspended AudioContext across repeated gestures and cleans up once running or closed', async () => {
+    const fakeWindow = new EventTarget();
+    const addWinSpy = vi.spyOn(fakeWindow, 'addEventListener');
+    const removeWinSpy = vi.spyOn(fakeWindow, 'removeEventListener');
+
+    const instances: SuspendedContext[] = [];
+    class SuspendedContext extends EventTarget {
+      state: AudioContextState = 'suspended';
+      sampleRate = 48_000;
+      destination = {};
+      resumeCalls = 0;
+      unlockOnNextResume = false;
+      constructor() {
+        super();
+        instances.push(this);
+      }
+      createMediaStreamSource() {
+        return { connect() {}, disconnect() {} };
+      }
+      createAnalyser() {
+        return {
+          fftSize: 2048,
+          connect() {},
+          disconnect() {},
+          getFloatTimeDomainData(into: Float32Array) {
+            into.fill(0);
+          },
+        };
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect() {}, disconnect() {} };
+      }
+      resume() {
+        this.resumeCalls += 1;
+        if (this.unlockOnNextResume) {
+          this.state = 'running';
+          this.dispatchEvent(new Event('statechange'));
+        }
+        return Promise.resolve();
+      }
+      close() {
+        this.state = 'closed';
+        return Promise.resolve();
+      }
+    }
+
+    vi.stubGlobal('window', fakeWindow);
+    vi.stubGlobal('AudioContext', SuspendedContext);
+    try {
+      // 1. If the first gesture fails to unlock (stays suspended), listeners remain active and a
+      // subsequent touchend/keydown gesture still triggers resume() and cleans up once running.
+      const meter = createLevelMeter(fakeStream('audio').stream);
+      expect(meter).not.toBeNull();
+      const first = instances.at(-1)!;
+      expect(first.resumeCalls).toBe(1);
+      expect(addWinSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function), {
+        capture: true,
+        passive: true,
+      });
+      expect(addWinSpy).toHaveBeenCalledWith('touchend', expect.any(Function), {
+        capture: true,
+        passive: true,
+      });
+      expect(addWinSpy).toHaveBeenCalledWith('keydown', expect.any(Function), {
+        capture: true,
+        passive: true,
+      });
+
+      // First gesture fails to unlock: stays suspended and keeps listeners attached.
+      fakeWindow.dispatchEvent(new Event('pointerdown'));
+      await Promise.resolve();
+      expect(first.resumeCalls).toBe(2);
+      expect(first.state).toBe('suspended');
+      expect(removeWinSpy).not.toHaveBeenCalled();
+
+      // Second gesture (touchend) unlocks and cleans up all gesture + statechange listeners.
+      first.unlockOnNextResume = true;
+      fakeWindow.dispatchEvent(new Event('touchend'));
+      await Promise.resolve();
+      expect(first.resumeCalls).toBe(3);
+      expect(first.state).toBe('running');
+      expect(removeWinSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+      expect(removeWinSpy).toHaveBeenCalledWith('touchend', expect.any(Function), true);
+      expect(removeWinSpy).toHaveBeenCalledWith('keydown', expect.any(Function), true);
+
+      // Subsequent gestures do not call resume again.
+      fakeWindow.dispatchEvent(new Event('keydown'));
+      expect(first.resumeCalls).toBe(3);
+      meter!.close();
+
+      // 2. Closing while still suspended cleans up all gesture + statechange listeners.
+      removeWinSpy.mockClear();
+      const tap = createAudioTap(fakeStream('audio').stream);
+      expect(tap).not.toBeNull();
+      const ctx = instances.at(-1)!;
+      const removeCtxSpy = vi.spyOn(ctx, 'removeEventListener');
+      tap!.close();
+      expect(removeWinSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+      expect(removeWinSpy).toHaveBeenCalledWith('touchend', expect.any(Function), true);
+      expect(removeWinSpy).toHaveBeenCalledWith('keydown', expect.any(Function), true);
+      expect(removeCtxSpy).toHaveBeenCalledWith('statechange', expect.any(Function));
+
+      // Gesture after close does not call resume.
+      const callsBefore = ctx.resumeCalls;
+      fakeWindow.dispatchEvent(new Event('keydown'));
+      expect(ctx.resumeCalls).toBe(callsBefore);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

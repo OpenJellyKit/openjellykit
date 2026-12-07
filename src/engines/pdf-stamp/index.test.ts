@@ -10,6 +10,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   anchorBox,
+  canvasTextRasterizer,
   displaySize,
   isStandardFontText,
   mmToPt,
@@ -370,5 +371,54 @@ describe('stampPages', () => {
     const result = await stampPages(document, stamps);
     expect(result.pages).toBe(1000);
     expect(performance.now() - started).toBeLessThan(5000);
+  });
+});
+
+describe('canvasTextRasterizer', () => {
+  it('reuses one 1 × 1 measuring canvas and releases every render canvas to 0 × 0', async () => {
+    const made: { initial: [number, number]; width: number; height: number }[] = [];
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        initial: [number, number];
+        constructor(
+          public width: number,
+          public height: number,
+        ) {
+          this.initial = [width, height];
+          made.push(this);
+        }
+        getContext() {
+          return {
+            font: '',
+            direction: 'ltr',
+            textAlign: 'left',
+            textBaseline: 'alphabetic',
+            fillStyle: '',
+            measureText: (text: string) => ({
+              width: text.length * 40,
+              fontBoundingBoxAscent: 32,
+              fontBoundingBoxDescent: 8,
+            }),
+            fillText: () => undefined,
+          };
+        }
+        async convertToBlob({ type }: { type: string }) {
+          return new Blob([Uint8Array.from(tinyPng())], { type });
+        }
+      },
+    );
+    try {
+      const rasterize = canvasTextRasterizer();
+      await rasterize('第', style);
+      await rasterize('页', style);
+      const probes = made.filter((c) => c.initial[0] === 1 && c.initial[1] === 1);
+      const renders = made.filter((c) => !(c.initial[0] === 1 && c.initial[1] === 1));
+      expect(probes).toHaveLength(1);
+      expect(renders.length).toBeGreaterThanOrEqual(2);
+      expect(renders.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

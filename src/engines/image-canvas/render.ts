@@ -5,6 +5,10 @@ import {
   context2d,
   createCanvas,
   knownWritableImageTypes,
+  LARGE_CANVAS_PIXELS,
+  maxCanvasPixels,
+  releaseCanvas,
+  SMALL_CANVAS_PIXELS,
   stepDown,
   writableImageTypes,
   type CanvasLike,
@@ -14,43 +18,7 @@ import { encodeCanvas, ENCODE_INFO, type EncodeType } from './encode';
 import { checkOutputSize, planRender, type RenderGeometry } from './geometry';
 import { s } from './strings';
 
-/** iOS Safari's canvas area cap (4096 × 4096). A bigger canvas silently draws nothing there. */
-export const SMALL_CANVAS_PIXELS = 4096 * 4096;
-/** Elsewhere the canvas itself allows far more; this bounds memory (about 400 MB of RGBA). */
-export const LARGE_CANVAS_PIXELS = 100_000_000;
-
-let canvasPixels: number | undefined;
-
-/** Whether a canvas just over iOS Safari's cap really holds a pixel at its far corner. */
-function probeLargeCanvas(): boolean {
-  const side = 4097;
-  let canvas: CanvasLike | null = null;
-  try {
-    canvas = createCanvas(side, side);
-    const context = canvas.getContext('2d') as
-      CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-    if (!context) return false;
-    context.fillStyle = '#000';
-    context.fillRect(side - 1, side - 1, 1, 1);
-    return context.getImageData(side - 1, side - 1, 1, 1).data[3] === 255;
-  } catch {
-    return false;
-  } finally {
-    if (canvas) releaseCanvas(canvas);
-  }
-}
-
-/** Most pixels this browser can draw on one canvas: detected once, never assumed. */
-export function maxCanvasPixels(): number {
-  canvasPixels ??= probeLargeCanvas() ? LARGE_CANVAS_PIXELS : SMALL_CANVAS_PIXELS;
-  return canvasPixels;
-}
-
-/** Shrinks a canvas to one pixel so its memory goes now, not at the next garbage collection. */
-export function releaseCanvas(canvas: CanvasLike): void {
-  canvas.width = 1;
-  canvas.height = 1;
-}
+export { LARGE_CANVAS_PIXELS, maxCanvasPixels, releaseCanvas, SMALL_CANVAS_PIXELS };
 
 async function viaElement(blob: Blob): Promise<ImageBitmap> {
   const url = URL.createObjectURL(blob);
@@ -127,31 +95,36 @@ export function renderToCanvas(source: Drawable, options: RenderOptions = {}): C
   const plan = planRender(size, options);
   checkOutputSize(plan, options.maxPixels ?? maxCanvasPixels());
   const canvas = createCanvas(plan.width, plan.height);
-  const context = context2d(canvas);
-  if (options.background) {
-    context.fillStyle = options.background;
-    context.fillRect(0, 0, plan.width, plan.height);
-  }
-  const smoothing = options.smoothing ?? true;
-  context.imageSmoothingEnabled = smoothing;
-  if (smoothing) context.imageSmoothingQuality = 'high';
-  context.setTransform(...plan.matrix);
-  // A large reduction is drawn from a copy halved to within 2x, so every browser averages it
-  // evenly; the transform still maps the original size.
-  const [a, b, c, d] = plan.matrix;
-  const { image, release } = smoothing
-    ? stepDown(source, {
-        width: size.width * Math.hypot(a, b),
-        height: size.height * Math.hypot(c, d),
-      })
-    : { image: source, release: () => undefined };
   try {
-    context.drawImage(image, 0, 0, size.width, size.height);
-  } finally {
-    release();
+    const context = context2d(canvas);
+    if (options.background) {
+      context.fillStyle = options.background;
+      context.fillRect(0, 0, plan.width, plan.height);
+    }
+    const smoothing = options.smoothing ?? true;
+    context.imageSmoothingEnabled = smoothing;
+    if (smoothing) context.imageSmoothingQuality = 'high';
+    context.setTransform(...plan.matrix);
+    // A large reduction is drawn from a copy halved to within 2x, so every browser averages it
+    // evenly; the transform still maps the original size.
+    const [a, b, c, d] = plan.matrix;
+    const { image, release } = smoothing
+      ? stepDown(source, {
+          width: size.width * Math.hypot(a, b),
+          height: size.height * Math.hypot(c, d),
+        })
+      : { image: source, release: () => undefined };
+    try {
+      context.drawImage(image, 0, 0, size.width, size.height);
+    } finally {
+      release();
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    return canvas;
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
   }
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  return canvas;
 }
 
 /**
@@ -223,6 +196,6 @@ export async function convertImage(blob: Blob, options: ConvertOptions): Promise
     };
   } finally {
     image.close();
-    if (canvas) releaseCanvas(canvas);
+    releaseCanvas(canvas);
   }
 }

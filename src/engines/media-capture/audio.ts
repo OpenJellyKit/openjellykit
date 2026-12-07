@@ -94,6 +94,155 @@ function audioContextClass(): AudioContextClass | undefined {
   return scope.AudioContext ?? scope.webkitAudioContext;
 }
 
+function isContextSuspended(context: AudioContext): boolean {
+  const state = context.state as string | undefined;
+  return state === 'suspended' || state === 'interrupted';
+}
+
+function gestureEventTarget(): EventTarget | null {
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    return window;
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    return document;
+  }
+  return null;
+}
+
+/**
+ * Attempts to resume `context`, and while it remains suspended (autoplay policy), attaches passive
+ * gesture (`pointerdown` / `touchend` / `keydown`) listeners plus a `statechange` listener so
+ * metering recovers automatically on user interaction. Listeners remain attached until the context
+ * leaves the suspended state or cleanup is called, so a gesture that fails to unlock does not
+ * leave the context permanently stranded.
+ */
+function attachAutoResume(context: AudioContext): () => void {
+  const initialResume = Promise.resolve(context.resume());
+  if (!isContextSuspended(context)) {
+    void initialResume.catch(() => {});
+    return () => {};
+  }
+
+  const target = gestureEventTarget();
+  let cleaned = false;
+
+  const removeGestureListeners = () => {
+    target?.removeEventListener('pointerdown', onGesture, true);
+    target?.removeEventListener('touchend', onGesture, true);
+    target?.removeEventListener('keydown', onGesture, true);
+  };
+
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    removeGestureListeners();
+    context.removeEventListener?.('statechange', onStateChange);
+  };
+
+  function onGesture() {
+    if (cleaned) return;
+    if (!isContextSuspended(context)) {
+      cleanup();
+      return;
+    }
+    void Promise.resolve(context.resume())
+      .then(() => {
+        if (!isContextSuspended(context)) cleanup();
+      })
+      .catch(() => {});
+  }
+
+  function onStateChange() {
+    if (!isContextSuspended(context)) cleanup();
+  }
+
+  const listenerOptions: AddEventListenerOptions = { capture: true, passive: true };
+  target?.addEventListener('pointerdown', onGesture, listenerOptions);
+  target?.addEventListener('touchend', onGesture, listenerOptions);
+  target?.addEventListener('keydown', onGesture, listenerOptions);
+  context.addEventListener?.('statechange', onStateChange);
+
+  void initialResume
+    .then(() => {
+      if (!isContextSuspended(context)) cleanup();
+    })
+    .catch(() => {});
+
+  return cleanup;
+}
+
+function disconnectSafely(node: { disconnect?: () => void } | null | undefined): void {
+  try {
+    node?.disconnect?.();
+  } catch {
+    // Already disconnected or context closed.
+  }
+}
+
+type AnalyserGraph = {
+  context: AudioContext;
+  analyser: AnalyserNode;
+  resume(): void;
+  close(): void;
+};
+
+/**
+ * Connects `stream -> analyser -> silentGain (gain = 0) -> context.destination` so Safari/iOS
+ * WebKit always pulls the audio graph instead of leaving AnalyserNode reads at silence.
+ */
+function openAnalyserGraph(stream: MediaStream, fftSize: number): AnalyserGraph | null {
+  const Context = audioContextClass();
+  if (!Context || stream.getAudioTracks().length === 0) return null;
+  let context: AudioContext;
+  try {
+    context = new Context();
+  } catch {
+    return null;
+  }
+  let source: MediaStreamAudioSourceNode | null = null;
+  let analyser: AnalyserNode | null = null;
+  let silentGain: GainNode | null = null;
+  try {
+    source = context.createMediaStreamSource(stream);
+    analyser = context.createAnalyser();
+    analyser.fftSize = fftSize;
+    source.connect(analyser);
+    if (
+      typeof context.createGain === 'function' &&
+      context.destination &&
+      typeof analyser.connect === 'function'
+    ) {
+      silentGain = context.createGain();
+      silentGain.gain.value = 0;
+      analyser.connect(silentGain);
+      silentGain.connect(context.destination);
+    }
+  } catch {
+    // A throw here would reach the caller after it opened the microphone,
+    // leaving it running unseen; a missing meter/tap is the lesser loss.
+    disconnectSafely(source);
+    disconnectSafely(analyser);
+    disconnectSafely(silentGain);
+    void context.close().catch(() => {});
+    return null;
+  }
+  const stopAutoResume = attachAutoResume(context);
+  return {
+    context,
+    analyser,
+    resume() {
+      void context.resume().catch(() => {});
+    },
+    close() {
+      stopAutoResume();
+      disconnectSafely(source);
+      disconnectSafely(analyser);
+      disconnectSafely(silentGain);
+      void context.close().catch(() => {});
+    },
+  };
+}
+
 export type Level = { rmsDb: number; peakDb: number };
 
 export type LevelMeter = {
@@ -109,30 +258,11 @@ export type LevelMeter = {
  * Web Audio: the tool still records, it just cannot show a level.
  */
 export function createLevelMeter(stream: MediaStream): LevelMeter | null {
-  const Context = audioContextClass();
-  if (!Context || stream.getAudioTracks().length === 0) return null;
-  let context: AudioContext;
-  try {
-    context = new Context();
-  } catch {
-    return null;
-  }
-  let source: MediaStreamAudioSourceNode;
-  let analyser: AnalyserNode;
-  try {
-    source = context.createMediaStreamSource(stream);
-    analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    source.connect(analyser);
-  } catch {
-    // A throw here would reach the caller after it opened the microphone,
-    // leaving it running unseen; a missing meter is the lesser loss.
-    void context.close().catch(() => {});
-    return null;
-  }
+  const graph = openAnalyserGraph(stream, 2048);
+  if (!graph) return null;
+  const { analyser } = graph;
   const samples = new Float32Array(analyser.fftSize);
   const bytes = new Uint8Array(analyser.fftSize);
-  void context.resume().catch(() => {});
   return {
     read() {
       if (typeof analyser.getFloatTimeDomainData === 'function') {
@@ -143,13 +273,8 @@ export function createLevelMeter(stream: MediaStream): LevelMeter | null {
       }
       return { rmsDb: toDbfs(rmsOf(samples)), peakDb: toDbfs(peakOf(samples)) };
     },
-    resume() {
-      void context.resume().catch(() => {});
-    },
-    close() {
-      source.disconnect();
-      void context.close().catch(() => {});
-    },
+    resume: graph.resume,
+    close: graph.close,
   };
 }
 
@@ -187,29 +312,11 @@ export function createAudioTap(stream: MediaStream, { size = 2048 } = {}): Audio
   ) {
     throw new RangeError('createAudioTap needs a power-of-two size from 32 to 32768');
   }
-  const Context = audioContextClass();
-  if (!Context || stream.getAudioTracks().length === 0) return null;
-  let context: AudioContext;
-  try {
-    context = new Context();
-  } catch {
-    return null;
-  }
-  let source: MediaStreamAudioSourceNode;
-  let analyser: AnalyserNode;
-  try {
-    source = context.createMediaStreamSource(stream);
-    analyser = context.createAnalyser();
-    analyser.fftSize = size;
-    source.connect(analyser);
-  } catch {
-    // As with the level meter: a missing tap is better than a microphone left running unseen.
-    void context.close().catch(() => {});
-    return null;
-  }
+  const graph = openAnalyserGraph(stream, size);
+  if (!graph) return null;
+  const { context, analyser } = graph;
   const samples = new Float32Array(size);
   const bytes = new Uint8Array(size);
-  void context.resume().catch(() => {});
   return {
     sampleRate: context.sampleRate,
     size,
@@ -222,13 +329,8 @@ export function createAudioTap(stream: MediaStream, { size = 2048 } = {}): Audio
       }
       return samples;
     },
-    resume() {
-      void context.resume().catch(() => {});
-    },
-    close() {
-      source.disconnect();
-      void context.close().catch(() => {});
-    },
+    resume: graph.resume,
+    close: graph.close,
   };
 }
 

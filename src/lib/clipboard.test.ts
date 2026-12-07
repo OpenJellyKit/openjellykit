@@ -19,11 +19,12 @@ function stubClipboard(write: (items: Item[]) => Promise<void>) {
 }
 
 /** A canvas and decoder that turn any image into bytes marked as a PNG. */
-function stubDrawing() {
+function stubDrawing(size = { width: 4, height: 3 }) {
   const closed: string[] = [];
+  const canvases: { width: number; height: number }[] = [];
   vi.stubGlobal('createImageBitmap', async (blob: Blob) => ({
-    width: 4,
-    height: 3,
+    width: size.width,
+    height: size.height,
     close: () => void closed.push(blob.type),
   }));
   vi.stubGlobal(
@@ -32,7 +33,9 @@ function stubDrawing() {
       constructor(
         public width: number,
         public height: number,
-      ) {}
+      ) {
+        canvases.push(this);
+      }
       getContext() {
         return { drawImage: () => undefined };
       }
@@ -41,7 +44,7 @@ function stubDrawing() {
       }
     },
   );
-  return closed;
+  return { closed, canvases };
 }
 
 const png = new Blob(['png-bytes'], { type: 'image/png' });
@@ -72,7 +75,7 @@ describe('copyImage', () => {
   });
 
   it('puts a PNG on the clipboard whatever format it was given', async () => {
-    const closed = stubDrawing();
+    const { closed, canvases } = stubDrawing();
     let copied: Blob | undefined;
     stubClipboard(async (items) => {
       copied = await items[0]?.data['image/png'];
@@ -80,8 +83,20 @@ describe('copyImage', () => {
     await expect(copyImage(jpeg)).resolves.toBe(true);
     expect(copied?.type).toBe('image/png');
     expect(await copied?.text()).toBe('4x3');
-    // The decoded picture is released, not left for the collector.
+    // Both the decoded bitmap and the temporary canvas are released, not left for GC.
     expect(closed).toEqual(['image/jpeg']);
+    expect(canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
+  });
+
+  it('fails cleanly and closes the bitmap when the image exceeds maxCanvasPixels', async () => {
+    const { closed, canvases } = stubDrawing({ width: 5000, height: 5000 });
+    stubClipboard(async (items) => {
+      await items[0]?.data['image/png'];
+    });
+    await expect(copyImage(jpeg)).resolves.toBe(false);
+    expect(closed).toEqual(['image/jpeg']);
+    // No 5000 × 5000 render canvas was allocated (any probe canvas was already released to 0 × 0).
+    expect(canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
   });
 
   it('retries with the image itself where a promise of it is not accepted', async () => {

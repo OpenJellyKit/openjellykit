@@ -96,7 +96,7 @@ describe('browserCodec', () => {
     expect((blob as Blob).type).toBe('image/jpeg');
     expect(options).toEqual({ colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     expect(calls.closed).toBe(1);
-    expect(calls.canvases.every((canvas) => canvas.width * canvas.height <= 1)).toBe(true);
+    expect(calls.canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
   });
 
   it('falls back to the default decode where the options are not understood', async () => {
@@ -116,7 +116,7 @@ describe('browserCodec', () => {
     expect(canvas?.converted).toEqual({ type: 'image/jpeg', quality: 0.6 });
     expect(canvas?.put?.width).toBe(4);
     expect(canvas?.put?.data).not.toBe(data);
-    expect(canvas && canvas.width * canvas.height).toBeLessThanOrEqual(1);
+    expect(canvas).toMatchObject({ width: 0, height: 0 });
   });
 
   it('throws, so the engine leaves the image alone, when the browser will not write JPEG', async () => {

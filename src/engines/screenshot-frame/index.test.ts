@@ -352,7 +352,8 @@ describe('drawFrame', () => {
     const painted: Rect[] = [];
     drawFrame(context, plan, { bodyColor: '#cccccc' }, (_c, rect) => painted.push(rect), factory);
     expect(factory.made).toHaveLength(1);
-    expect(factory.made[0]?.width).toBe(1);
+    expect(factory.made[0]?.width).toBe(0);
+    expect(factory.made[0]?.height).toBe(0);
     const rows = calls.filter((call) => call.name === 'drawImage');
     expect(rows).toHaveLength(Math.round(plan.layout.laptop?.lidHeight ?? 0));
     const widths = rows.map((call) => call.args[7] as number);

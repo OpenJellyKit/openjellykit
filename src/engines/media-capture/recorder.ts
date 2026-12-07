@@ -1,6 +1,7 @@
 import { ToolError } from '@/lib/errors';
 import {
   SNIFF_BYTES,
+  containerOf,
   settleFormat,
   type Container,
   type RecordingFormat,
@@ -80,6 +81,11 @@ export type RecorderOptions = {
   format?: RecordingFormat | null;
   /** How often the browser hands over data. Also how far past `maxBytes` a recording can run. */
   timesliceMs?: number;
+  /**
+   * Pass `timesliceMs` even on Safari/WebKit MP4 recordings, where timeslicing is omitted by
+   * default to avoid corrupt/fragmented MP4 files.
+   */
+  forceTimeslice?: boolean;
   /** Stop cleanly, keeping what was recorded, once this many bytes have arrived. */
   maxBytes?: number;
   /** Stop cleanly, keeping what was recorded, after this much recording time. */
@@ -95,6 +101,8 @@ export type RecorderOptions = {
   /** Called after every change of state and every chunk, for a display to refresh. */
   onChange?: () => void;
   now?: () => number;
+  /** Override for `navigator.userAgent`, for tests. */
+  userAgent?: string;
   createRecorder?: MediaRecorderFactory;
   timers?: {
     setInterval: (callback: () => void, ms: number) => unknown;
@@ -108,8 +116,8 @@ export type RecorderController = {
   elapsedMs(): number;
   bytes(): number;
   start(): void;
-  pause(): void;
-  resume(): void;
+  pause(): boolean;
+  resume(): boolean;
   /** Ends the recording; `done` resolves with it. */
   stop(): void;
   /** Resolves once, when the recording has ended for any reason. Never rejects. */
@@ -117,6 +125,7 @@ export type RecorderController = {
 };
 
 const TICK_MS = 250;
+const DEFAULT_TIMESLICE_MS = 1000;
 
 /**
  * How long to wait for the browser's stop event after asking it to stop.
@@ -124,6 +133,38 @@ const TICK_MS = 250;
  * rather than left hanging.
  */
 export const STOP_GRACE_MS = 4000;
+
+/**
+ * True when `userAgent` is Safari or any iOS/iPadOS WebKit browser (all browsers on iOS use
+ * WebKit's MediaRecorder).
+ */
+export function isWebKitUserAgent(
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+): boolean {
+  if (!userAgent) return false;
+  if (/\b(iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS)\b/i.test(userAgent)) return true;
+  return (
+    /AppleWebKit\//i.test(userAgent) &&
+    !/\b(Chrome|HeadlessChrome|Chromium|Edg|OPR|Android|Firefox)\b/i.test(userAgent)
+  );
+}
+
+/**
+ * Safari/WebKit's MediaRecorder produces corrupt/fragmented MP4 files when started with a
+ * `timeslice`. Omit `timeslice` for MP4/M4A/AAC (and empty mimeType, where Safari defaults to MP4)
+ * recordings on Safari/WebKit while keeping it for WebM/Chrome/Firefox.
+ */
+export function shouldOmitTimeslice(mimeType: string, userAgent?: string): boolean {
+  if (!isWebKitUserAgent(userAgent)) return false;
+  const lower = mimeType.trim().toLowerCase();
+  return (
+    !lower ||
+    lower.includes('mp4') ||
+    lower.includes('m4a') ||
+    lower.includes('aac') ||
+    containerOf(lower) === 'mp4'
+  );
+}
 
 function browserRecorder(stream: MediaStream, options: MediaRecorderOptions): MediaRecorderLike {
   return new MediaRecorder(stream, options) as unknown as MediaRecorderLike;
@@ -265,19 +306,30 @@ export function createRecorder(stream: MediaStream, options: RecorderOptions): R
     );
   };
 
+  let pauseSupported =
+    typeof recorder.pause === 'function' && typeof recorder.resume === 'function';
+  const recorderState = (): MediaRecorderLike['state'] => recorder.state;
+
   return {
     get state() {
       return state;
     },
     get canPause() {
-      return typeof recorder.pause === 'function' && typeof recorder.resume === 'function';
+      return pauseSupported;
     },
     elapsedMs: () => clock.read(now()),
     bytes: () => size,
     start() {
       if (state !== 'idle') return;
+      const effectiveMime = recorder.mimeType || options.format?.mimeType || '';
+      const omitTimeslice =
+        !options.forceTimeslice && shouldOmitTimeslice(effectiveMime, options.userAgent);
       try {
-        recorder.start(options.timesliceMs ?? 1000);
+        if (omitTimeslice) {
+          recorder.start();
+        } else {
+          recorder.start(options.timesliceMs ?? DEFAULT_TIMESLICE_MS);
+        }
       } catch (error) {
         throw new ToolError(s.cannotRecord, { detail: s.cannotRecordHint, cause: error });
       }
@@ -292,18 +344,57 @@ export function createRecorder(stream: MediaStream, options: RecorderOptions): R
       changed();
     },
     pause() {
-      if (state !== 'recording' || typeof recorder.pause !== 'function') return;
-      recorder.pause();
+      if (!pauseSupported || state !== 'recording' || typeof recorder.pause !== 'function') {
+        return false;
+      }
+      if (recorderState() !== 'recording') return false;
+      try {
+        recorder.pause();
+      } catch {
+        // Browsers that expose pause() but refuse it at runtime (older Safari/iOS WebKit) must not
+        // corrupt the ongoing recording or elapsed clock; report pause as unsupported instead.
+        pauseSupported = false;
+        changed();
+        return false;
+      }
+      if (recorderState() !== 'paused') {
+        pauseSupported = false;
+        changed();
+        return false;
+      }
       clock.pause(now());
       state = 'paused';
       changed();
+      return true;
     },
     resume() {
-      if (state !== 'paused' || typeof recorder.resume !== 'function') return;
-      recorder.resume();
+      if (state !== 'paused' || typeof recorder.resume !== 'function') return false;
+      const current = recorderState();
+      if (current !== 'paused') {
+        if (current === 'recording') {
+          clock.resume(now());
+          state = 'recording';
+          changed();
+          return true;
+        }
+        return false;
+      }
+      try {
+        recorder.resume();
+      } catch {
+        pauseSupported = false;
+        changed();
+        return false;
+      }
+      if (recorderState() !== 'recording') {
+        pauseSupported = false;
+        changed();
+        return false;
+      }
       clock.resume(now());
       state = 'recording';
       changed();
+      return true;
     },
     stop() {
       finish('user');

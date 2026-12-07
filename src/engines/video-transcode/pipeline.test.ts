@@ -26,7 +26,7 @@ import {
 } from './index';
 import { probeCapabilities } from './capabilities';
 import { s } from './strings';
-import { encodeAudio, encodeVideo } from './transcode';
+import { encodeAudio, encodeVideo, FramePainter, MAX_QUEUE, waitForQueue } from './transcode';
 
 /* ------------------------------------------------------------------ decode order */
 
@@ -327,7 +327,7 @@ class FakeChunk {
 }
 
 /** Outputs in order, each after `delay` ms, through a chain so a slow one holds back the rest. */
-class FakeCodec<Out> {
+class FakeCodec<Out> extends EventTarget {
   state = 'unconfigured';
   queue = 0;
   private chain: Promise<void> = Promise.resolve();
@@ -337,6 +337,7 @@ class FakeCodec<Out> {
     private readonly onOutput: (out: Out) => void,
     private readonly onError: (error: Error) => void,
   ) {
+    super();
     codecs.open.add(this);
   }
   configure() {
@@ -350,6 +351,7 @@ class FakeCodec<Out> {
     this.chain = this.chain.then(async () => {
       if (b.delay) await new Promise((resolve) => setTimeout(resolve, b.delay));
       this.queue -= 1;
+      this.dispatchEvent(new Event('dequeue'));
       if (this.state !== 'configured') return;
       this.outputs += 1;
       if (b.failAt === this.outputs) {
@@ -742,5 +744,243 @@ describe('proving an encoder before relying on it', () => {
     const working = await probeCapabilities(demuxed.facts, request);
     expect(working.encodeVideo.avc?.codec).toMatch(/^avc1\./);
     expect(working.encoderFailedTest).toBeUndefined();
+  });
+});
+
+/* ------------------------------------------------------------------ dequeue backpressure & cleanup */
+
+describe('event-driven dequeue backpressure and cleanup', () => {
+  it('returns immediately when queueSize is below maxQueue without attaching listeners', async () => {
+    const addSpy = vi.fn();
+    const codec = {
+      state: 'configured',
+      encodeQueueSize: MAX_QUEUE - 1,
+      addEventListener: addSpy,
+      removeEventListener: vi.fn(),
+    };
+    await waitForQueue(codec, MAX_QUEUE, () => null);
+    expect(addSpy).not.toHaveBeenCalled();
+  });
+
+  it('wakes immediately on a once dequeue event instead of polling timers', async () => {
+    vi.useFakeTimers();
+    const target = new EventTarget();
+    const addSpy = vi.spyOn(target, 'addEventListener');
+    const removeSpy = vi.spyOn(target, 'removeEventListener');
+    const codec = Object.assign(target, { state: 'configured', encodeQueueSize: MAX_QUEUE });
+
+    let done = false;
+    // Huge fallback timeout proves wake-up comes purely from 'dequeue', not a polling timer.
+    const pending = waitForQueue(codec, MAX_QUEUE, () => null, undefined, 10_000).then(() => {
+      done = true;
+    });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    expect(addSpy).toHaveBeenCalledWith('dequeue', expect.any(Function), { once: true });
+
+    codec.encodeQueueSize = MAX_QUEUE - 1;
+    codec.dispatchEvent(new Event('dequeue'));
+    await pending;
+    expect(done).toBe(true);
+    expect(removeSpy).toHaveBeenCalledWith('dequeue', expect.any(Function));
+  });
+
+  it('falls back cleanly when a browser misses a dequeue event', async () => {
+    vi.useFakeTimers();
+    const codec = { state: 'configured', decodeQueueSize: MAX_QUEUE };
+    let done = false;
+    const pending = waitForQueue(codec, MAX_QUEUE, () => null, undefined, 25).then(() => {
+      done = true;
+    });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    codec.decodeQueueSize = 0;
+    await vi.advanceTimersByTimeAsync(25);
+    await pending;
+    expect(done).toBe(true);
+  });
+
+  it('rejects immediately if already failed or aborted, or when aborted while waiting', async () => {
+    const boom = new Error('encoder failed');
+    const codec = Object.assign(new EventTarget(), {
+      state: 'configured',
+      encodeQueueSize: MAX_QUEUE,
+    });
+    await expect(waitForQueue(codec, MAX_QUEUE, () => boom)).rejects.toBe(boom);
+
+    const already = new AbortController();
+    already.abort(new DOMException('cancelled', 'AbortError'));
+    await expect(waitForQueue(codec, MAX_QUEUE, () => null, already.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const waiting = waitForQueue(codec, MAX_QUEUE, () => null, controller.signal, 10_000);
+    controller.abort(new DOMException('stopped', 'AbortError'));
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('wakes immediately on written notification when an encoder resolves flush before its last output', async () => {
+    vi.useFakeTimers();
+    let releaseLastOutput: (() => void) | null = null;
+    class LateOutputEncoder extends EventTarget {
+      state = 'unconfigured';
+      encodeQueueSize = 0;
+      private pending: Array<{ timestamp: number; duration: number; key: boolean }> = [];
+      constructor(
+        private readonly init: {
+          output: (c: FakeChunk, meta: unknown) => void;
+          error: (e: Error) => void;
+        },
+      ) {
+        super();
+      }
+      configure() {
+        this.state = 'configured';
+      }
+      encode(frame: FakeFrame, opts: { keyFrame?: boolean } = {}) {
+        this.pending.push({
+          timestamp: frame.timestamp,
+          duration: frame.duration ?? 33_333,
+          key: !!opts.keyFrame,
+        });
+      }
+      async flush() {
+        const last = this.pending.pop();
+        this.pending.forEach((entry, index) => {
+          this.init.output(
+            new FakeChunk({
+              type: entry.key ? 'key' : 'delta',
+              timestamp: entry.timestamp,
+              duration: entry.duration,
+              data: frameBytes(index, entry.key),
+            }),
+            index === 0 ? { decoderConfig: AVC_CONFIG } : {},
+          );
+        });
+        // Flush resolves BEFORE the final frame's output callback runs.
+        releaseLastOutput = () => {
+          if (!last) return;
+          this.init.output(
+            new FakeChunk({
+              type: last.key ? 'key' : 'delta',
+              timestamp: last.timestamp,
+              duration: last.duration,
+              data: frameBytes(this.pending.length, last.key),
+            }),
+            this.pending.length === 0 ? { decoderConfig: AVC_CONFIG } : {},
+          );
+        };
+      }
+      close() {
+        this.state = 'closed';
+      }
+    }
+    vi.stubGlobal('VideoEncoder', LateOutputEncoder);
+    const { bytes, demuxed, plan } = await exactCut();
+    const track = demuxed.video;
+    if (!track) throw new Error('no video');
+    const sink = await createSink('mp4', { codec: 'avc', width: 320, height: 240 }, null);
+    let finished = false;
+    const job = encodeVideo(
+      { kind: 'samples', source: bytesSource(bytes), facts: demuxed.facts, track },
+      plan,
+      sink,
+      () => undefined,
+    ).then((shift) => {
+      finished = true;
+      return shift;
+    });
+
+    // Wait until flush has settled and encodeVideo is waiting for the last output.
+    await vi.waitFor(() => expect(releaseLastOutput).not.toBeNull());
+    expect(finished).toBe(false);
+    // Delivering the last output wakes waitForWritten immediately with zero timer advancement.
+    releaseLastOutput!();
+    await job;
+    expect(finished).toBe(true);
+    const out = await demux(bytesSource(join(sink.finish())));
+    expect(out.video?.table.count).toBe(30);
+  });
+
+  it('releases FramePainter OffscreenCanvas dimensions in finally on success and failure', async () => {
+    const canvases: Array<{ width: number; height: number }> = [];
+    class FakeOffscreenCanvas {
+      constructor(
+        public width: number,
+        public height: number,
+      ) {
+        canvases.push(this);
+      }
+      getContext() {
+        return {
+          fillStyle: '',
+          setTransform: () => undefined,
+          fillRect: () => undefined,
+          drawImage: () => undefined,
+        };
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+
+    // Direct FramePainter.dispose() check.
+    const direct = new FramePainter(
+      {
+        sx: 0,
+        sy: 0,
+        sw: 320,
+        sh: 240,
+        dw: 160,
+        dh: 120,
+        matrix: [1, 0, 0, 1, 0, 0],
+        width: 160,
+        height: 120,
+      },
+      320,
+      240,
+    );
+    expect(canvases[0]).toMatchObject({ width: 160, height: 120 });
+    direct.dispose();
+    expect(canvases[0]).toMatchObject({ width: 0, height: 0 });
+
+    // Resized encodeVideo creates a FramePainter and must release its OffscreenCanvas in finally.
+    const { bytes, demuxed } = await exactCut();
+    const resized = planJob(
+      demuxed.facts,
+      makeRequest({ start: 0.5, end: 1.5, cut: 'exact', size: { width: 160, height: 120 } }),
+      CAPS,
+    );
+    expect(resized.video.mode).toBe('encode');
+    const track = demuxed.video;
+    if (!track) throw new Error('no video');
+    await encodeVideo(
+      { kind: 'samples', source: bytesSource(bytes), facts: demuxed.facts, track },
+      resized,
+      await createSink('mp4', { codec: 'avc', width: 160, height: 120 }, null),
+      () => undefined,
+    );
+    expect(canvases.length).toBeGreaterThanOrEqual(2);
+    for (const c of canvases) {
+      expect(c.width).toBe(0);
+      expect(c.height).toBe(0);
+    }
+
+    // Even when encoding fails mid-way, the OffscreenCanvas is still released.
+    const beforeFail = canvases.length;
+    codecs.encoder = { failAt: 2 };
+    await expect(
+      encodeVideo(
+        { kind: 'samples', source: bytesSource(bytes), facts: demuxed.facts, track },
+        resized,
+        await createSink('mp4', { codec: 'avc', width: 160, height: 120 }, null),
+        () => undefined,
+      ),
+    ).rejects.toThrow(s.encodeFailed);
+    expect(canvases.length).toBe(beforeFail + 1);
+    for (const c of canvases) {
+      expect(c.width).toBe(0);
+      expect(c.height).toBe(0);
+    }
   });
 });

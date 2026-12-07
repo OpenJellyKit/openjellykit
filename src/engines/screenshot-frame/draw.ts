@@ -1,4 +1,4 @@
-import { createCanvas, type CanvasLike } from '@/lib/files';
+import { createCanvas, releaseCanvas, type CanvasLike } from '@/lib/files';
 import { code } from '@/lib/strings';
 import { lidRow, type Circle, type FramePlan, type Rect } from './layout';
 import { fitText } from './text';
@@ -402,8 +402,7 @@ function drawLaptop(
       );
     }
   } finally {
-    flat.width = 1;
-    flat.height = 1;
+    releaseCanvas(flat);
   }
 }
 

@@ -27,6 +27,20 @@ export function createCanvas(width: number, height: number): CanvasLike {
   return canvas;
 }
 
+/**
+ * Resets a canvas to 0 × 0 so GPU/WebKit backing stores (IOSurfaces) are freed immediately
+ * instead of waiting for garbage collection. Safe to call with null or undefined.
+ */
+export function releaseCanvas(canvas: CanvasLike | null | undefined): void {
+  if (!canvas) return;
+  try {
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // Already detached or read-only in a test stub.
+  }
+}
+
 export function context2d(
   canvas: CanvasLike,
 ): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D {
@@ -80,8 +94,9 @@ export function assertCanvasTrustworthy(make: (w: number, h: number) => CanvasLi
   if (readbackTrusted) return;
   const expected = probePattern();
   let actual: Uint8ClampedArray;
+  let canvas: CanvasLike | null = null;
   try {
-    const canvas = make(PROBE_SIDE, PROBE_SIDE);
+    canvas = make(PROBE_SIDE, PROBE_SIDE);
     const context = context2d(canvas);
     const drawn = context.createImageData(PROBE_SIDE, PROBE_SIDE);
     drawn.data.set(expected);
@@ -90,6 +105,8 @@ export function assertCanvasTrustworthy(make: (w: number, h: number) => CanvasLi
   } catch {
     // Nothing to compare (no canvas here): the encode that follows reports its own failure.
     return;
+  } finally {
+    releaseCanvas(canvas);
   }
   if (readbackAltered(expected, actual)) {
     throw new ToolError(s.canvasAltered, { detail: s.canvasAlteredDetail });
@@ -129,6 +146,42 @@ export async function canvasToBlob(
 /** Browsers refuse canvases beyond roughly these limits. */
 export const MAX_CANVAS_SIDE = 16_384;
 export const MAX_CANVAS_AREA = 268_000_000;
+/** iOS Safari's canvas area cap (4096 × 4096). A bigger canvas silently draws nothing there. */
+export const SMALL_CANVAS_PIXELS = 4096 * 4096;
+/** Elsewhere the canvas itself allows far more; this bounds memory (about 400 MB of RGBA). */
+export const LARGE_CANVAS_PIXELS = 100_000_000;
+
+let canvasPixels: number | undefined;
+
+/** Whether a canvas just over iOS Safari's cap really holds a pixel at its far corner. */
+function probeLargeCanvas(): boolean {
+  const side = 4097;
+  let canvas: CanvasLike | null = null;
+  try {
+    canvas = createCanvas(side, side);
+    const context = canvas.getContext('2d') as
+      CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    if (!context) return false;
+    context.fillStyle = '#000';
+    context.fillRect(side - 1, side - 1, 1, 1);
+    return context.getImageData(side - 1, side - 1, 1, 1).data[3] === 255;
+  } catch {
+    return false;
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
+/** Most pixels this browser can draw on one canvas: detected once, never assumed. */
+export function maxCanvasPixels(): number {
+  canvasPixels ??= probeLargeCanvas() ? LARGE_CANVAS_PIXELS : SMALL_CANVAS_PIXELS;
+  return canvasPixels;
+}
+
+/** For tests: forget a remembered canvas pixel cap probe. */
+export function resetCanvasPixels(): void {
+  canvasPixels = undefined;
+}
 
 type PixelSize = { width: number; height: number };
 
@@ -145,7 +198,7 @@ export function halvingSteps(from: PixelSize, to: PixelSize): PixelSize[] {
 }
 
 /** The largest canvas iOS Safari draws on (4096 × 4096 pixels). */
-const STEP_PIXELS = 4096 * 4096;
+const STEP_PIXELS = SMALL_CANVAS_PIXELS;
 
 function halvings(from: PixelSize, to: PixelSize): PixelSize[] {
   const steps: PixelSize[] = [];
@@ -192,26 +245,28 @@ export function stepDown(
   let image: CanvasImageSource = source;
   let made: CanvasLike | null = null;
   for (const step of steps) {
-    const canvas = createCanvas(step.width, step.height);
-    const context = context2d(canvas);
-    context.imageSmoothingEnabled = true;
-    // Intermediate 2x halvings should average 2x2 blocks cleanly rather than apply
-    // sharpening bicubic lobes (WebKitGTK Skia's 'high' uses Catmull-Rom, whose
-    // negative lobes compound ringing across multiple halvings). The final draw
-    // still uses 'high'.
-    context.imageSmoothingQuality = 'medium';
-    context.drawImage(image, 0, 0, step.width, step.height);
-    if (made) shrinkCanvas(made);
+    let canvas: CanvasLike | null = null;
+    try {
+      canvas = createCanvas(step.width, step.height);
+      const context = context2d(canvas);
+      context.imageSmoothingEnabled = true;
+      // Intermediate 2x halvings should average 2x2 blocks cleanly rather than apply
+      // sharpening bicubic lobes (WebKitGTK Skia's 'high' uses Catmull-Rom, whose
+      // negative lobes compound ringing across multiple halvings). The final draw
+      // still uses 'high'.
+      context.imageSmoothingQuality = 'medium';
+      context.drawImage(image, 0, 0, step.width, step.height);
+    } catch (error) {
+      releaseCanvas(canvas);
+      releaseCanvas(made);
+      throw error;
+    }
+    releaseCanvas(made);
     made = canvas;
     image = canvas;
   }
   const last = made;
-  return { image, release: () => (last ? shrinkCanvas(last) : undefined) };
-}
-
-function shrinkCanvas(canvas: CanvasLike): void {
-  canvas.width = 1;
-  canvas.height = 1;
+  return { image, release: () => releaseCanvas(last) };
 }
 
 /**
@@ -255,17 +310,23 @@ export function renderScaled(
 ): CanvasLike {
   const w = Math.max(1, Math.round(width));
   const h = Math.max(1, Math.round(height));
-  if (w > MAX_CANVAS_SIDE || h > MAX_CANVAS_SIDE || w * h > MAX_CANVAS_AREA) {
+  const maxArea = Math.min(MAX_CANVAS_AREA, maxCanvasPixels());
+  if (w > MAX_CANVAS_SIDE || h > MAX_CANVAS_SIDE || w * h > maxArea) {
     throw new ToolError(s.canvasTooLarge, {
       detail: s.canvasLimit(MAX_CANVAS_SIDE),
     });
   }
   const canvas = createCanvas(w, h);
-  const context = context2d(canvas);
-  if (options.background) {
-    context.fillStyle = options.background;
-    context.fillRect(0, 0, w, h);
+  try {
+    const context = context2d(canvas);
+    if (options.background) {
+      context.fillStyle = options.background;
+      context.fillRect(0, 0, w, h);
+    }
+    drawSmooth(context, source, 0, 0, w, h);
+    return canvas;
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
   }
-  drawSmooth(context, source, 0, 0, w, h);
-  return canvas;
 }

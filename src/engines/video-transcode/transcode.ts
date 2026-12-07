@@ -54,6 +54,83 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Safety wake-up in case a browser drops a `dequeue` event on error/close or lacks EventTarget. */
+const DEQUEUE_FALLBACK_MS = 50;
+
+/** A WebCodecs encoder or decoder whose pending queue can be awaited via `'dequeue'`. */
+export type QueueCodec = {
+  readonly state?: string;
+  readonly encodeQueueSize?: number;
+  readonly decodeQueueSize?: number;
+  addEventListener?(type: 'dequeue', listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener?(type: 'dequeue', listener: () => void): void;
+};
+
+function queueSizeOf(codec: QueueCodec): number {
+  if (typeof codec.encodeQueueSize === 'number') return codec.encodeQueueSize;
+  if (typeof codec.decodeQueueSize === 'number') return codec.decodeQueueSize;
+  return 0;
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException('The operation was aborted.', 'AbortError');
+}
+
+/**
+ * Waits until `codec`'s pending queue drops below `maxQueue`, using the codec's `'dequeue'` event
+ * rather than polling timers. Rejects immediately if `checkFailed()` is truthy or `signal` aborts,
+ * and falls back to a bounded safety timer if a browser misses a `'dequeue'` event.
+ */
+export async function waitForQueue(
+  codec: QueueCodec,
+  maxQueue: number,
+  checkFailed: () => unknown,
+  signal?: AbortSignal,
+  fallbackMs = DEQUEUE_FALLBACK_MS,
+): Promise<void> {
+  const throwIfStopped = () => {
+    if (signal?.aborted) throw abortReason(signal);
+    const error = checkFailed();
+    if (error) throw error;
+  };
+
+  throwIfStopped();
+  while (queueSizeOf(codec) >= maxQueue) {
+    if (codec.state === 'closed') {
+      throwIfStopped();
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        codec.removeEventListener?.('dequeue', onWake);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onWake = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(signal ? abortReason(signal) : new DOMException('Aborted', 'AbortError'));
+      };
+      const timer = setTimeout(onWake, fallbackMs);
+      codec.addEventListener?.('dequeue', onWake, { once: true });
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) onAbort();
+      else if (checkFailed() || queueSizeOf(codec) < maxQueue || codec.state === 'closed') onWake();
+    });
+    throwIfStopped();
+  }
+}
+
 /**
  * Waits until `ready()` holds, polling briefly: dequeue events are not in every browser. Returns
  * early once `failed()` is truthy, or after `maxMs`.
@@ -114,7 +191,10 @@ export class FramePainter {
   ) {
     this.canvas = new OffscreenCanvas(transform.width, transform.height);
     const context = this.canvas.getContext('2d', { alpha: false });
-    if (!context) throw new ToolError(s.encodeFailed, { detail: s.encodeFailedDetail });
+    if (!context) {
+      this.dispose();
+      throw new ToolError(s.encodeFailed, { detail: s.encodeFailedDetail });
+    }
     this.context = context;
   }
 
@@ -143,6 +223,12 @@ export class FramePainter {
       }
     }
     return new VideoFrame(this.canvas, { timestamp, duration });
+  }
+
+  /** Releases the OffscreenCanvas backing store immediately rather than waiting for GC. */
+  dispose(): void {
+    this.canvas.width = 0;
+    this.canvas.height = 0;
   }
 }
 
@@ -195,10 +281,21 @@ export async function encodeVideo(
   let decodeFailure: unknown = null;
   let decoder: VideoDecoder | null = null;
   let encoder: VideoEncoder | null = null;
+  let painter: FramePainter | null = null;
+  const stop = new AbortController();
+  const fail = (error: unknown) => {
+    failure ??= error;
+    stop.abort(failure);
+  };
+  const failDecode = (error: unknown) => {
+    decodeFailure ??= error;
+    stop.abort(decodeFailure);
+  };
   const watchdog = new Watchdog(
     () => {
       release(decoder);
       release(encoder);
+      stop.abort(watchdog.stalled ?? undefined);
     },
     options.stallSeconds,
     options.clock,
@@ -220,6 +317,31 @@ export async function encodeVideo(
       : null;
   let encoded = 0;
   let written = 0;
+  let onWritten: (() => void) | null = null;
+  const notifyWritten = () => {
+    onWritten?.();
+  };
+  const waitForWritten = (maxMs = 1000): Promise<void> => {
+    if (written >= encoded || failed()) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (onWritten === check) onWritten = null;
+        stop.signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const check = () => {
+        if (written >= encoded || failed()) done();
+      };
+      const timer = setTimeout(done, maxMs);
+      onWritten = check;
+      stop.signal.addEventListener('abort', done, { once: true });
+      check();
+    });
+  };
 
   try {
     const videoEncoder = new VideoEncoder({
@@ -248,12 +370,13 @@ export async function encodeVideo(
               payload.config,
             );
           written += 1;
+          notifyWritten();
         } catch (error) {
-          failure ??= error;
+          fail(error);
         }
       },
       error: (error) => {
-        failure ??= error;
+        fail(error);
       },
     });
     encoder = videoEncoder;
@@ -287,7 +410,7 @@ export async function encodeVideo(
       width: vplan.width,
       height: vplan.height,
     };
-    let painter: FramePainter | null = vplan.transform
+    painter = vplan.transform
       ? new FramePainter(vplan.transform, coded.width, coded.height, vplan.overlays)
       : null;
     let lastKey = -Infinity;
@@ -340,7 +463,11 @@ export async function encodeVideo(
 
     if (input.kind === 'page') {
       for (;;) {
-        await until(() => videoEncoder.encodeQueueSize < MAX_QUEUE, failed);
+        try {
+          await waitForQueue(videoEncoder, MAX_QUEUE, failed, stop.signal);
+        } catch {
+          break;
+        }
         if (failed()) break;
         const next = await watchdog.guard(input.nextFrame());
         watchdog.beat();
@@ -348,7 +475,7 @@ export async function encodeVideo(
         try {
           if (!failed()) place(next.bitmap, next.time, next.duration);
         } catch (error) {
-          failure ??= error;
+          fail(error);
         } finally {
           next.bitmap.close();
         }
@@ -362,13 +489,13 @@ export async function encodeVideo(
           try {
             if (!failed()) place(frame, frame.timestamp / 1e6, (frame.duration ?? 0) / 1e6);
           } catch (error) {
-            failure ??= error;
+            fail(error);
           } finally {
             frame.close();
           }
         },
         error: (error) => {
-          decodeFailure ??= error;
+          failDecode(error);
         },
       });
       decoder = videoDecoder;
@@ -382,11 +509,8 @@ export async function encodeVideo(
       const reader = new SampleReader(source);
       try {
         for (let i = range.first; i <= range.last; i += 1) {
-          await until(
-            () =>
-              videoDecoder.decodeQueueSize < MAX_QUEUE && videoEncoder.encodeQueueSize < MAX_QUEUE,
-            failed,
-          );
+          await waitForQueue(videoDecoder, MAX_QUEUE, failed, stop.signal);
+          await waitForQueue(videoEncoder, MAX_QUEUE, failed, stop.signal);
           if (failed()) break;
           const data = await watchdog.guard(reader.read(table.offset[i] ?? 0, table.size[i] ?? 0));
           videoDecoder.decode(
@@ -400,7 +524,7 @@ export async function encodeVideo(
         }
         if (!failed()) await watchdog.guard(videoDecoder.flush());
       } catch (error) {
-        if (!watchdog.stalled) decodeFailure ??= error;
+        if (!failed()) failDecode(error);
       } finally {
         release(videoDecoder);
       }
@@ -424,7 +548,12 @@ export async function encodeVideo(
               );
             },
             put: async (frame, time) => {
-              await until(() => videoEncoder.encodeQueueSize < MAX_QUEUE, failed);
+              try {
+                await waitForQueue(videoEncoder, MAX_QUEUE, failed, stop.signal);
+              } catch {
+                frame.close();
+                return;
+              }
               if (failed()) frame.close();
               else {
                 watchdog.beat();
@@ -435,7 +564,7 @@ export async function encodeVideo(
           }),
         );
       } catch (error) {
-        if (!watchdog.stalled) failure ??= error;
+        if (!watchdog.stalled) fail(error);
       }
     }
     try {
@@ -443,14 +572,15 @@ export async function encodeVideo(
         await watchdog.guard(videoEncoder.flush());
         // Every output is delivered before flush settles, in the specification; an engine that
         // settles first gets a moment for the rest, so none is lost from the file.
-        await watchdog.guard(until(() => written >= encoded, failed, 1000));
+        await watchdog.guard(waitForWritten(1000));
         order?.flush();
       }
     } catch (error) {
-      if (!watchdog.stalled) failure ??= error;
+      if (!watchdog.stalled) fail(error);
     }
   } finally {
     watchdog.dispose();
+    painter?.dispose();
     release(decoder);
     release(encoder);
   }
@@ -573,10 +703,16 @@ export async function encodeAudio(
   let written = 0;
   let decoder: AudioDecoder | null = null;
   let encoder: AudioEncoder | null = null;
+  const stop = new AbortController();
+  const fail = (error: unknown) => {
+    failure ??= error;
+    stop.abort(failure);
+  };
   const watchdog = new Watchdog(
     () => {
       release(decoder);
       release(encoder);
+      stop.abort(watchdog.stalled ?? undefined);
     },
     options.stallSeconds,
     options.clock,
@@ -594,11 +730,11 @@ export async function encodeAudio(
           sink.addAudio(data, written, duration, audioMeta(meta?.decoderConfig));
           written += duration;
         } catch (error) {
-          failure ??= error;
+          fail(error);
         }
       },
       error: (error) => {
-        failure ??= error;
+        fail(error);
       },
     });
     encoder = audioEncoder;
@@ -613,6 +749,7 @@ export async function encodeAudio(
       },
       options.shape ?? null,
       level,
+      stop.signal,
     );
   } catch (error) {
     thrown = error;
@@ -641,6 +778,7 @@ async function encodeAudioWith(
   onDecoder: (decoder: AudioDecoder) => void,
   shape: PassShape | null,
   level: LevelChange | null,
+  stopSignal: AbortSignal,
 ): Promise<void> {
   const aplan = plan.audio as AudioEncode;
   encoder.configure({
@@ -713,6 +851,15 @@ async function encodeAudioWith(
     /** Decodes the clip's packets, handing each piece of sound (cut to the clip) to `take`. */
     const decodeClip = async (take: (planes: Float32Array[], rate: number) => void) => {
       let decodeFailure: unknown = null;
+      const clipStop = new AbortController();
+      const onParentAbort = () => clipStop.abort(stopSignal.reason);
+      if (stopSignal.aborted) clipStop.abort(stopSignal.reason);
+      else stopSignal.addEventListener('abort', onParentAbort, { once: true });
+      const failDecode = (error: unknown) => {
+        decodeFailure ??= error;
+        clipStop.abort(decodeFailure);
+      };
+      const checkFailed = () => watchdog.stalled ?? encodeFailure() ?? decodeFailure;
       const decoder = new AudioDecoder({
         output: (data) => {
           watchdog.beat();
@@ -729,13 +876,13 @@ async function encodeAudioWith(
               data.sampleRate,
             );
           } catch (error) {
-            decodeFailure ??= error;
+            failDecode(error);
           } finally {
             data.close();
           }
         },
         error: (error) => {
-          decodeFailure ??= error;
+          failDecode(error);
         },
       });
       onDecoder(decoder);
@@ -749,12 +896,9 @@ async function encodeAudioWith(
       try {
         if (range) {
           for (let i = range.first; i <= range.last; i += 1) {
-            await until(
-              () =>
-                decoder.decodeQueueSize < MAX_QUEUE * 4 && encoder.encodeQueueSize < MAX_QUEUE * 4,
-              () => watchdog.stalled ?? encodeFailure() ?? decodeFailure,
-            );
-            if (watchdog.stalled || encodeFailure() || decodeFailure) break;
+            await waitForQueue(decoder, MAX_QUEUE * 4, checkFailed, clipStop.signal);
+            await waitForQueue(encoder, MAX_QUEUE * 4, checkFailed, clipStop.signal);
+            if (checkFailed()) break;
             const data = await watchdog.guard(
               reader.read(table.offset[i] ?? 0, table.size[i] ?? 0),
             );
@@ -768,12 +912,13 @@ async function encodeAudioWith(
             );
           }
         }
-        if (!watchdog.stalled && !encodeFailure() && !decodeFailure) {
+        if (!checkFailed()) {
           await watchdog.guard(decoder.flush());
         }
       } catch (error) {
-        if (!watchdog.stalled) decodeFailure ??= error;
+        if (!watchdog.stalled && !encodeFailure()) failDecode(error);
       } finally {
+        stopSignal.removeEventListener('abort', onParentAbort);
         release(decoder);
       }
       if (watchdog.stalled) return;

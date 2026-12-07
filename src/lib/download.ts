@@ -26,35 +26,91 @@ export function downloadFile(file: OutputFile): void {
   downloadBlob(file.blob, fileNameOf(file.name));
 }
 
+const YIELD_BYTES = 4 * 1024 * 1024;
+
+function yieldTurn(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /**
- * Packs files into one zip Blob. Already-compressed formats are stored rather
- * than deflated again, which keeps large media batches fast.
+ * Packs files into one zip Blob sequentially without spawning Web Workers or
+ * holding every input buffer in memory at once. Already-compressed formats are
+ * stored rather than deflated again, which keeps large media batches fast.
  */
 export async function zipFiles(
   files: OutputFile[],
   options: { signal?: AbortSignal } = {},
 ): Promise<Blob> {
-  const { zip } = await import('fflate');
+  options.signal?.throwIfAborted();
+  const { Zip, ZipDeflate, ZipPassThrough } = await import('fflate');
+  options.signal?.throwIfAborted();
   const names = uniqueNames(files.map((file) => file.name));
-  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = {};
+  const chunks: BlobPart[] = [];
+  let failure: Error | null = null;
+  const archive = new Zip((error, data) => {
+    if (error) {
+      failure ??= error;
+      return;
+    }
+    if (data.byteLength > 0) chunks.push(data as Uint8Array<ArrayBuffer>);
+  });
+
+  let bytesSinceYield = 0;
   for (const [index, file] of files.entries()) {
     options.signal?.throwIfAborted();
-    const bytes = new Uint8Array(await file.blob.arrayBuffer());
-    entries[names[index] ?? file.name] = [bytes, { level: isCompressed(file.name) ? 0 : 6 }];
+    if (index > 0) {
+      bytesSinceYield = 0;
+      await yieldTurn();
+      options.signal?.throwIfAborted();
+    }
+    const name = names[index] ?? file.name;
+    const entry = isCompressed(name)
+      ? new ZipPassThrough(name)
+      : new ZipDeflate(name, { level: 6 });
+    archive.add(entry);
+    if (failure) throw failure;
+
+    if (typeof file.blob.stream === 'function') {
+      const reader = file.blob.stream().getReader();
+      let finished = false;
+      try {
+        for (;;) {
+          options.signal?.throwIfAborted();
+          const { done, value } = await reader.read();
+          if (done) {
+            finished = true;
+            break;
+          }
+          options.signal?.throwIfAborted();
+          if (value && value.byteLength > 0) {
+            entry.push(value, false);
+            if (failure) throw failure;
+            bytesSinceYield += value.byteLength;
+            if (bytesSinceYield >= YIELD_BYTES) {
+              bytesSinceYield = 0;
+              await yieldTurn();
+              options.signal?.throwIfAborted();
+            }
+          }
+        }
+      } finally {
+        if (!finished) await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+      }
+      entry.push(new Uint8Array(0), true);
+      if (failure) throw failure;
+    } else {
+      const bytes = new Uint8Array(await file.blob.arrayBuffer());
+      options.signal?.throwIfAborted();
+      entry.push(bytes, true);
+      if (failure) throw failure;
+    }
   }
+
   options.signal?.throwIfAborted();
-  const packed = await new Promise<Uint8Array>((resolve, reject) => {
-    const stop = zip(entries, (error, data) => (error ? reject(error) : resolve(data)));
-    options.signal?.addEventListener(
-      'abort',
-      () => {
-        stop();
-        reject(new DOMException('Cancelled', 'AbortError'));
-      },
-      { once: true },
-    );
-  });
-  return new Blob([packed as Uint8Array<ArrayBuffer>], { type: 'application/zip' });
+  archive.end();
+  if (failure) throw failure;
+  return new Blob(chunks, { type: 'application/zip' });
 }
 
 export async function downloadZip(files: OutputFile[], zipName: string): Promise<void> {

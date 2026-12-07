@@ -1,21 +1,27 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolError } from './errors';
 import {
   assertCanvasTrustworthy,
-  type CanvasLike,
-  halvingSteps,
-  PROBE_SIDE,
-  probePattern,
-  readbackAltered,
-  resetCanvasTrust,
-  startsAs,
   baseName,
+  type CanvasLike,
   dataUrlToBlob,
   extensionOf,
   fileNameOf,
+  halvingSteps,
+  LARGE_CANVAS_PIXELS,
   matchesAccept,
+  maxCanvasPixels,
   mimeFromName,
+  PROBE_SIDE,
+  probePattern,
+  readbackAltered,
+  releaseCanvas,
+  renderScaled,
   replaceExtension,
+  resetCanvasPixels,
+  resetCanvasTrust,
+  SMALL_CANVAS_PIXELS,
+  startsAs,
   uniqueNames,
   withSuffix,
 } from './files';
@@ -319,5 +325,91 @@ describe('startsAs', () => {
     expect(startsAs('image/jpeg', png)).toBe(false);
     expect(startsAs('image/png', jpeg)).toBe(false);
     expect(startsAs('image/webp', new Uint8Array())).toBe(false);
+  });
+});
+
+describe('releaseCanvas and maxCanvasPixels', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetCanvasPixels();
+  });
+
+  it('zeros canvas dimensions safely and ignores null, undefined and read-only stubs', () => {
+    const canvas = { width: 800, height: 600 } as unknown as CanvasLike;
+    releaseCanvas(canvas);
+    expect(canvas.width).toBe(0);
+    expect(canvas.height).toBe(0);
+    expect(() => releaseCanvas(null)).not.toThrow();
+    expect(() => releaseCanvas(undefined)).not.toThrow();
+    const readOnly = Object.freeze({ width: 10, height: 10 }) as unknown as CanvasLike;
+    expect(() => releaseCanvas(readOnly)).not.toThrow();
+  });
+
+  it('caches the 100 MP desktop cap when a 4097 × 4097 canvas holds a drawn pixel, releasing the probe', () => {
+    const created: { width: number; height: number }[] = [];
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        constructor(
+          public width: number,
+          public height: number,
+        ) {
+          created.push(this);
+        }
+        getContext() {
+          let drawn = false;
+          return {
+            fillStyle: '',
+            fillRect: () => {
+              drawn = true;
+            },
+            getImageData: () => ({
+              data: new Uint8ClampedArray([0, 0, 0, drawn ? 255 : 0]),
+            }),
+          };
+        }
+      },
+    );
+    resetCanvasPixels();
+    expect(maxCanvasPixels()).toBe(LARGE_CANVAS_PIXELS);
+    expect(maxCanvasPixels()).toBe(LARGE_CANVAS_PIXELS);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ width: 0, height: 0 });
+  });
+
+  it('caps at 16.7 MP when the 4097 × 4097 probe reads back blank (iOS Safari) and enforces it in renderScaled', () => {
+    const created: { width: number; height: number }[] = [];
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        constructor(
+          public width: number,
+          public height: number,
+        ) {
+          created.push(this);
+        }
+        getContext() {
+          return {
+            fillStyle: '',
+            fillRect: () => undefined,
+            getImageData: () => ({ data: new Uint8ClampedArray([0, 0, 0, 0]) }),
+            getTransform: () => ({ a: 1, b: 0, c: 0, d: 1 }),
+            drawImage: () => undefined,
+          };
+        }
+      },
+    );
+    resetCanvasPixels();
+    expect(maxCanvasPixels()).toBe(SMALL_CANVAS_PIXELS);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ width: 0, height: 0 });
+
+    const fakeSource = { width: 5000, height: 4000 } as unknown as CanvasImageSource;
+    expect(() => renderScaled(fakeSource, 5000, 4000)).toThrow(ToolError);
+    // No 5000 × 4000 canvas was allocated past the probe.
+    expect(created).toHaveLength(1);
+    // A canvas within the 4096 × 4096 budget still renders cleanly.
+    const ok = renderScaled(fakeSource, 4096, 4096);
+    expect([ok.width, ok.height]).toEqual([4096, 4096]);
   });
 });

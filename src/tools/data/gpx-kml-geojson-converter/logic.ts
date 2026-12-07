@@ -1,3 +1,4 @@
+import { parseXml, type XmlElement } from '@/engines/xml-markup';
 import { ToolError } from '@/lib/errors';
 import type { Options, OutputFormat, PrecisionChoice } from './options';
 import { s } from './strings';
@@ -285,26 +286,76 @@ function textProp(value: unknown): string | undefined {
   return undefined;
 }
 
-async function parseXmlDocument(text: string): Promise<Record<string, unknown>> {
-  const { XMLParser, XMLValidator } = await import('fast-xml-parser');
-  const valid = XMLValidator.validate(text);
-  if (valid !== true) {
+const XML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+const XML_ENTITY_RE = /&(?:#(\d+)|#x([0-9a-fA-F]+)|([^\s&;]+));/g;
+
+function decodeXmlText(raw: string): string {
+  return raw.replace(XML_ENTITY_RE, (whole, dec?: string, hex?: string, name?: string) => {
+    if (dec !== undefined) return String.fromCodePoint(Number.parseInt(dec, 10));
+    if (hex !== undefined) return String.fromCodePoint(Number.parseInt(hex, 16));
+    return name !== undefined && Object.hasOwn(XML_ENTITIES, name) ? XML_ENTITIES[name]! : whole;
+  });
+}
+
+function stripXmlPrefix(name: string): string {
+  const colon = name.indexOf(':');
+  return colon >= 0 ? name.slice(colon + 1) : name;
+}
+
+function xmlElementToValue(element: XmlElement): unknown {
+  const obj: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  const hasAttrs = element.attributes.length > 0;
+  for (const attr of element.attributes) {
+    obj[`@_${stripXmlPrefix(attr.name)}`] = decodeXmlText(attr.value).trim();
+  }
+
+  let hasChildElements = false;
+  const textParts: string[] = [];
+
+  for (const child of element.children) {
+    if (child.kind === 'element') {
+      hasChildElements = true;
+      const key = stripXmlPrefix(child.name);
+      const value = xmlElementToValue(child);
+      if (Object.prototype.hasOwnProperty.call(obj, key)) {
+        const existing = obj[key];
+        if (Array.isArray(existing)) existing.push(value);
+        else obj[key] = [existing, value];
+      } else {
+        obj[key] = value;
+      }
+    } else if (child.kind === 'text') {
+      textParts.push(decodeXmlText(child.raw));
+    } else if (child.kind === 'cdata') {
+      textParts.push(child.raw.slice(9, -3));
+    }
+  }
+
+  const text = textParts.join('').trim();
+  if (!hasAttrs && !hasChildElements) return text;
+  if (text) obj['#text'] = text;
+  return obj;
+}
+
+function parseXmlDocument(text: string): Record<string, unknown> {
+  const parsed = parseXml(text);
+  if (!parsed.ok) {
     throw new ToolError(s.errorInvalidXml);
   }
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    trimValues: true,
-    parseTagValue: false,
-    removeNSPrefix: true,
-  });
-  const doc = parser.parse(text);
-  if (!isObject(doc)) throw new ToolError(s.errorInvalidXml);
+  const root = parsed.document.root;
+  const doc: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  doc[stripXmlPrefix(root.name)] = xmlElementToValue(root);
   return doc;
 }
 
-async function parseGpx(text: string): Promise<GeoFeatureCollection> {
-  const doc = await parseXmlDocument(text);
+function parseGpx(text: string): GeoFeatureCollection {
+  const doc = parseXmlDocument(text);
   const gpx = doc.gpx;
   if (!isObject(gpx)) throw new ToolError(s.errorUnrecognized);
 
@@ -528,8 +579,8 @@ function collectKmlPlacemarks(node: unknown, out: GeoFeature[]): void {
   }
 }
 
-async function parseKml(text: string): Promise<GeoFeatureCollection> {
-  const doc = await parseXmlDocument(text);
+function parseKml(text: string): GeoFeatureCollection {
+  const doc = parseXmlDocument(text);
   const kml = doc.kml;
   if (!isObject(kml)) throw new ToolError(s.errorUnrecognized);
 
@@ -973,9 +1024,9 @@ export async function convertGeospatial(text: string, options: Options): Promise
   if (sourceFormat === 'geojson') {
     rawCollection = parseGeoJson(text);
   } else if (sourceFormat === 'gpx') {
-    rawCollection = await parseGpx(text);
+    rawCollection = parseGpx(text);
   } else {
-    rawCollection = await parseKml(text);
+    rawCollection = parseKml(text);
   }
 
   const collection: GeoFeatureCollection = {

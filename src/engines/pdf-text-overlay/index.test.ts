@@ -23,6 +23,7 @@ import {
   parseCalendarDate,
   parseHexColor,
   placeAt,
+  rasterizeWithCanvas,
   splitRuns,
   stampPages,
   tileCenters,
@@ -485,5 +486,63 @@ describe('stampPages fit', () => {
     await stampPages(document, [0], () => [{ ...base, bold: true }]);
     const saved = Buffer.from(await document.save({ useObjectStreams: false })).toString('latin1');
     expect(saved).toContain('/Helvetica-Bold');
+  });
+});
+
+describe('rasterizeWithCanvas', () => {
+  it('reuses one 1 × 1 measuring canvas and releases every render canvas to 0 × 0', async () => {
+    const made: { initial: [number, number]; width: number; height: number }[] = [];
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        initial: [number, number];
+        constructor(
+          public width: number,
+          public height: number,
+        ) {
+          this.initial = [width, height];
+          made.push(this);
+        }
+        getContext() {
+          return {
+            font: '',
+            fillStyle: '',
+            textBaseline: 'alphabetic',
+            measureText: (text: string) => ({
+              width: text.length * 10,
+              fontBoundingBoxAscent: 8,
+              fontBoundingBoxDescent: 2,
+              actualBoundingBoxLeft: 0,
+              actualBoundingBoxRight: text.length * 10,
+            }),
+            fillText: () => undefined,
+          };
+        }
+        async convertToBlob({ type }: { type: string }) {
+          return new Blob([tinyPng() as Uint8Array<ArrayBuffer>], { type });
+        }
+      },
+    );
+    try {
+      const first = await rasterizeWithCanvas('日本', {
+        fontSize: 10,
+        bold: false,
+        color: '#000000',
+      });
+      const second = await rasterizeWithCanvas('東京', {
+        fontSize: 12,
+        bold: true,
+        color: '#000000',
+      });
+      expect(first.width).toBeGreaterThan(0);
+      expect(second.width).toBeGreaterThan(0);
+      const probes = made.filter((c) => c.initial[0] === 1 && c.initial[1] === 1);
+      const renders = made.filter((c) => !(c.initial[0] === 1 && c.initial[1] === 1));
+      expect(probes).toHaveLength(1);
+      expect(renders.length).toBeGreaterThanOrEqual(2);
+      expect(renders.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

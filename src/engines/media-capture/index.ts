@@ -50,6 +50,8 @@ export {
   ElapsedClock,
   STOP_GRACE_MS,
   createRecorder,
+  isWebKitUserAgent,
+  shouldOmitTimeslice,
   type MediaRecorderFactory,
   type MediaRecorderLike,
   type Recording,

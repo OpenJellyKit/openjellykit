@@ -367,6 +367,7 @@ export default function Tool() {
               ref={fileInputRef}
               type="file"
               accept={code`.svg,image/svg+xml`}
+              aria-label={s.openSvg}
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -420,7 +421,7 @@ export default function Tool() {
                 <EmptyState title={s.emptyTitle}>{s.emptyBody}</EmptyState>
               ) : (
                 <div className="space-y-3">
-                  <div className="border-border-soft bg-surface-subtle relative overflow-hidden rounded-xl border">
+                  <div className="relative overflow-hidden rounded-xl border border-line bg-sunken">
                     <svg
                       ref={svgRef}
                       role="img"
@@ -502,6 +503,7 @@ export default function Tool() {
                                 onPointerDown={(e) => startDrag(e, h.commandIndex, h.role)}
                                 onClick={(e) => e.stopPropagation()}
                               >
+                                <title>{s.dragHandleAria(h.commandIndex, h.role)}</title>
                                 <line
                                   x1={h.anchor.x}
                                   y1={h.anchor.y}
@@ -526,7 +528,6 @@ export default function Tool() {
                                   fill="#ffffff"
                                   stroke={isActive ? '#d97706' : '#0ea5e9'}
                                   strokeWidth={strokeUnit * 0.7}
-                                  aria-label={s.dragHandleAria(h.commandIndex, h.role)}
                                 />
                               </g>
                             );
@@ -552,6 +553,7 @@ export default function Tool() {
                                   setSelectedIndex(a.commandIndex);
                                 }}
                               >
+                                <title>{s.dragAnchorAria(a.commandIndex, a.type)}</title>
                                 <circle
                                   cx={a.point.x}
                                   cy={a.point.y}
@@ -574,7 +576,6 @@ export default function Tool() {
                                   fill={isActive ? '#f59e0b' : isStart ? '#10b981' : '#2563eb'}
                                   stroke="#ffffff"
                                   strokeWidth={strokeUnit * 0.65}
-                                  aria-label={s.dragAnchorAria(a.commandIndex, a.type)}
                                 />
                               </g>
                             );
@@ -689,7 +690,7 @@ export default function Tool() {
                   </Button>
                 </div>
 
-                <div className="border-border-soft grid grid-cols-2 items-end gap-2 border-t pt-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                <div className="grid grid-cols-2 items-end gap-2 border-t border-line pt-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
                   <NumberInput label={s.dx} value={shiftX} step={1} onChange={setShiftX} />
                   <NumberInput label={s.dy} value={shiftY} step={1} onChange={setShiftY} />
                   <NumberInput
@@ -828,8 +829,8 @@ export default function Tool() {
                         onClick={() => setSelectedIndex(idx)}
                         className={`rounded-lg border p-2 transition-colors ${
                           isActive
-                            ? 'border-accent bg-accent/5'
-                            : 'border-border-soft hover:bg-surface-subtle/60 bg-surface'
+                            ? 'border-accent bg-accent-soft/50'
+                            : 'border-line bg-surface hover:bg-sunken/60'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -848,9 +849,7 @@ export default function Tool() {
                                 }
                               }}
                               className={`inline-flex h-6 w-7 shrink-0 items-center justify-center rounded font-mono text-xs font-semibold ${
-                                isRel
-                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                                  : 'text-accent-ink bg-accent/15'
+                                isRel ? 'bg-sunken text-ink' : 'bg-accent-soft text-accent-text'
                               }`}
                             >
                               {cmd.type}
@@ -867,7 +866,7 @@ export default function Tool() {
                               e.stopPropagation();
                               deleteCommand(idx);
                             }}
-                            className="hover:bg-surface-subtle hover:text-danger-ink inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-faint"
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-faint hover:bg-sunken hover:text-danger"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden />
                           </button>
@@ -891,7 +890,7 @@ export default function Tool() {
                                       e.stopPropagation();
                                       updateParamValue(idx, pIdx, val ? 0 : 1);
                                     }}
-                                    className="border-border-soft bg-surface-subtle flex items-center justify-between rounded border px-2 py-1 font-mono text-xs text-ink"
+                                    className="flex min-h-6 items-center justify-between rounded border border-line bg-sunken px-2 py-1 font-mono text-xs text-ink"
                                   >
                                     <span className="text-[11px] text-ink-faint">{paramLabel}</span>
                                     <span className="font-semibold">{val ? 1 : 0}</span>
@@ -902,7 +901,7 @@ export default function Tool() {
                               return (
                                 <label
                                   key={pIdx}
-                                  className="border-border-soft bg-surface-subtle flex min-w-0 items-center gap-1 rounded border px-1.5 py-1 focus-within:border-accent"
+                                  className="flex min-w-0 items-center gap-1 rounded border border-line bg-sunken px-1.5 py-0.5 focus-within:border-accent"
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <span className="shrink-0 font-mono text-[11px] text-ink-faint">
@@ -919,7 +918,7 @@ export default function Tool() {
                                         updateParamValue(idx, pIdx, parsedVal);
                                       }
                                     }}
-                                    className="w-full min-w-0 bg-transparent text-right font-mono text-xs text-ink tabular-nums focus:outline-none"
+                                    className="min-h-6 w-full min-w-0 bg-transparent text-right font-mono text-xs text-ink tabular-nums focus:outline-none"
                                   />
                                 </label>
                               );

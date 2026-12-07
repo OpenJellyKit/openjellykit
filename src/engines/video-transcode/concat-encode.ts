@@ -22,6 +22,7 @@ import {
   release,
   until,
   videoMeta,
+  waitForQueue,
   type PageFrame,
   type PagePcm,
   type PipelineOptions,
@@ -86,12 +87,22 @@ export function openConcatSession(
   let audioDecoder: AudioDecoder | null = null;
   let videoEncoder: VideoEncoder | null = null;
   let audioEncoder: AudioEncoder | null = null;
+  const stop = new AbortController();
+  const fail = (error: unknown) => {
+    failure ??= error;
+    stop.abort(failure);
+  };
+  const failDecode = (error: unknown) => {
+    decodeFailure ??= error;
+    stop.abort(decodeFailure);
+  };
   const watchdog = new Watchdog(
     () => {
       release(videoDecoder);
       release(audioDecoder);
       release(videoEncoder);
       release(audioEncoder);
+      stop.abort(watchdog.stalled ?? undefined);
     },
     options.stallSeconds,
     options.clock,
@@ -158,11 +169,11 @@ export function openConcatSession(
           }
           written += 1;
         } catch (error) {
-          failure ??= error;
+          fail(error);
         }
       },
       error: (error) => {
-        failure ??= error;
+        fail(error);
       },
     });
     videoEncoder = encoder;
@@ -194,11 +205,11 @@ export function openConcatSession(
           sink.addAudio(data, audioWritten, duration, audioMeta(meta?.decoderConfig));
           audioWritten += duration;
         } catch (error) {
-          failure ??= error;
+          fail(error);
         }
       },
       error: (error) => {
-        failure ??= error;
+        fail(error);
       },
     });
     audioEncoder = encoder;
@@ -229,9 +240,7 @@ export function openConcatSession(
       width: vplan.width,
       height: vplan.height,
     };
-    let painter: FramePainter | null = clip.transform
-      ? new FramePainter(clip.transform, coded.width, coded.height)
-      : null;
+    let painter: FramePainter | null = null;
     let placed = 0;
 
     /** Puts a frame shown over `[time, time + duration)` of the clip's file into the output. */
@@ -269,71 +278,80 @@ export function openConcatSession(
       onProgress(Math.min(1, (at + length / 1e6) / total));
     };
 
-    if (input.kind === 'page') {
-      for (;;) {
-        await until(() => encoder.encodeQueueSize < MAX_QUEUE, failed);
-        if (failed()) break;
-        const next = await watchdog.guard(input.nextFrame());
-        watchdog.beat();
-        if (!next) break;
-        try {
-          if (!failed()) place(next.bitmap, next.time, next.duration);
-        } catch (error) {
-          failure ??= error;
-        } finally {
-          next.bitmap.close();
-        }
-      }
-    } else {
-      const { track, source } = input;
-      const table = track.table;
-      const decoder = new VideoDecoder({
-        output: (frame) => {
-          watchdog.beat();
+    try {
+      painter = clip.transform ? new FramePainter(clip.transform, coded.width, coded.height) : null;
+      if (input.kind === 'page') {
+        for (;;) {
           try {
-            if (!failed()) place(frame, frame.timestamp / 1e6, (frame.duration ?? 0) / 1e6);
-          } catch (error) {
-            failure ??= error;
-          } finally {
-            frame.close();
+            await waitForQueue(encoder, MAX_QUEUE, failed, stop.signal);
+          } catch {
+            break;
           }
-        },
-        error: (error) => {
-          decodeFailure ??= error;
-        },
-      });
-      videoDecoder = decoder;
-      const reader = new SampleReader(source);
-      try {
-        decoder.configure({
-          codec: track.codec,
-          codedWidth: coded.width,
-          codedHeight: coded.height,
-          ...(track.description ? { description: track.description } : {}),
-        });
-        for (let i = 0; i < table.count; i += 1) {
-          await until(
-            () => decoder.decodeQueueSize < MAX_QUEUE && encoder.encodeQueueSize < MAX_QUEUE,
-            failed,
-          );
           if (failed()) break;
-          const data = await watchdog.guard(reader.read(table.offset[i] ?? 0, table.size[i] ?? 0));
-          decoder.decode(
-            new EncodedVideoChunk({
-              type: table.sync[i] ? 'key' : 'delta',
-              timestamp: Math.round(presentationTime(table, i) * 1e6),
-              duration: Math.round(sampleDuration(table, i) * 1e6),
-              data,
-            }),
-          );
+          const next = await watchdog.guard(input.nextFrame());
+          watchdog.beat();
+          if (!next) break;
+          try {
+            if (!failed()) place(next.bitmap, next.time, next.duration);
+          } catch (error) {
+            fail(error);
+          } finally {
+            next.bitmap.close();
+          }
         }
-        if (!failed()) await watchdog.guard(decoder.flush());
-      } catch (error) {
-        if (!watchdog.stalled) decodeFailure ??= error;
-      } finally {
-        release(decoder);
-        videoDecoder = null;
+      } else {
+        const { track, source } = input;
+        const table = track.table;
+        const decoder = new VideoDecoder({
+          output: (frame) => {
+            watchdog.beat();
+            try {
+              if (!failed()) place(frame, frame.timestamp / 1e6, (frame.duration ?? 0) / 1e6);
+            } catch (error) {
+              fail(error);
+            } finally {
+              frame.close();
+            }
+          },
+          error: (error) => {
+            failDecode(error);
+          },
+        });
+        videoDecoder = decoder;
+        const reader = new SampleReader(source);
+        try {
+          decoder.configure({
+            codec: track.codec,
+            codedWidth: coded.width,
+            codedHeight: coded.height,
+            ...(track.description ? { description: track.description } : {}),
+          });
+          for (let i = 0; i < table.count; i += 1) {
+            await waitForQueue(decoder, MAX_QUEUE, failed, stop.signal);
+            await waitForQueue(encoder, MAX_QUEUE, failed, stop.signal);
+            if (failed()) break;
+            const data = await watchdog.guard(
+              reader.read(table.offset[i] ?? 0, table.size[i] ?? 0),
+            );
+            decoder.decode(
+              new EncodedVideoChunk({
+                type: table.sync[i] ? 'key' : 'delta',
+                timestamp: Math.round(presentationTime(table, i) * 1e6),
+                duration: Math.round(sampleDuration(table, i) * 1e6),
+                data,
+              }),
+            );
+          }
+          if (!failed()) await watchdog.guard(decoder.flush());
+        } catch (error) {
+          if (!failed()) failDecode(error);
+        } finally {
+          release(decoder);
+          videoDecoder = null;
+        }
       }
+    } finally {
+      painter?.dispose();
     }
     check();
     if (placed === 0) {
@@ -347,7 +365,11 @@ export function openConcatSession(
     if (!encoder || !feeder) return;
     const frames = channels[0]?.length ?? 0;
     for (let at = 0; at < frames; at += AUDIO_STEP) {
-      await until(() => encoder.encodeQueueSize < MAX_QUEUE * 4, failed);
+      try {
+        await waitForQueue(encoder, MAX_QUEUE * 4, failed, stop.signal);
+      } catch {
+        return;
+      }
       if (failed()) return;
       feeder.push(channels.map((c) => c.subarray(at, Math.min(frames, at + AUDIO_STEP))));
     }
@@ -447,13 +469,13 @@ export function openConcatSession(
               position = start + take;
             }
           } catch (error) {
-            failure ??= error;
+            fail(error);
           } finally {
             data.close();
           }
         },
         error: (error) => {
-          decodeFailure ??= error;
+          failDecode(error);
         },
       });
       audioDecoder = decoder;
@@ -466,11 +488,8 @@ export function openConcatSession(
           ...(track.description ? { description: track.description } : {}),
         });
         for (let i = 0; i < table.count; i += 1) {
-          await until(
-            () =>
-              decoder.decodeQueueSize < MAX_QUEUE * 4 && encoder.encodeQueueSize < MAX_QUEUE * 4,
-            failed,
-          );
+          await waitForQueue(decoder, MAX_QUEUE * 4, failed, stop.signal);
+          await waitForQueue(encoder, MAX_QUEUE * 4, failed, stop.signal);
           if (failed()) break;
           const data = await watchdog.guard(reader.read(table.offset[i] ?? 0, table.size[i] ?? 0));
           decoder.decode(
@@ -484,7 +503,7 @@ export function openConcatSession(
         }
         if (!failed()) await watchdog.guard(decoder.flush());
       } catch (error) {
-        if (!watchdog.stalled) decodeFailure ??= error;
+        if (!failed()) failDecode(error);
       } finally {
         release(decoder);
         audioDecoder = null;
@@ -513,7 +532,7 @@ export function openConcatSession(
         if (!failed()) order?.flush();
       }
     } catch (error) {
-      if (!watchdog.stalled) failure ??= error;
+      if (!watchdog.stalled) fail(error);
     }
     check();
     return order?.shift ?? 0;
@@ -521,6 +540,7 @@ export function openConcatSession(
 
   function close(): void {
     watchdog.dispose();
+    stop.abort();
     release(videoDecoder);
     release(audioDecoder);
     release(videoEncoder);

@@ -385,16 +385,23 @@ export default function AiTokenCounter() {
                 <div
                   data-testid="token-map"
                   onMouseLeave={() => setHoveredTokenIndex(null)}
-                  className="flex max-h-88 min-w-0 scrollbar-slim flex-wrap items-baseline gap-x-0.5 gap-y-1 overflow-y-auto rounded-md border border-line bg-sunken p-3 font-mono text-[13px] leading-6"
+                  className="flex max-h-88 min-w-0 scrollbar-slim flex-wrap items-center gap-x-0.5 gap-y-1 overflow-y-auto rounded-md border border-line bg-sunken p-3 font-mono text-[13px] leading-6"
                 >
                   {analysis.tokens.map((tok) => {
                     const isSelected = activeTokenIndex === tok.index;
                     const visible = formatVisibleToken(tok.text, values.showWhitespace);
                     const endsWithNewline = tok.text.includes('\n');
+                    const ariaPreview = tok.text.trim();
                     return (
                       <Fragment key={tok.index}>
                         <button
                           type="button"
+                          aria-label={s.tokenAriaLabel(
+                            tok.index,
+                            tokenKindLabel(tok.kind),
+                            ariaPreview,
+                          )}
+                          aria-pressed={pinnedTokenIndex === tok.index}
                           onMouseEnter={() => setHoveredTokenIndex(tok.index)}
                           onFocus={() => setHoveredTokenIndex(tok.index)}
                           onBlur={() => setHoveredTokenIndex(null)}
@@ -402,7 +409,7 @@ export default function AiTokenCounter() {
                             setPinnedTokenIndex((prev) => (prev === tok.index ? null : tok.index))
                           }
                           style={tokenChipStyle(tok.index, isSelected)}
-                          className="inline max-w-full cursor-pointer rounded-[4px] px-1 py-0.5 text-left break-all whitespace-pre-wrap transition-transform hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          className="inline-flex min-h-7 max-w-full min-w-[25px] cursor-pointer items-center justify-center rounded-[4px] px-1 py-0.5 text-left break-all whitespace-pre-wrap transition-transform hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                         >
                           {visible.replace(/\n/g, '')}
                         </button>
@@ -611,7 +618,7 @@ export default function AiTokenCounter() {
                           active && 'bg-accent-soft/50',
                         )}
                       >
-                        <td className="py-2 pr-2">
+                        <td className="py-1.5 pr-2">
                           <button
                             type="button"
                             onClick={() => {
@@ -619,7 +626,7 @@ export default function AiTokenCounter() {
                               setPinnedTokenIndex(null);
                               setHoveredTokenIndex(null);
                             }}
-                            className="flex min-w-0 cursor-pointer items-center gap-2 text-left font-medium text-ink hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                            className="flex min-h-6 min-w-0 cursor-pointer items-center gap-2 text-left font-medium text-ink hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                           >
                             <span className="truncate">{row.label}</span>
                             {active ? <Badge tone="info">{s.compareActive}</Badge> : null}

@@ -4,7 +4,7 @@
  * has them, so any script it can display comes out right, shaping and
  * right-to-left order included.
  */
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { code } from '@/lib/strings';
 import type { RasterText, StampStyle, TextRasterizer } from './types';
 
@@ -21,6 +21,15 @@ const FAMILIES: Record<StampStyle['font'], string> = {
 
 const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
+type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+let measuring: Context2D | undefined;
+
+function measuringContext(): Context2D {
+  measuring ??= context2d(createCanvas(1, 1));
+  return measuring;
+}
+
 function cssColor({ r, g, b }: StampStyle['color']): string {
   const channel = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 255);
   return code`rgb(${channel(r)}, ${channel(g)}, ${channel(b)})`;
@@ -30,7 +39,7 @@ function cssColor({ r, g, b }: StampStyle['color']): string {
 export function canvasTextRasterizer(): TextRasterizer {
   return async (text: string, style: StampStyle): Promise<RasterText> => {
     const font = (scale: number) => code`${style.size * scale}px ${FAMILIES[style.font]}`;
-    const probe = context2d(createCanvas(1, 1));
+    const probe = measuringContext();
     probe.font = font(SCALE);
     const wide = probe.measureText(text).width;
     // Keep the bitmap within what every browser will draw, at some cost in sharpness.
@@ -49,21 +58,25 @@ export function canvasTextRasterizer(): TextRasterizer {
     const height = Math.max(1, ascent + descent);
 
     const canvas = createCanvas(width, height);
-    const context = context2d(canvas);
-    context.font = font(scale);
-    context.direction = RTL.test(text) ? 'rtl' : 'ltr';
-    context.textAlign = 'left';
-    context.textBaseline = 'alphabetic';
-    context.fillStyle = cssColor(style.color);
-    context.fillText(text, 0, ascent);
+    try {
+      const context = context2d(canvas);
+      context.font = font(scale);
+      context.direction = RTL.test(text) ? 'rtl' : 'ltr';
+      context.textAlign = 'left';
+      context.textBaseline = 'alphabetic';
+      context.fillStyle = cssColor(style.color);
+      context.fillText(text, 0, ascent);
 
-    const png = new Uint8Array(await (await canvasToBlob(canvas, 'image/png')).arrayBuffer());
-    return {
-      png,
-      width: width / scale,
-      height: height / scale,
-      ascent: ascent / scale,
-      descent: descent / scale,
-    };
+      const png = new Uint8Array(await (await canvasToBlob(canvas, 'image/png')).arrayBuffer());
+      return {
+        png,
+        width: width / scale,
+        height: height / scale,
+        ascent: ascent / scale,
+        descent: descent / scale,
+      };
+    } finally {
+      releaseCanvas(canvas);
+    }
   };
 }

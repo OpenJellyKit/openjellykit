@@ -168,81 +168,83 @@ function EventCard({
       </div>
 
       <dl className="flex flex-col gap-1.5 text-xs text-ink-soft">
-        <div className="flex items-start gap-2">
-          <Clock className="mt-0.5 size-3.5 shrink-0 text-accent-text" aria-hidden="true" />
-          <div className="min-w-0">
-            <dt className="sr-only">{s.labelWhen}</dt>
-            <dd className="font-mono text-ink tabular">
+        <div>
+          <dt className="sr-only">{s.labelWhen}</dt>
+          <dd className="flex items-start gap-2">
+            <Clock className="mt-0.5 size-3.5 shrink-0 text-accent-text" aria-hidden="true" />
+            <span className="min-w-0 font-mono text-ink tabular">
               {formatEventTimeRange(event)}
               {event.durationLabel ? (
                 <span className="ml-2 text-ink-faint">({event.durationLabel})</span>
               ) : null}
-            </dd>
-          </div>
+            </span>
+          </dd>
         </div>
 
         {event.rruleSummary ? (
-          <div className="flex items-start gap-2">
-            <Repeat className="mt-0.5 size-3.5 shrink-0 text-accent-text" aria-hidden="true" />
-            <div className="min-w-0">
-              <dt className="sr-only">{s.labelRecurrence}</dt>
-              <dd className="text-ink-soft">{event.rruleSummary}</dd>
-            </div>
+          <div>
+            <dt className="sr-only">{s.labelRecurrence}</dt>
+            <dd className="flex items-start gap-2">
+              <Repeat className="mt-0.5 size-3.5 shrink-0 text-accent-text" aria-hidden="true" />
+              <span className="min-w-0 text-ink-soft">{event.rruleSummary}</span>
+            </dd>
           </div>
         ) : null}
 
         {event.location ? (
-          <div className="flex items-start gap-2">
-            <MapPin className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-            <div className="min-w-0">
-              <dt className="sr-only">{s.labelLocation}</dt>
-              <dd className="break-words">{event.location}</dd>
-            </div>
+          <div>
+            <dt className="sr-only">{s.labelLocation}</dt>
+            <dd className="flex items-start gap-2">
+              <MapPin className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              <span className="min-w-0 break-words">{event.location}</span>
+            </dd>
           </div>
         ) : null}
 
         {event.organizer ? (
-          <div className="flex items-start gap-2">
-            <User className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-            <div className="min-w-0">
-              <dt className="sr-only">{s.labelOrganizer}</dt>
-              <dd className="break-words">
+          <div>
+            <dt className="sr-only">{s.labelOrganizer}</dt>
+            <dd className="flex items-start gap-2">
+              <User className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              <span className="min-w-0 break-words">
                 <span className="text-ink-faint">{s.labelOrganizer}: </span>
                 {event.organizer.name
                   ? `${event.organizer.name} (${event.organizer.email})`
                   : event.organizer.email}
-              </dd>
-            </div>
+              </span>
+            </dd>
           </div>
         ) : null}
 
         {event.attendees.length > 0 ? (
-          <div className="flex items-start gap-2">
-            <Users className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <dt className="sr-only">{s.labelAttendees}</dt>
-              {event.attendees.map((att, idx) => {
-                const ps = partstatInfo(att.partstat);
-                return (
-                  <span
-                    key={`${att.email}-${idx}`}
-                    className="inline-flex max-w-full flex-wrap items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 text-2xs text-ink"
-                  >
-                    <span className="break-all">{att.name ?? att.email}</span>
-                    {ps ? <Badge tone={ps.tone}>{ps.label}</Badge> : null}
-                  </span>
-                );
-              })}
-            </div>
+          <div>
+            <dt className="sr-only">{s.labelAttendees}</dt>
+            <dd className="flex items-start gap-2">
+              <Users className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {event.attendees.map((att, idx) => {
+                  const ps = partstatInfo(att.partstat);
+                  return (
+                    <span
+                      key={`${att.email}-${idx}`}
+                      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 text-2xs text-ink"
+                    >
+                      <span className="break-all">{att.name ?? att.email}</span>
+                      {ps ? <Badge tone={ps.tone}>{ps.label}</Badge> : null}
+                    </span>
+                  );
+                })}
+              </div>
+            </dd>
           </div>
         ) : null}
 
         {event.alarms.length > 0 ? (
-          <div className="flex items-start gap-2">
-            <Bell className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-            <div className="min-w-0">
-              <dt className="sr-only">{s.labelAlarms}</dt>
-              <dd className="flex flex-wrap gap-1.5">
+          <div>
+            <dt className="sr-only">{s.labelAlarms}</dt>
+            <dd className="flex items-start gap-2">
+              <Bell className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              <div className="flex min-w-0 flex-wrap gap-1.5">
                 {event.alarms.map((alarm, idx) => (
                   <span
                     key={`${alarm.trigger}-${idx}`}
@@ -251,18 +253,20 @@ function EventCard({
                     {alarm.triggerLabel}
                   </span>
                 ))}
-              </dd>
-            </div>
+              </div>
+            </dd>
           </div>
         ) : null}
 
         {event.url ? (
-          <div className="flex items-start gap-2">
-            <Link2 className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-            <div className="min-w-0">
-              <dt className="sr-only">{s.labelLink}</dt>
-              <dd className="font-mono text-2xs break-all text-accent-text">{event.url}</dd>
-            </div>
+          <div>
+            <dt className="sr-only">{s.labelLink}</dt>
+            <dd className="flex items-start gap-2">
+              <Link2 className="mt-0.5 size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              <span className="min-w-0 font-mono text-2xs break-all text-accent-text">
+                {event.url}
+              </span>
+            </dd>
           </div>
         ) : null}
       </dl>
@@ -563,7 +567,10 @@ export default function IcsCalendarTool() {
                   {exportOutput ? (
                     <pre
                       data-testid="ics-export-output"
-                      className="max-h-72 overflow-auto rounded-md border border-line bg-sunken/50 p-3 font-mono text-xs leading-relaxed text-ink"
+                      tabIndex={0}
+                      role="region"
+                      aria-label={s.exportOutputAria}
+                      className="max-h-72 overflow-auto rounded-md border border-line bg-sunken/50 p-3 font-mono text-xs leading-relaxed text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
                       {exportOutput.content}
                     </pre>
@@ -809,7 +816,10 @@ export default function IcsCalendarTool() {
               {built.ok ? (
                 <pre
                   data-testid="ics-built-output"
-                  className="max-h-[34rem] overflow-auto rounded-md border border-line bg-sunken/50 p-3 font-mono text-xs leading-relaxed text-ink"
+                  tabIndex={0}
+                  role="region"
+                  aria-label={s.generatedOutputAria}
+                  className="max-h-[34rem] overflow-auto rounded-md border border-line bg-sunken/50 p-3 font-mono text-xs leading-relaxed text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   {built.ics}
                 </pre>

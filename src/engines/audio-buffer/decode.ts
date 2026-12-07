@@ -8,6 +8,12 @@ import { decodeWav } from './wav';
 /** The rate used when a file's own rate cannot be read from its headers. */
 export const FALLBACK_RATE = 48_000;
 
+/** Universal fallback rate when constructing an OfflineAudioContext at a file's rate throws. */
+const SAFE_CONTEXT_RATE = 44_100;
+
+/** Cap cached contexts so varied sample rates do not exhaust Safari/WebKit's AudioContext limit. */
+const MAX_CACHED_CONTEXTS = 4;
+
 type OfflineContextClass = new (
   channels: number,
   length: number,
@@ -23,14 +29,60 @@ function offlineContextClass(): OfflineContextClass | null {
   return scope.OfflineAudioContext ?? scope.webkitOfflineAudioContext ?? null;
 }
 
-function createContext(Context: OfflineContextClass, sampleRate: number): BaseAudioContext {
-  try {
-    return new Context(1, 1, sampleRate);
-  } catch {
-    // Older Safari accepts only a narrow range of rates. The result is
-    // resampled afterwards if a particular rate was asked for.
-    return new Context(1, 1, 44_100);
+let cachedCtor: OfflineContextClass | null = null;
+const cachedContexts = new Map<number, BaseAudioContext>();
+
+/**
+ * Reuses lazily created OfflineAudioContext instances keyed by `(ctor, rate)` in a small bounded
+ * cache so batch drops do not exhaust Safari/WebKit's active AudioContext limit while still
+ * honoring each file's or caller's sample rate. Falls back to 44.1 kHz if constructing at `rate`
+ * throws. Clears the cache if the global constructor changes (e.g. in tests) and drops closed
+ * contexts.
+ */
+function sharedContext(
+  Context: OfflineContextClass,
+  rate: number,
+): { context: BaseAudioContext; rate: number } {
+  if (cachedCtor !== Context) {
+    cachedContexts.clear();
+    cachedCtor = Context;
   }
+  const existing = cachedContexts.get(rate);
+  if (existing) {
+    if (existing.state !== 'closed') return { context: existing, rate };
+    cachedContexts.delete(rate);
+  }
+  let effectiveRate = rate;
+  let context: BaseAudioContext;
+  try {
+    context = new Context(1, 1, rate);
+  } catch (error) {
+    if (rate === SAFE_CONTEXT_RATE) throw error;
+    const safeExisting = cachedContexts.get(SAFE_CONTEXT_RATE);
+    if (safeExisting) {
+      if (safeExisting.state !== 'closed') {
+        return { context: safeExisting, rate: SAFE_CONTEXT_RATE };
+      }
+      cachedContexts.delete(SAFE_CONTEXT_RATE);
+    }
+    effectiveRate = SAFE_CONTEXT_RATE;
+    context = new Context(1, 1, SAFE_CONTEXT_RATE);
+  }
+  if (cachedContexts.size >= MAX_CACHED_CONTEXTS) {
+    const oldest = cachedContexts.keys().next().value;
+    if (oldest !== undefined) cachedContexts.delete(oldest);
+  }
+  cachedContexts.set(effectiveRate, context);
+  return { context, rate: effectiveRate };
+}
+
+function resetSharedContext(rate: number): void {
+  cachedContexts.delete(rate);
+}
+
+function isInvalidStateError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  return 'name' in error && (error as { name?: unknown }).name === 'InvalidStateError';
 }
 
 /**
@@ -88,12 +140,29 @@ export async function decodeAudio(blob: Blob, options: DecodeOptions = {}): Prom
   // would be too long even in mono; the exact check follows the decode.
   if (options.expectedSeconds !== undefined) checkDuration(options.expectedSeconds, rate, 1);
   let decoded: AudioBuffer;
+  let effectiveRate = rate;
   try {
+    const entry = sharedContext(Context, rate);
+    effectiveRate = entry.rate;
     // decodeAudioData takes ownership of the buffer it is given.
-    decoded = await decodeWith(createContext(Context, rate), buffer);
+    decoded = await decodeWith(entry.context, buffer);
   } catch (error) {
     throwIfAborted(signal);
-    throw new ToolError(s.cannotDecode, { detail: s.cannotDecodeDetail, cause: error });
+    if (isInvalidStateError(error)) {
+      resetSharedContext(effectiveRate);
+      try {
+        // Re-read the blob since the previous decodeAudioData call may have detached `buffer`.
+        const retryBuffer = await blob.arrayBuffer();
+        throwIfAborted(signal);
+        const retryEntry = sharedContext(Context, rate);
+        decoded = await decodeWith(retryEntry.context, retryBuffer);
+      } catch (retryError) {
+        throwIfAborted(signal);
+        throw new ToolError(s.cannotDecode, { detail: s.cannotDecodeDetail, cause: retryError });
+      }
+    } else {
+      throw new ToolError(s.cannotDecode, { detail: s.cannotDecodeDetail, cause: error });
+    }
   }
   throwIfAborted(signal);
   if (decoded.length === 0 || decoded.numberOfChannels === 0) throw new ToolError(s.noAudio);

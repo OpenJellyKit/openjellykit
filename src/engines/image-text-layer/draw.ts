@@ -1,4 +1,4 @@
-import { context2d, createCanvas, type CanvasLike } from '@/lib/files';
+import { context2d, createCanvas, releaseCanvas, type CanvasLike } from '@/lib/files';
 import { code } from '@/lib/strings';
 import type { Measure, Point, TextAlign } from './layout';
 
@@ -141,8 +141,7 @@ export function drawTextLines(
     context.drawImage(layer, box.x - pad, box.y - pad);
   } finally {
     // Freed now rather than at the next collection: a batch draws one layer per image.
-    layer.width = 1;
-    layer.height = 1;
+    releaseCanvas(layer);
     context.restore();
   }
 }

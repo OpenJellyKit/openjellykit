@@ -761,6 +761,193 @@ describe('decodeAudio length check', () => {
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('reuses cached OfflineAudioContext instances per sample rate across decode calls', async () => {
+    const created: Array<[number, number, number]> = [];
+    let decodeCalls = 0;
+    class SharedContext {
+      state = 'suspended';
+      constructor(
+        channels: number,
+        length: number,
+        readonly sampleRate: number,
+      ) {
+        created.push([channels, length, sampleRate]);
+      }
+      decodeAudioData() {
+        decodeCalls += 1;
+        return Promise.resolve({
+          length: 2,
+          numberOfChannels: 1,
+          sampleRate: this.sampleRate,
+          getChannelData: () => Float32Array.from([0.25, -0.25]),
+        });
+      }
+    }
+    vi.stubGlobal('OfflineAudioContext', SharedContext);
+    for (let i = 0; i < 5; i += 1) {
+      const decoded = await decodeAudio(new Blob([Uint8Array.from([1, 2, 3, i])]));
+      expect(decoded.sampleRate).toBe(48_000);
+      expect(decoded.channels[0]?.length).toBe(2);
+    }
+    expect(decodeCalls).toBe(5);
+    expect(created).toEqual([[1, 1, 48_000]]);
+  });
+
+  it('honors options.sampleRate and sniffSampleRate with distinct cached contexts per rate', async () => {
+    const created: Array<[number, number, number]> = [];
+    class RateContext {
+      state = 'suspended';
+      constructor(
+        channels: number,
+        length: number,
+        readonly sampleRate: number,
+      ) {
+        created.push([channels, length, sampleRate]);
+      }
+      decodeAudioData() {
+        return Promise.resolve({
+          length: 2,
+          numberOfChannels: 1,
+          sampleRate: this.sampleRate,
+          getChannelData: () => Float32Array.from([0.25, -0.25]),
+        });
+      }
+    }
+    vi.stubGlobal('OfflineAudioContext', RateContext);
+
+    // Explicit options.sampleRate values create distinct cached contexts and reuse them.
+    const r48 = await decodeAudio(new Blob([Uint8Array.from([1, 2, 3, 4])]), {
+      sampleRate: 48_000,
+    });
+    const r22 = await decodeAudio(new Blob([Uint8Array.from([1, 2, 3, 4])]), {
+      sampleRate: 22_050,
+    });
+    const r22Again = await decodeAudio(new Blob([Uint8Array.from([5, 6, 7, 8])]), {
+      sampleRate: 22_050,
+    });
+    expect(r48.sampleRate).toBe(48_000);
+    expect(r22.sampleRate).toBe(22_050);
+    expect(r22Again.sampleRate).toBe(22_050);
+
+    // Sniffed MP3 header (44.1 kHz) and sniffed 16 kHz MP3 header each use their sniffed rate.
+    const mp3_441 = Uint8Array.from([0xff, 0xfb, 0x90, 0x64]);
+    const mp3_16 = Uint8Array.from([0xff, 0xf3, 0x88, 0x64]);
+    const sniffed441 = await decodeAudio(new Blob([mp3_441]));
+    const sniffed441Again = await decodeAudio(new Blob([mp3_441]));
+    const sniffed16 = await decodeAudio(new Blob([mp3_16]));
+    expect(sniffed441.sampleRate).toBe(44_100);
+    expect(sniffed441Again.sampleRate).toBe(44_100);
+    expect(sniffed16.sampleRate).toBe(16_000);
+
+    expect(created).toEqual([
+      [1, 1, 48_000],
+      [1, 1, 22_050],
+      [1, 1, 44_100],
+      [1, 1, 16_000],
+    ]);
+
+    // A 5th distinct rate evicts the oldest cached entry (48_000).
+    const r32 = await decodeAudio(new Blob([Uint8Array.from([1, 2, 3, 4])]), {
+      sampleRate: 32_000,
+    });
+    expect(r32.sampleRate).toBe(32_000);
+    await decodeAudio(new Blob([Uint8Array.from([1, 2, 3, 4])]), { sampleRate: 48_000 });
+    expect(created).toEqual([
+      [1, 1, 48_000],
+      [1, 1, 22_050],
+      [1, 1, 44_100],
+      [1, 1, 16_000],
+      [1, 1, 32_000],
+      [1, 1, 48_000],
+    ]);
+  });
+
+  it('falls back to 44100 Hz when OfflineAudioContext rejects an unsupported sample rate', async () => {
+    const attempted: number[] = [];
+    const created: number[] = [];
+    class PickyContext {
+      state = 'suspended';
+      constructor(
+        _channels: number,
+        _length: number,
+        readonly sampleRate: number,
+      ) {
+        attempted.push(sampleRate);
+        if (sampleRate === 96_000) {
+          throw new DOMException('sampleRate not supported', 'NotSupportedError');
+        }
+        created.push(sampleRate);
+      }
+      decodeAudioData() {
+        return Promise.resolve({
+          length: 2,
+          numberOfChannels: 1,
+          sampleRate: this.sampleRate,
+          getChannelData: () => Float32Array.from([0.1, -0.1]),
+        });
+      }
+    }
+    vi.stubGlobal('OfflineAudioContext', PickyContext);
+
+    const first = await decodeAudio(new Blob([Uint8Array.from([1, 2, 3, 4])]), {
+      sampleRate: 96_000,
+    });
+    const second = await decodeAudio(new Blob([Uint8Array.from([5, 6, 7, 8])]), {
+      sampleRate: 96_000,
+    });
+    expect(first.sampleRate).toBe(44_100);
+    expect(second.sampleRate).toBe(44_100);
+    // Second fallback reuses the cached 44_100 context without constructing a second one.
+    expect(attempted).toEqual([96_000, 44_100, 96_000]);
+    expect(created).toEqual([44_100]);
+  });
+
+  it('recreates the cached OfflineAudioContext for that rate and retries once on InvalidStateError only', async () => {
+    let instances = 0;
+    let mode: 'invalid-once' | 'encoding-error' = 'invalid-once';
+    const seenBuffers: ArrayBuffer[] = [];
+    class RecoveringContext {
+      readonly id: number;
+      state = 'suspended';
+      constructor(
+        _channels: number,
+        _length: number,
+        readonly sampleRate: number,
+      ) {
+        instances += 1;
+        this.id = instances;
+      }
+      decodeAudioData(buffer: ArrayBuffer) {
+        seenBuffers.push(buffer);
+        if (mode === 'invalid-once' && this.id === 1) {
+          return Promise.reject(new DOMException('context invalid', 'InvalidStateError'));
+        }
+        if (mode === 'encoding-error') {
+          return Promise.reject(new DOMException('corrupt audio', 'EncodingError'));
+        }
+        return Promise.resolve({
+          length: 2,
+          numberOfChannels: 1,
+          sampleRate: this.sampleRate,
+          getChannelData: () => Float32Array.from([0.5, -0.5]),
+        });
+      }
+    }
+    vi.stubGlobal('OfflineAudioContext', RecoveringContext);
+
+    const decoded = await decodeAudio(new Blob([Uint8Array.from([9, 8, 7, 6])]));
+    expect(instances).toBe(2);
+    expect(seenBuffers).toHaveLength(2);
+    // Retry reads a fresh ArrayBuffer so a detached first buffer cannot break recovery.
+    expect(seenBuffers[1]).not.toBe(seenBuffers[0]);
+    expect(values(decoded.channels[0])).toEqual([0.5, -0.5]);
+
+    // Ordinary EncodingError does NOT recreate the cached context.
+    mode = 'encoding-error';
+    await expect(decodeAudio(new Blob([Uint8Array.from([9, 8, 7, 6])]))).rejects.toThrow();
+    expect(instances).toBe(2);
+  });
 });
 
 describe('probeDuration', () => {

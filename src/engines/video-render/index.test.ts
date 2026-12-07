@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bytesSource, readMediaContainer } from '@/engines/media-container';
-import { isToolError } from '@/lib/errors';
+import { isAbortError, isToolError } from '@/lib/errors';
+import { encodeVideoFile, waitForQueue } from './encode';
 import {
   soundFrameSamples,
   capabilitiesFromAnswers,
@@ -743,5 +744,205 @@ describe('sound packet times', () => {
     expect(soundFrameSamples('aac', 48_000)).toBe(1024);
     expect(soundFrameSamples('aac', 44_100)).toBe(1024);
     expect(soundFrameSamples('opus', 48_000)).toBe(960);
+  });
+});
+
+describe('event-driven dequeue backpressure in video-render', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('wakes immediately on dequeue and rejects immediately on abort or failure', async () => {
+    vi.useFakeTimers();
+    const target = new EventTarget();
+    const addSpy = vi.spyOn(target, 'addEventListener');
+    const encoder = Object.assign(target, { state: 'configured', encodeQueueSize: 4 });
+
+    let woke = false;
+    const waiting = waitForQueue(encoder, 4, () => null, undefined, 10_000).then(() => {
+      woke = true;
+    });
+    await Promise.resolve();
+    expect(woke).toBe(false);
+    expect(addSpy).toHaveBeenCalledWith('dequeue', expect.any(Function), { once: true });
+
+    encoder.encodeQueueSize = 3;
+    encoder.dispatchEvent(new Event('dequeue'));
+    await waiting;
+    expect(woke).toBe(true);
+
+    const abort = new AbortController();
+    encoder.encodeQueueSize = 4;
+    const aborted = waitForQueue(encoder, 4, () => null, abort.signal, 10_000);
+    abort.abort(new DOMException('cancelled', 'AbortError'));
+    await expect(aborted).rejects.toSatisfy(isAbortError);
+
+    const err = new Error('encode failed');
+    await expect(waitForQueue(encoder, 4, () => err)).rejects.toBe(err);
+  });
+
+  it('drives encodeVideoFile backpressure via dequeue events and aborts immediately when full', async () => {
+    vi.useFakeTimers();
+    const canvases: Array<{ width: number; height: number }> = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ save: () => undefined, restore: () => undefined }),
+        };
+        canvases.push(canvas);
+        return canvas;
+      },
+    });
+    vi.stubGlobal(
+      'VideoFrame',
+      class {
+        constructor(
+          _source: unknown,
+          readonly init: { timestamp: number; duration: number },
+        ) {}
+        close() {}
+      },
+    );
+
+    const pendingDrains: Array<() => void> = [];
+    let closedCount = 0;
+    const SPS = [0x67, 0x42, 0xc0, 0x1e, 0xda, 0x02, 0x80, 0xbf, 0xe5, 0x84];
+    const PPS = [0x68, 0xce, 0x3c, 0x80];
+    const AVC_DESC = new Uint8Array([
+      1,
+      0x42,
+      0xc0,
+      0x1e,
+      0xff,
+      0xe1,
+      0,
+      SPS.length,
+      ...SPS,
+      1,
+      0,
+      PPS.length,
+      ...PPS,
+    ]);
+
+    class EventDrivenVideoEncoder extends EventTarget {
+      state = 'unconfigured';
+      encodeQueueSize = 0;
+      private emitted = 0;
+      constructor(
+        private readonly init: {
+          output: (chunk: unknown, meta: unknown) => void;
+          error: (error: Error) => void;
+        },
+      ) {
+        super();
+      }
+      configure() {
+        this.state = 'configured';
+      }
+      encode(
+        frame: { init: { timestamp: number; duration: number } },
+        opts: { keyFrame?: boolean } = {},
+      ) {
+        this.encodeQueueSize += 1;
+        pendingDrains.push(() => {
+          this.encodeQueueSize -= 1;
+          this.dispatchEvent(new Event('dequeue'));
+          if (this.state !== 'configured') return;
+          const idx = this.emitted;
+          this.emitted += 1;
+          const bytes = new Uint8Array([0, 0, 0, 4, opts.keyFrame ? 0x65 : 0x41, idx, 0, 0x80]);
+          this.init.output(
+            {
+              type: opts.keyFrame ? 'key' : 'delta',
+              timestamp: frame.init.timestamp,
+              duration: frame.init.duration,
+              byteLength: bytes.length,
+              copyTo: (target: Uint8Array) => target.set(bytes),
+            },
+            idx === 0
+              ? {
+                  decoderConfig: {
+                    codec: 'avc1.42001f',
+                    description: AVC_DESC,
+                    codedWidth: 64,
+                    codedHeight: 64,
+                  },
+                }
+              : {},
+          );
+        });
+      }
+      async flush() {
+        while (pendingDrains.length > 0) pendingDrains.shift()?.();
+      }
+      close() {
+        this.state = 'closed';
+        closedCount += 1;
+      }
+    }
+
+    vi.stubGlobal('VideoEncoder', EventDrivenVideoEncoder);
+
+    let drawn = 0;
+    const job = encodeVideoFile({
+      container: 'mp4',
+      video: 'avc',
+      codecString: 'avc1.42001f',
+      width: 64,
+      height: 64,
+      frameRate: 30,
+      frames: 6,
+      bitrate: 500_000,
+      audio: null,
+      draw: () => {
+        drawn += 1;
+      },
+      maxBytes: 10 * 1024 * 1024,
+    });
+
+    // Wait until MAX_QUEUE (3) frames are queued and backpressure pauses the draw loop.
+    await vi.waitFor(() => expect(drawn).toBe(3));
+    expect(pendingDrains).toHaveLength(3);
+
+    // Draining frames fires 'dequeue' and immediately resumes encoding with zero timer delay.
+    while (pendingDrains.length > 0 || drawn < 6) {
+      pendingDrains.shift()?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    const pieces = await job;
+    expect(drawn).toBe(6);
+    expect(pieces.length).toBeGreaterThan(0);
+    expect(closedCount).toBe(1);
+    expect(canvases[0]).toMatchObject({ width: 0, height: 0 });
+
+    // Aborting while the queue is full rejects immediately and cleans up encoder + canvas.
+    pendingDrains.length = 0;
+    const abort = new AbortController();
+    let abortedDrawn = 0;
+    const cancelled = encodeVideoFile({
+      container: 'mp4',
+      video: 'avc',
+      codecString: 'avc1.42001f',
+      width: 64,
+      height: 64,
+      frameRate: 30,
+      frames: 10,
+      bitrate: 500_000,
+      audio: null,
+      signal: abort.signal,
+      draw: () => {
+        abortedDrawn += 1;
+      },
+      maxBytes: 10 * 1024 * 1024,
+    });
+    await vi.waitFor(() => expect(abortedDrawn).toBe(3));
+    abort.abort(new DOMException('cancelled', 'AbortError'));
+    await expect(cancelled).rejects.toSatisfy(isAbortError);
+    expect(closedCount).toBe(2);
+    expect(canvases[1]).toMatchObject({ width: 0, height: 0 });
   });
 });
