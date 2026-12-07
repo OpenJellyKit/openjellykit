@@ -1061,6 +1061,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
         'checksum-file-tool',
         'line-ending-converter',
         'bom-remover',
+        'text-encoding-converter',
         'dummy-file-generator',
       ],
     },

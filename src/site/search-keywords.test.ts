@@ -81,6 +81,10 @@ const PHRASES: [query: string, expected: string][] = [
   ['open ics file', 'files/ics-calendar-tool'],
   ['ics to csv', 'files/ics-calendar-tool'],
   ['create ics file', 'files/ics-calendar-tool'],
+  ['text encoding converter', 'files/text-encoding-converter'],
+  ['mojibake fixer', 'files/text-encoding-converter'],
+  ['windows-1252 to utf-8', 'files/text-encoding-converter'],
+  ['fix garbled text', 'files/text-encoding-converter'],
 ];
 
 describe('search phrases fixed by keywords', () => {

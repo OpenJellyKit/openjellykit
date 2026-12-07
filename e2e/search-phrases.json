@@ -189,6 +189,9 @@
     { "q": "geojson to kml", "top5": ["data/gpx-kml-geojson-converter"] },
     { "q": "ics viewer", "top5": ["files/ics-calendar-tool"] },
     { "q": "ics to csv", "top5": ["files/ics-calendar-tool"] },
-    { "q": "create ics file", "top5": ["files/ics-calendar-tool"] }
+    { "q": "create ics file", "top5": ["files/ics-calendar-tool"] },
+    { "q": "text encoding converter", "top5": ["files/text-encoding-converter"] },
+    { "q": "mojibake fixer", "top5": ["files/text-encoding-converter"] },
+    { "q": "windows-1252 to utf-8", "top5": ["files/text-encoding-converter"] }
   ]
 }
