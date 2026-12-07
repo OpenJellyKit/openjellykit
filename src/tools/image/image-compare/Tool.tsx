@@ -55,8 +55,10 @@ type PixelCache = { first: File; second: File; a: Uint8ClampedArray; b: Uint8Cla
 /** RGBA of `file` drawn at `width` × `height`. */
 async function pixelsOf(file: File, width: number, height: number, signal: AbortSignal) {
   const image = await decodeImage(file, { signal });
-  const canvas = createCanvas(width, height);
+  let canvas: ReturnType<typeof createCanvas> | null = null;
   try {
+    signal.throwIfAborted();
+    canvas = createCanvas(width, height);
     const context = context2d(canvas);
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
@@ -64,7 +66,7 @@ async function pixelsOf(file: File, width: number, height: number, signal: Abort
     return context.getImageData(0, 0, width, height).data;
   } finally {
     image.close();
-    releaseCanvas(canvas);
+    if (canvas) releaseCanvas(canvas);
   }
 }
 
@@ -110,21 +112,59 @@ export default function ImageCompare() {
   const [diff, setDiff] = useState<DiffState>({ status: 'idle' });
   const cache = useRef<PixelCache | null>(null);
   const mapCanvas = useRef<HTMLCanvasElement | null>(null);
+  const slotJobs = useRef<{ first: AbortController | null; second: AbortController | null }>({
+    first: null,
+    second: null,
+  });
+  const slotTickets = useRef({ first: 0, second: 0 });
   const firstUrl = useObjectUrl(first?.file);
   const secondUrl = useObjectUrl(second?.file);
 
+  function cancelTakes() {
+    slotTickets.current.first += 1;
+    slotTickets.current.second += 1;
+    slotJobs.current.first?.abort();
+    slotJobs.current.second?.abort();
+    slotJobs.current = { first: null, second: null };
+  }
+
+  useEffect(
+    () => () => {
+      cancelTakes();
+      cache.current = null;
+    },
+    [],
+  );
+
   async function take(slot: 'first' | 'second', files: File[]) {
-    setRefusal(null);
     const list = files.slice(0, 2);
+    if (list.length === 0) return;
+    setRefusal(null);
+    const slots: readonly ('first' | 'second')[] = list.length === 2 ? ['first', 'second'] : [slot];
+    const controller = new AbortController();
+    const tickets = { first: slotTickets.current.first, second: slotTickets.current.second };
+    for (const target of slots) {
+      slotJobs.current[target]?.abort();
+      slotJobs.current[target] = controller;
+      tickets[target] = slotTickets.current[target] += 1;
+    }
+    const isCurrent = () =>
+      !controller.signal.aborted &&
+      slots.every((target) => slotTickets.current[target] === tickets[target]);
     try {
       const picked: Picked[] = [];
       for (const file of list) {
         const tooLarge = checkFile(file);
         if (tooLarge) throw tooLarge;
-        const image = await decodeImage(file);
-        image.close();
-        picked.push({ file, width: image.width, height: image.height });
+        const image = await decodeImage(file, { signal: controller.signal });
+        try {
+          picked.push({ file, width: image.width, height: image.height });
+        } finally {
+          image.close();
+        }
+        if (!isCurrent()) return;
       }
+      if (!isCurrent()) return;
       if (picked.length === 2) {
         setFirst(picked[0]!);
         setSecond(picked[1]!);
@@ -132,7 +172,11 @@ export default function ImageCompare() {
         (slot === 'first' ? setFirst : setSecond)(picked[0]);
       }
     } catch (error) {
-      setRefusal(error);
+      if (isCurrent() && !isAbortError(error)) setRefusal(error);
+    } finally {
+      for (const target of slots) {
+        if (slotJobs.current[target] === controller) slotJobs.current[target] = null;
+      }
     }
   }
 
@@ -152,7 +196,9 @@ export default function ImageCompare() {
             setDiff({ status: 'working', progress: null, label: s.opening });
             cache.current = null;
             const a = await pixelsOf(first.file, first.width, first.height, signal);
+            signal.throwIfAborted();
             const b = await pixelsOf(second.file, first.width, first.height, signal);
+            signal.throwIfAborted();
             pixels = { first: first.file, second: second.file, a, b };
             cache.current = pixels;
           }
@@ -207,14 +253,19 @@ export default function ImageCompare() {
       0,
       0,
     );
+    return () => {
+      releaseCanvas(canvas);
+    };
   }, [diff]);
 
   function swap() {
+    cancelTakes();
     setFirst(second);
     setSecond(first);
   }
 
   function clear() {
+    cancelTakes();
     setFirst(null);
     setSecond(null);
     setRefusal(null);

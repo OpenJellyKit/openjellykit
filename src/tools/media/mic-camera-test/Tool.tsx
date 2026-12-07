@@ -86,19 +86,23 @@ const namesHiddenText = {
   camera: s.namesHiddenCamera,
 } as const;
 
-/** A short two-note chime through the default output. Returns an error to show, or null. */
-function playTestSound(): ToolError | null {
+type ActiveChime = { context: AudioContext; timer: ReturnType<typeof setTimeout> };
+
+/** A short two-note chime through the default output. Returns the active handle or an error. */
+function startTestSound(
+  onEnd: (context: AudioContext) => void,
+): { chime: ActiveChime } | { error: ToolError } {
   const scope = window as unknown as {
     AudioContext?: AudioContextClass;
     webkitAudioContext?: AudioContextClass;
   };
   const Context = scope.AudioContext ?? scope.webkitAudioContext;
-  if (!Context) return new ToolError(s.noSound);
+  if (!Context) return { error: new ToolError(s.noSound) };
   let context: AudioContext;
   try {
     context = new Context();
   } catch {
-    return new ToolError(s.noSound);
+    return { error: new ToolError(s.noSound) };
   }
   const now = context.currentTime + 0.05;
   for (const note of TEST_SOUND) {
@@ -116,8 +120,11 @@ function playTestSound(): ToolError | null {
     tone.stop(stop);
   }
   void context.resume().catch(() => {});
-  setTimeout(() => void context.close().catch(() => {}), 1600);
-  return null;
+  const timer = setTimeout(() => {
+    onEnd(context);
+    void context.close().catch(() => {});
+  }, 1600);
+  return { chime: { context, timer } };
 }
 
 function DeviceList({
@@ -173,12 +180,34 @@ export default function MicCameraTest() {
   const micOpening = useRef<AbortController | null>(null);
   const camRef = useRef<CaptureHandle | null>(null);
   const camOpening = useRef<AbortController | null>(null);
+  const chimeRef = useRef<ActiveChime | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const meterBoxRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const levelTextRef = useRef<HTMLSpanElement>(null);
 
   const refreshDevices = useCallback(async () => setDevices(await readDevices()), []);
+
+  const stopChime = useCallback(() => {
+    const active = chimeRef.current;
+    chimeRef.current = null;
+    if (!active) return;
+    clearTimeout(active.timer);
+    void active.context.close().catch(() => {});
+  }, []);
+
+  const playTestSound = useCallback(() => {
+    stopChime();
+    const started = startTestSound((context) => {
+      if (chimeRef.current?.context === context) chimeRef.current = null;
+    });
+    if ('error' in started) {
+      setSoundError(started.error);
+      return;
+    }
+    chimeRef.current = started.chime;
+    setSoundError(null);
+  }, [stopChime]);
 
   const micOff = useCallback(() => {
     micOpening.current?.abort();
@@ -196,6 +225,8 @@ export default function MicCameraTest() {
     camRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
+
+  useEffect(() => stopChime, [stopChime]);
 
   useEffect(() => {
     if (problem) return;
@@ -435,10 +466,7 @@ export default function MicCameraTest() {
           <p className="mt-3 text-sm text-ink-soft">{namesHiddenText[values.test]}</p>
         ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button
-            icon={<Volume2 aria-hidden="true" />}
-            onClick={() => setSoundError(playTestSound())}
-          >
+          <Button icon={<Volume2 aria-hidden="true" />} onClick={playTestSound}>
             {s.testSound}
           </Button>
           <span className="text-sm text-ink-soft">{s.testSoundHint}</span>

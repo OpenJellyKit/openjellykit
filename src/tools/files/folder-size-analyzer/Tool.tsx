@@ -1,7 +1,7 @@
 'use client';
 
 import { Eraser, FolderOpen, FolderTree, Files, X } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { ToolError, isAbortError } from '@/lib/errors';
 import { cx } from '@/lib/cx';
 import { formatNumber } from '@/lib/format';
@@ -43,7 +43,18 @@ export default function FolderSizeAnalyzer() {
   const [dragging, setDragging] = useState(false);
   const folderInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
+  const scanController = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const maxFiles = limits.maxFiles;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      scanController.current?.abort();
+      scanController.current = null;
+    };
+  }, []);
 
   const readout = useMemo(() => {
     if (!entries) return null;
@@ -58,9 +69,16 @@ export default function FolderSizeAnalyzer() {
     return new ToolError(s.tooManyFiles(formatNumber(maxFiles, 0)));
   }
 
+  function cancelScan() {
+    scanController.current?.abort();
+    scanController.current = null;
+    setScan(null);
+  }
+
   function takeFiles(list: FileList | null) {
     const files = list ? [...list] : [];
     if (files.length === 0) return;
+    cancelScan();
     setUnreadable(0);
     if (files.length > maxFiles) {
       setError(tooMany());
@@ -71,16 +89,22 @@ export default function FolderSizeAnalyzer() {
   }
 
   async function takeEntries(roots: EntryLike[]) {
-    scan?.controller.abort();
+    scanController.current?.abort();
     const controller = new AbortController();
+    scanController.current = controller;
+    const isCurrent = () =>
+      mounted.current && scanController.current === controller && !controller.signal.aborted;
     setScan({ found: 0, controller });
     setError(null);
     try {
       const result = await scanEntries(roots, {
         limit: maxFiles,
         signal: controller.signal,
-        onProgress: (found) => setScan({ found, controller }),
+        onProgress: (found) => {
+          if (isCurrent()) setScan({ found, controller });
+        },
       });
+      if (!isCurrent()) return;
       if (result.overLimit) {
         setError(tooMany());
         return;
@@ -88,9 +112,12 @@ export default function FolderSizeAnalyzer() {
       setUnreadable(result.unreadable);
       setEntries(result.entries);
     } catch (failure) {
-      if (!isAbortError(failure)) setError(failure);
+      if (isCurrent() && !isAbortError(failure)) setError(failure);
     } finally {
-      setScan((current) => (current?.controller === controller ? null : current));
+      if (scanController.current === controller) {
+        scanController.current = null;
+        if (mounted.current) setScan(null);
+      }
     }
   }
 
@@ -107,7 +134,7 @@ export default function FolderSizeAnalyzer() {
   }
 
   function clear() {
-    scan?.controller.abort();
+    cancelScan();
     setEntries(null);
     setError(null);
     setUnreadable(0);
@@ -183,7 +210,7 @@ export default function FolderSizeAnalyzer() {
           <span className="text-xs text-ink-soft" role="status">
             {s.scanned(formatNumber(scan.found, 0))}
           </span>
-          <Button size="sm" icon={<X aria-hidden="true" />} onClick={() => scan.controller.abort()}>
+          <Button size="sm" icon={<X aria-hidden="true" />} onClick={cancelScan}>
             {s.cancel}
           </Button>
         </Card>

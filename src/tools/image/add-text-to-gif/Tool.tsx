@@ -112,17 +112,24 @@ export default function AddTextToGif() {
 
   useEffect(
     () => () => {
+      openToken.current += 1;
       controller.current?.abort();
+      controller.current = null;
       previewWorker.terminate();
     },
     [],
   );
 
-  async function open(next: Source) {
+  function cancel() {
     controller.current?.abort();
-    const token = ++openToken.current;
-    setSource(next);
+    controller.current = null;
     setJob({ status: 'idle' });
+  }
+
+  async function open(next: Source, token: number) {
+    if (token !== openToken.current) return;
+    cancel();
+    setSource(next);
     setFrameImage(null);
     setFrameIndex(0);
     setOpened({ status: 'opening' });
@@ -142,21 +149,25 @@ export default function AddTextToGif() {
     const tooLarge = checkFile(file);
     setRefusal(tooLarge);
     if (tooLarge) return;
+    const token = ++openToken.current;
     try {
       const bytes = await readBytes(file);
-      await open({ name: file.name, bytes, size: file.size });
+      if (token !== openToken.current) return;
+      await open({ name: file.name, bytes, size: file.size }, token);
     } catch (error) {
-      setOpened({ status: 'error', error });
+      if (token === openToken.current) setOpened({ status: 'error', error });
     }
   }
 
   async function takeSample() {
     setRefusal(null);
+    const token = ++openToken.current;
     try {
       const bytes = await makeSampleGif();
-      await open({ name: SAMPLE_NAME, bytes, size: bytes.length });
+      if (token !== openToken.current) return;
+      await open({ name: SAMPLE_NAME, bytes, size: bytes.length }, token);
     } catch (error) {
-      setOpened({ status: 'error', error });
+      if (token === openToken.current) setOpened({ status: 'error', error });
     }
   }
 
@@ -264,7 +275,7 @@ export default function AddTextToGif() {
           ),
         run.signal,
       );
-      if (controller.current !== run) return;
+      if (controller.current !== run || run.signal.aborted) return;
       controller.current = null;
       setJob({
         status: 'done',
@@ -276,8 +287,8 @@ export default function AddTextToGif() {
         text,
       });
     } catch (error) {
-      if (controller.current !== run && !run.signal.aborted) return;
-      setJob(isAbortError(error) ? { status: 'idle' } : { status: 'error', error });
+      if (controller.current !== run || run.signal.aborted || isAbortError(error)) return;
+      setJob({ status: 'error', error });
     } finally {
       if (controller.current === run) controller.current = null;
     }
@@ -412,7 +423,7 @@ export default function AddTextToGif() {
                 {s.make}
               </Button>
               {working ? (
-                <Button variant="ghost" onClick={() => controller.current?.abort()}>
+                <Button variant="ghost" onClick={cancel}>
                   {s.cancel}
                 </Button>
               ) : null}

@@ -11,6 +11,7 @@ import {
   type RenderReport,
 } from '@/engines/video-render';
 import { isAbortError } from '@/lib/errors';
+import { releaseCanvas } from '@/lib/files';
 import {
   Button,
   DownloadButton,
@@ -154,8 +155,7 @@ export default function AudiogramVideoMaker() {
       .then(({ readCover }) => readCover(coverFile, coverSide, controller.signal))
       .then((canvas) => {
         if (controller.signal.aborted) {
-          canvas.width = 0;
-          canvas.height = 0;
+          releaseCanvas(canvas);
           return;
         }
         held = canvas;
@@ -170,8 +170,7 @@ export default function AudiogramVideoMaker() {
       controller.abort();
       if (held) {
         const released = held;
-        released.width = 0;
-        released.height = 0;
+        releaseCanvas(released);
         held = null;
         // A 0 × 0 canvas cannot be drawn: forget it, or returning to this size before the next read
         // lands would paint the preview from it and report a failure.
@@ -183,31 +182,39 @@ export default function AudiogramVideoMaker() {
     coverFile && coverRead?.file === coverFile && coverRead.side === coverSide ? coverRead : null;
   const cover = coverNow?.canvas ?? null;
 
-  // The frame is painted off screen here, so a failure is part of what is rendered, and the
-  // effect below only copies it onto the visible canvas.
-  const frame = useMemo(() => {
-    if (!clip || !makePainter) return null;
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext('2d');
-      if (!context) return null;
-      makePainter({ clip, cover, cues: captions.cues, options: values })(context, previewTime);
-      return { canvas, error: null };
-    } catch (error) {
-      return { canvas: null, error };
-    }
-  }, [clip, makePainter, cover, captions.cues, values, previewTime, width, height]);
-  const previewError = coverNow?.error ?? frame?.error ?? null;
+  const [paintError, setPaintError] = useState<unknown>(null);
+  const previewError = coverNow?.error ?? (clip ? paintError : null);
 
   useEffect(() => {
     const canvas = preview.current;
-    if (!canvas || !frame?.canvas) return;
-    canvas.width = frame.canvas.width;
-    canvas.height = frame.canvas.height;
-    canvas.getContext('2d')?.drawImage(frame.canvas, 0, 0);
-  }, [frame]);
+    if (!canvas || !clip || !makePainter) return;
+    let active = true;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    try {
+      makePainter({ clip, cover, cues: captions.cues, options: values })(context, previewTime);
+      queueMicrotask(() => {
+        if (active) setPaintError((prev: unknown) => (prev === null ? prev : null));
+      });
+    } catch (error) {
+      queueMicrotask(() => {
+        if (active) setPaintError(error);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [clip, makePainter, cover, captions.cues, values, previewTime, width, height]);
+
+  const hasClip = clip !== null;
+  useEffect(() => {
+    const canvas = preview.current;
+    return () => releaseCanvas(canvas);
+  }, [hasClip]);
 
   const decision = caps ? decideOutput({ container: values.format, sound: true }, caps) : null;
   const blocked = decision?.kind === 'refuse' ? refusalError(decision, values.format) : null;

@@ -149,6 +149,7 @@ export default function NoiseGenerator() {
   }
 
   function play() {
+    if (player.current) return;
     setError(null);
     const Context = audioContextClass();
     if (!Context) {

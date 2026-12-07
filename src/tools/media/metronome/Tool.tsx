@@ -158,6 +158,7 @@ export default function Metronome() {
   }
 
   function start() {
+    if (engine.current) return;
     setError(null);
     if (bpmProblem) return;
     const Context = audioContextClass();
@@ -184,10 +185,13 @@ export default function Metronome() {
       beats: signature.beats,
       accent: values.accent,
       queue: [],
-      timer: setInterval(() => book(next), TICK_MS),
+      timer: setInterval(() => {
+        if (engine.current === next) book(next);
+      }, TICK_MS),
       frame: 0,
     };
     const draw = () => {
+      if (engine.current !== next) return;
       const now = clock.now();
       let heard: Click | undefined;
       while (next.queue.length > 0 && (next.queue[0]?.time ?? Infinity) <= now) {

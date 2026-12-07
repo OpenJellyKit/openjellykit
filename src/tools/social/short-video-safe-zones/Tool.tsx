@@ -4,7 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { decodeImage } from '@/engines/image-canvas';
 import { ToolError } from '@/lib/errors';
-import { canvasToBlob, context2d } from '@/lib/files';
+import { canvasToBlob, context2d, releaseCanvas } from '@/lib/files';
 import { code } from '@/lib/strings';
 import {
   Button,
@@ -65,7 +65,19 @@ export default function ShortVideoSafeZones() {
 
   // The previous frame is released as soon as another replaces it, and when the page goes.
   useEffect(() => () => frame?.close(), [frame]);
-  useEffect(() => () => opening.current?.abort(), []);
+  useEffect(
+    () => () => {
+      opening.current?.abort();
+      opening.current = null;
+    },
+    [],
+  );
+
+  const hasFrame = frame !== null;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => releaseCanvas(canvas);
+  }, [hasFrame]);
 
   function begin(): AbortSignal {
     opening.current?.abort();
@@ -80,6 +92,9 @@ export default function ShortVideoSafeZones() {
     if (!file) return;
     const refused = checkFile(file);
     if (refused) {
+      opening.current?.abort();
+      opening.current = null;
+      setBusy(false);
       setError(refused);
       return;
     }
@@ -88,15 +103,24 @@ export default function ShortVideoSafeZones() {
     try {
       if (isVideoFile(file.name, file.type)) {
         const opened = await openVideo(file, signal);
+        let start = 0;
         try {
+          if (signal.aborted) {
+            opened.close();
+            return;
+          }
           checkFrameSize(opened.width, opened.height);
-          const start = firstFrameTime(opened.duration);
+          start = firstFrameTime(opened.duration);
           await seekVideo(opened.video, start, signal);
-          setTime(start);
+          if (signal.aborted) {
+            opened.close();
+            return;
+          }
         } catch (failure) {
           opened.close();
           throw failure;
         }
+        setTime(start);
         setFrame({
           image: opened.video,
           width: opened.width,
@@ -107,11 +131,19 @@ export default function ShortVideoSafeZones() {
         });
       } else {
         const decoded = await decodeImage(file, { signal });
+        if (signal.aborted) {
+          decoded.close();
+          return;
+        }
         try {
           checkFrameSize(decoded.width, decoded.height);
         } catch (failure) {
           decoded.close();
           throw failure;
+        }
+        if (signal.aborted) {
+          decoded.close();
+          return;
         }
         setFrame({
           image: decoded.bitmap,
@@ -138,6 +170,7 @@ export default function ShortVideoSafeZones() {
     try {
       drawSample(context2d(canvas));
     } catch (failure) {
+      releaseCanvas(canvas);
       setError(failure);
       return;
     }
@@ -147,10 +180,7 @@ export default function ShortVideoSafeZones() {
       height: canvas.height,
       name: s.sampleName,
       video: null,
-      close: () => {
-        canvas.width = 1;
-        canvas.height = 1;
-      },
+      close: () => releaseCanvas(canvas),
     });
   }
 
@@ -160,7 +190,9 @@ export default function ShortVideoSafeZones() {
     if (!video) return;
     const controller = new AbortController();
     seekVideo(video.video, settledTime, controller.signal)
-      .then(() => setDrawn((n) => n + 1))
+      .then(() => {
+        if (!controller.signal.aborted) setDrawn((n) => n + 1);
+      })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted) setError(failure);
       });
@@ -171,12 +203,22 @@ export default function ShortVideoSafeZones() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !frame) return;
+    let active = true;
     try {
+      if (canvas.width !== SCREEN.width || canvas.height !== SCREEN.height) {
+        canvas.width = SCREEN.width;
+        canvas.height = SCREEN.height;
+      }
       drawSafeZones(context2d(canvas), frame, { platform, fit, labels, shade });
     } catch (failure) {
       // Only a browser that hands out no drawing surface gets here; say so after this render.
-      queueMicrotask(() => setError(failure));
+      queueMicrotask(() => {
+        if (active) setError(failure);
+      });
     }
+    return () => {
+      active = false;
+    };
   }, [frame, platform, fit, labels, shade, drawn]);
 
   const readout = useMemo(

@@ -39,9 +39,12 @@ export async function measurePages(
     signal.throwIfAborted();
     progress(position);
     const page = await pdf.getPage(index + 1);
-    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
-    boxes.push({ index, width: x1 - x0, height: y1 - y0, rotation: page.rotate });
-    page.cleanup();
+    try {
+      const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
+      boxes.push({ index, width: x1 - x0, height: y1 - y0, rotation: page.rotate });
+    } finally {
+      page.cleanup();
+    }
   }
   return boxes;
 }

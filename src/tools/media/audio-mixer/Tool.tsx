@@ -167,6 +167,7 @@ export default function AudioMixer() {
     const failed: Failure[] = [];
     const count = intake.accepted.length;
     for (const [index, file] of intake.accepted.entries()) {
+      if (controller.signal.aborted || !mounted.current) break;
       setLoading({
         label: s.decodingFile(file.name, index + 1, count),
         fraction: index / count,
@@ -190,7 +191,7 @@ export default function AudioMixer() {
           settings: DEFAULT_SETTINGS,
         });
       } catch (error) {
-        if (isAbortError(error)) break;
+        if (controller.signal.aborted || isAbortError(error)) break;
         failed.push({ key: `${nextId.current++}`, name: file.name, error: trackError(error) });
       }
     }
@@ -198,8 +199,8 @@ export default function AudioMixer() {
       loadingController.current = null;
       if (mounted.current) setLoading(null);
     }
-    if (!mounted.current) return;
-    setFailures((current) => [...current, ...failed]);
+    if (!mounted.current || controller.signal.aborted) return;
+    if (failed.length > 0) setFailures((current) => [...current, ...failed]);
     if (added.length > 0) {
       setTracks((current) => [...current, ...added]);
       setAnnouncement(s.added(added.length));
@@ -207,6 +208,9 @@ export default function AudioMixer() {
   }
 
   function loadSample() {
+    loadingController.current?.abort();
+    loadingController.current = null;
+    setLoading(null);
     const [pad, chime] = sampleTracks();
     const names = [s.samplePad, s.sampleChime];
     setIntakeNotes([]);
@@ -249,6 +253,12 @@ export default function AudioMixer() {
   }
 
   function clearAll() {
+    loadingController.current?.abort();
+    loadingController.current = null;
+    setLoading(null);
+    jobController.current?.abort();
+    jobController.current = null;
+    setJob(null);
     setTracks([]);
     setMixed(null);
     setMixError(null);
@@ -276,6 +286,7 @@ export default function AudioMixer() {
             payload,
             output,
             workerCallback((done: number, total: number) => {
+              if (controller.signal.aborted || !mounted.current) return;
               setJob((current) =>
                 current && current.controller === controller
                   ? {
@@ -295,7 +306,7 @@ export default function AudioMixer() {
         s.done(report.heardTracks, formatTimecode(report.seconds), channelsLabel(report.channels)),
       );
     } catch (error) {
-      if (!isAbortError(error) && mounted.current) setMixError(error);
+      if (!controller.signal.aborted && !isAbortError(error) && mounted.current) setMixError(error);
     } finally {
       if (jobController.current === controller) {
         jobController.current = null;

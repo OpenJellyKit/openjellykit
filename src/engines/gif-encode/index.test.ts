@@ -1,14 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { composeGif, readGif as decodeGif } from '@/engines/gif-decode';
 import {
   checkGif,
   ditherToPalette,
   encodeGif,
+  encodeIndexedAnimation,
   MAX_GIF_FRAMES,
   nearestFinder,
   repeatField,
   sharedSample,
   type GifFrame,
   type GifOptions,
+  type Palette,
 } from './index';
 
 /** A minimal GIF reader written for these tests: block structure plus LZW decoding. */
@@ -277,5 +280,267 @@ describe('pieces', () => {
     expect([...sharedSample(frames, 2)]).toEqual([
       1, 1, 1, 255, 1, 1, 1, 255, 2, 2, 2, 255, 2, 2, 2, 255,
     ]);
+  });
+});
+
+describe('algorithmic upgrades', () => {
+  it('matches full-frame serpentine Floyd-Steinberg bit-for-bit with the rolling 2-row buffer', () => {
+    const width = 41;
+    const height = 27;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const p = (y * width + x) * 4;
+        rgba[p] = Math.round((x / (width - 1)) * 255);
+        rgba[p + 1] = Math.round((y / (height - 1)) * 255);
+        rgba[p + 2] = ((x * 13 + y * 29) * 7) & 255;
+        rgba[p + 3] = 255;
+      }
+    }
+    const palette: Palette = [
+      [0, 0, 0],
+      [255, 255, 255],
+      [255, 0, 0],
+      [0, 255, 0],
+      [0, 0, 255],
+      [255, 255, 0],
+      [0, 255, 255],
+      [255, 0, 255],
+    ];
+    const actual = ditherToPalette(rgba, width, height, palette, 'floyd-steinberg');
+
+    // Independent reference full-frame serpentine Floyd-Steinberg using the same nearestFinder.
+    const find = nearestFinder(palette);
+    const work = new Float32Array(width * height * 3);
+    for (let p = 0; p < width * height; p += 1) {
+      work[p * 3] = rgba[p * 4] ?? 0;
+      work[p * 3 + 1] = rgba[p * 4 + 1] ?? 0;
+      work[p * 3 + 2] = rgba[p * 4 + 2] ?? 0;
+    }
+    const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+    const expected = new Uint8Array(width * height);
+    const spread = (x: number, y: number, er: number, eg: number, eb: number, share: number) => {
+      if (x < 0 || x >= width || y >= height) return;
+      const q = (y * width + x) * 3;
+      work[q] = (work[q] ?? 0) + er * share;
+      work[q + 1] = (work[q + 1] ?? 0) + eg * share;
+      work[q + 2] = (work[q + 2] ?? 0) + eb * share;
+    };
+    for (let y = 0; y < height; y += 1) {
+      const forward = y % 2 === 0;
+      const step = forward ? 1 : -1;
+      for (let i = 0; i < width; i += 1) {
+        const x = forward ? i : width - 1 - i;
+        const p = y * width + x;
+        const r = clamp(work[p * 3] ?? 0);
+        const g = clamp(work[p * 3 + 1] ?? 0);
+        const b = clamp(work[p * 3 + 2] ?? 0);
+        const index = find(r, g, b);
+        expected[p] = index;
+        const chosen = palette[index] ?? [0, 0, 0];
+        const er = r - (chosen[0] ?? 0);
+        const eg = g - (chosen[1] ?? 0);
+        const eb = b - (chosen[2] ?? 0);
+        spread(x + step, y, er, eg, eb, 7 / 16);
+        spread(x - step, y + 1, er, eg, eb, 3 / 16);
+        spread(x, y + 1, er, eg, eb, 5 / 16);
+        spread(x + step, y + 1, er, eg, eb, 1 / 16);
+      }
+    }
+    expect(actual).toEqual(expected);
+  });
+
+  it('reuses a caller-supplied nearestFinder in ditherToPalette without rebuilding', () => {
+    const palette: Palette = [
+      [0, 0, 0],
+      [255, 255, 255],
+    ];
+    const baseFind = nearestFinder(palette);
+    const spy = vi.fn((r: number, g: number, b: number) => baseFind(r, g, b));
+    const frameA = solid(4, 2, [250, 250, 250]);
+    const frameB = solid(4, 2, [10, 10, 10]);
+    const a = ditherToPalette(frameA, 4, 2, palette, 'none', spy);
+    const b = ditherToPalette(frameB, 4, 2, palette, 'none', spy);
+    expect([...a]).toEqual(Array(8).fill(1));
+    expect([...b]).toEqual(Array(8).fill(0));
+    expect(spy).toHaveBeenCalledTimes(16);
+  });
+
+  it('uses perceptual redmean distance rather than unweighted Euclidean distance', () => {
+    // Target (100, 100, 100):
+    // - Entry 0 (100, 120, 100): dG=20 -> Euclidean^2 = 400, redmean = 4 * 400 = 1600
+    // - Entry 1 (100, 100, 124): dB=24 -> Euclidean^2 = 576, redmean = ((667 * 576) >> 8) = 1500
+    // Perceptual redmean penalizes green error more heavily, so entry 1 wins.
+    const find = nearestFinder([
+      [100, 120, 100],
+      [100, 100, 124],
+    ]);
+    expect(find(100, 100, 100)).toBe(1);
+
+    // At high red (rmean = 220), red weight (512 + 220 = 732) exceeds blue weight (767 - 220 = 547):
+    // - Entry 0 (200, 100, 100): dR=20 -> ((722 * 400) >> 8) = 1128
+    // - Entry 1 (220, 100, 122): dB=22 -> ((547 * 484) >> 8) = 1034
+    const warmFind = nearestFinder([
+      [200, 100, 100],
+      [220, 100, 122],
+    ]);
+    expect(warmFind(220, 100, 100)).toBe(1);
+  });
+
+  it('crops opaque animations to dirty rects with transparent unchanged pixels and decodes accurately', async () => {
+    const width = 128;
+    const height = 128;
+    // Static patterned background with a small 16×16 moving red square over 8 frames.
+    const bgColors: [number, number, number][] = [
+      [30, 60, 120],
+      [40, 80, 140],
+      [60, 110, 160],
+      [20, 45, 90],
+    ];
+    const makeScene = (boxX: number, boxY: number): Uint8Array => {
+      const rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const p = (y * width + x) * 4;
+          const inBox = x >= boxX && x < boxX + 16 && y >= boxY && y < boxY + 16;
+          const color = inBox
+            ? ([240, 40, 40] as const)
+            : (bgColors[((x >> 3) + (y >> 3)) & 3] ?? [30, 60, 120]);
+          rgba[p] = color[0];
+          rgba[p + 1] = color[1];
+          rgba[p + 2] = color[2];
+          rgba[p + 3] = 255;
+        }
+      }
+      return rgba;
+    };
+    const frames: GifFrame[] = Array.from({ length: 8 }, (_, f) => ({
+      rgba: makeScene(16 + f * 8, 48),
+      delayMs: 60,
+    }));
+
+    for (const palette of ['shared', 'per-frame'] as const) {
+      const bytes = await encodeGif(frames, {
+        width,
+        height,
+        colors: 16,
+        dither: 'none',
+        palette,
+        plays: 0,
+      });
+      const decoded = decodeGif(bytes);
+      expect(decoded.frames).toHaveLength(frames.length);
+      // Frames 1..7 should be tightly cropped to the union of previous and current 16×16 box (24×16).
+      for (let f = 1; f < decoded.frames.length; f += 1) {
+        const frame = decoded.frames[f];
+        expect(frame?.width).toBe(24);
+        expect(frame?.height).toBe(16);
+        expect(frame?.left).toBe(16 + (f - 1) * 8);
+        expect(frame?.top).toBe(48);
+        expect(frame?.transparentIndex).not.toBeNull();
+        expect(frame?.disposal).toBe(1);
+      }
+      // Every composed frame must match the original source scene pixel-for-pixel.
+      const composed = [...composeGif(decoded)];
+      expect(composed).toHaveLength(frames.length);
+      composed.forEach((shown, f) => {
+        expect(new Uint8Array(shown.rgba)).toEqual(frames[f]?.rgba);
+      });
+
+      // Compare size against encoding the same 8 frames individually (no inter-frame delta).
+      let uncroppedBytes = 0;
+      for (const f of frames) {
+        const single = await encodeGif([f], {
+          width,
+          height,
+          colors: 16,
+          dither: 'none',
+          palette,
+          plays: 0,
+        });
+        uncroppedBytes += single.length;
+      }
+      expect(bytes.length).toBeLessThan(uncroppedBytes * 0.5);
+    }
+  });
+
+  it('emits a minimal 1×1 transparent sub-frame for identical consecutive frames while keeping timing', async () => {
+    const width = 32;
+    const height = 32;
+    const frame0 = solid(width, height, [20, 120, 220]);
+    const frame1 = frame0.slice();
+    const frame2 = frame0.slice();
+    frame2.set([255, 200, 0, 255], (10 * width + 15) * 4);
+
+    for (const palette of ['shared', 'per-frame'] as const) {
+      const bytes = await encodeGif(
+        [
+          { rgba: frame0, delayMs: 100 },
+          { rgba: frame1, delayMs: 150 },
+          { rgba: frame2, delayMs: 200 },
+        ],
+        { width, height, colors: 16, dither: 'none', palette, plays: 0 },
+      );
+      const decoded = decodeGif(bytes);
+      expect(decoded.frames.map((f) => f.delayMs)).toEqual([100, 150, 200]);
+      // Frame 1 is identical to frame 0: minimal 1×1 transparent no-op.
+      expect(decoded.frames[1]).toMatchObject({
+        width: 1,
+        height: 1,
+        left: 0,
+        top: 0,
+        disposal: 1,
+      });
+      expect(decoded.frames[1]?.transparentIndex).not.toBeNull();
+      // Frame 2 only changed pixel (15, 10): minimal 1×1 update at (15, 10).
+      expect(decoded.frames[2]).toMatchObject({ width: 1, height: 1, left: 15, top: 10 });
+      const composed = [...composeGif(decoded)];
+      expect(new Uint8Array(composed[0]?.rgba ?? [])).toEqual(frame0);
+      expect(new Uint8Array(composed[1]?.rgba ?? [])).toEqual(frame1);
+      expect(new Uint8Array(composed[2]?.rgba ?? [])).toEqual(frame2);
+    }
+  });
+
+  it('preserves transparent frames and restoreToBackground disposal in indexed animations', async () => {
+    const palette: Palette = [
+      [0, 0, 0],
+      [255, 0, 0],
+    ];
+    // Moving 1×1 opaque red pixel on a 3×1 transparent canvas: default disposal=2 must clear trails.
+    const bytes = await encodeIndexedAnimation(
+      [
+        {
+          width: 3,
+          height: 1,
+          indices: Uint8Array.of(1, 0, 0),
+          palette,
+          transparentIndex: 0,
+          delayMs: 80,
+        },
+        {
+          width: 3,
+          height: 1,
+          indices: Uint8Array.of(0, 1, 0),
+          palette,
+          transparentIndex: 0,
+          delayMs: 80,
+        },
+        {
+          width: 3,
+          height: 1,
+          indices: Uint8Array.of(0, 0, 1),
+          palette,
+          transparentIndex: 0,
+          delayMs: 80,
+        },
+      ],
+      { plays: 0 },
+    );
+    const decoded = decodeGif(bytes);
+    expect(decoded.frames.map((f) => f.disposal)).toEqual([2, 2, 2]);
+    const composed = [...composeGif(decoded)];
+    expect([...(composed[0]?.rgba ?? [])]).toEqual([255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect([...(composed[1]?.rgba ?? [])]).toEqual([0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0]);
+    expect([...(composed[2]?.rgba ?? [])]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255]);
   });
 });

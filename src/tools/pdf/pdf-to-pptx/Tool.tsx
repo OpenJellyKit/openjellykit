@@ -1,7 +1,7 @@
 'use client';
 
 import { FileText, Presentation, Sparkles, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { readBytes } from '@/lib/files';
 import { formatBytes } from '@/lib/format';
@@ -131,6 +131,16 @@ export default function PdfToPptx() {
   const [refusal, setRefusal] = useState<unknown>(null);
   const [job, setJob] = useState<Job>({ state: 'idle' });
   const controller = useRef<AbortController | null>(null);
+  const sampleTicket = useRef(0);
+
+  useEffect(
+    () => () => {
+      sampleTicket.current += 1;
+      controller.current?.abort();
+      controller.current = null;
+    },
+    [],
+  );
 
   // A new object whenever the file or an option changes: a deck made from older ones is stale.
   const inputs = useMemo(() => ({ file, values }), [file, values]);
@@ -138,23 +148,32 @@ export default function PdfToPptx() {
   const report = useMemo(() => (done ? deckReport(done.facts) : null), [done]);
   const running = job.state === 'running';
 
-  function take(files: File[]) {
-    const next = files[0];
-    if (!next) return;
-    const tooLarge = checkFile(next);
-    setRefusal(tooLarge);
-    if (tooLarge) return;
+  function cancel() {
     controller.current?.abort();
-    setFile(next);
+    controller.current = null;
     setJob({ state: 'idle' });
   }
 
+  function take(files: File[]) {
+    const next = files[0];
+    if (!next) return;
+    sampleTicket.current += 1;
+    const tooLarge = checkFile(next);
+    setRefusal(tooLarge);
+    if (tooLarge) return;
+    cancel();
+    setFile(next);
+  }
+
   async function loadSample() {
+    const ticket = (sampleTicket.current += 1);
     try {
       const { samplePdf } = await import('./sample');
-      take([await samplePdf()]);
+      const sample = await samplePdf();
+      if (sampleTicket.current !== ticket) return;
+      take([sample]);
     } catch (error) {
-      setRefusal(error);
+      if (sampleTicket.current === ticket) setRefusal(error);
     }
   }
 
@@ -163,20 +182,22 @@ export default function PdfToPptx() {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
+    const { signal } = abort;
     const startedWith = inputs;
     setJob({ state: 'running', progress: null, label: s.loadingEngine });
     try {
-      const { blob, facts } = await makeDeck(file, values, abort.signal, (progress, label) => {
-        if (controller.current === abort) setJob({ state: 'running', progress, label });
+      const { blob, facts } = await makeDeck(file, values, signal, (progress, label) => {
+        if (controller.current !== abort || signal.aborted) return;
+        setJob({ state: 'running', progress, label });
       });
-      if (controller.current !== abort) return;
+      if (controller.current !== abort || signal.aborted) return;
       setJob({
         state: 'done',
         done: { blob, facts, name: deckFileName(file.name), inputs: startedWith },
       });
     } catch (error) {
-      if (controller.current !== abort) return;
-      setJob(isAbortError(error) ? { state: 'idle' } : { state: 'error', error });
+      if (controller.current !== abort || signal.aborted || isAbortError(error)) return;
+      setJob({ state: 'error', error });
     } finally {
       if (controller.current === abort) controller.current = null;
     }
@@ -211,8 +232,9 @@ export default function PdfToPptx() {
                   icon={<X aria-hidden="true" />}
                   disabled={running}
                   onClick={() => {
+                    sampleTicket.current += 1;
+                    cancel();
                     setFile(null);
-                    setJob({ state: 'idle' });
                   }}
                 />
               </div>
@@ -257,7 +279,7 @@ export default function PdfToPptx() {
                   {s.convert}
                 </Button>
                 {running ? (
-                  <Button variant="ghost" onClick={() => controller.current?.abort()}>
+                  <Button variant="ghost" onClick={cancel}>
                     {s.cancel}
                   </Button>
                 ) : null}

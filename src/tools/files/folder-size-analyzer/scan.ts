@@ -58,9 +58,12 @@ export async function scanEntries(
     if (entry.isFile) {
       if (entries.length >= options.limit) return { entries, unreadable, overLimit: true };
       try {
-        entries.push({ path: entry.fullPath.replace(/^\/+/, ''), size: await sizeOf(entry) });
+        const size = await sizeOf(entry);
+        options.signal?.throwIfAborted();
+        entries.push({ path: entry.fullPath.replace(/^\/+/, ''), size });
         if (entries.length % 500 === 0) options.onProgress?.(entries.length);
-      } catch {
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
         unreadable++;
       }
       continue;

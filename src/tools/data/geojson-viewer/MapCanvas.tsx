@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { releaseCanvas } from '@/lib/files';
 import {
   fitView,
   graticule,
@@ -174,13 +175,23 @@ export function MapCanvas({
   );
   const byIndex = useMemo(() => new Map(scene.map((f) => [f.index, f])), [scene]);
 
-  const base = useMemo(() => {
-    if (!view || typeof document === 'undefined') return null;
+  const baseRef = useRef<HTMLCanvasElement | null>(null);
+  const frame = useRef(0);
+
+  useEffect(() => {
+    if (!view || typeof document === 'undefined') {
+      baseRef.current = null;
+      return;
+    }
     const layer = document.createElement('canvas');
     layer.width = Math.round(width * ratio);
     layer.height = Math.round(height * ratio);
     const context = layer.getContext('2d');
-    if (!context) return null;
+    if (!context) {
+      releaseCanvas(layer);
+      baseRef.current = null;
+      return;
+    }
     context.scale(ratio, ratio);
     paint(context, 'fillStyle', palette.surface, FALLBACK.surface);
     context.fillRect(0, 0, width, height);
@@ -205,12 +216,17 @@ export function MapCanvas({
     for (const { y, label } of grid.parallels) context.fillText(label, 3, y - 2);
 
     for (const feature of scene) drawFeature(context, feature, palette, false);
-    return layer;
+    baseRef.current = layer;
+    return () => {
+      releaseCanvas(layer);
+      if (baseRef.current === layer) baseRef.current = null;
+    };
   }, [view, scene, width, height, ratio, palette]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !base) return;
+    const base = baseRef.current;
+    if (!canvas || !base || base.width === 0 || base.height === 0) return;
     canvas.width = base.width;
     canvas.height = base.height;
     const context = canvas.getContext('2d');
@@ -222,9 +238,16 @@ export function MapCanvas({
       context.scale(ratio, ratio);
       drawFeature(context, feature, palette, true);
     }
-  }, [base, active, byIndex, ratio, palette]);
+  }, [view, scene, width, height, active, byIndex, ratio, palette]);
 
-  const frame = useRef(0);
+  const hasView = view !== null;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => releaseCanvas(canvas);
+  }, [hasView]);
+
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
   function locate(event: PointerEvent<HTMLCanvasElement>): number | null {
     const rect = event.currentTarget.getBoundingClientRect();
     return hitTest(scene, event.clientX - rect.left, event.clientY - rect.top, TOLERANCE_PX);

@@ -95,10 +95,11 @@ async function drawPages(
   progress: (state: Progress) => void,
 ): Promise<PageImage[]> {
   progress({ fraction: null, label: s.loadingEngine });
-  const [{ openPdf }, { canvasToBlob }] = await Promise.all([
+  const [{ openPdf }, { canvasToBlob, releaseCanvas }] = await Promise.all([
     import('@/lib/vendor/pdfjs'),
     import('@/lib/files'),
   ]);
+  signal.throwIfAborted();
   // pdf.js may hand its copy to its own worker, so give it one of its own.
   const pdf = await openPdf(data.slice());
   try {
@@ -110,20 +111,32 @@ async function drawPages(
         label: s.drawingPage(number, pdf.numPages),
       });
       const page = await pdf.getPage(number);
-      const base = page.getViewport({ scale: 1 });
-      const size = flattenPixels(number, base.width, base.height, plan.dpi);
-      const viewport = page.getViewport({ scale: size.width / base.width });
       const canvas = document.createElement('canvas');
-      canvas.width = size.width;
-      canvas.height = size.height;
       try {
+        const base = page.getViewport({ scale: 1 });
+        const size = flattenPixels(number, base.width, base.height, plan.dpi);
+        const viewport = page.getViewport({ scale: size.width / base.width });
+        canvas.width = size.width;
+        canvas.height = size.height;
         const context = canvas.getContext('2d');
         if (!context) throw new ToolError(s.noDrawingSurface);
         // PDF pages have no background of their own; paper is white.
         context.fillStyle = '#ffffff';
         context.fillRect(0, 0, size.width, size.height);
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
+        const task = page.render({ canvas, canvasContext: context, viewport });
+        const cancelRender = () => task.cancel();
+        signal.addEventListener('abort', cancelRender, { once: true });
+        try {
+          await task.promise;
+        } catch (cause) {
+          signal.throwIfAborted();
+          throw cause;
+        } finally {
+          signal.removeEventListener('abort', cancelRender);
+        }
+        signal.throwIfAborted();
         const blob = await canvasToBlob(canvas, 'image/jpeg', plan.quality);
+        signal.throwIfAborted();
         pages.push({
           width: base.width,
           height: base.height,
@@ -131,8 +144,7 @@ async function drawPages(
         });
       } finally {
         page.cleanup();
-        canvas.width = 0;
-        canvas.height = 0;
+        releaseCanvas(canvas);
       }
     }
     return pages;
@@ -153,8 +165,18 @@ export default function CompressPdf() {
   const [ranWith, setRanWith] = useState<string | null>(null);
   const [startedWithFocus, setStartedWithFocus] = useState(false);
   const job = useRef<AbortController | null>(null);
+  const sampleTicket = useRef(0);
   const runButton = useRef<HTMLButtonElement>(null);
   const hadBar = useRef(false);
+
+  useEffect(
+    () => () => {
+      sampleTicket.current += 1;
+      job.current?.abort();
+      job.current = null;
+    },
+    [],
+  );
 
   function cancel() {
     job.current?.abort();
@@ -163,6 +185,7 @@ export default function CompressPdf() {
   }
 
   function take(blob: Blob, name: string) {
+    sampleTicket.current += 1;
     cancel();
     setResult(null);
     const refusal = checkFile({ name, size: blob.size });
@@ -177,6 +200,7 @@ export default function CompressPdf() {
   }
 
   function clear() {
+    sampleTicket.current += 1;
     cancel();
     setSource(null);
     setResult(null);
@@ -184,10 +208,13 @@ export default function CompressPdf() {
   }
 
   async function loadSample() {
+    const ticket = (sampleTicket.current += 1);
     try {
-      take(bytesToBlob(await buildSamplePdf(), 'application/pdf'), s.sampleName);
+      const sample = bytesToBlob(await buildSamplePdf(), 'application/pdf');
+      if (sampleTicket.current !== ticket) return;
+      take(sample, s.sampleName);
     } catch (caught) {
-      setError(caught);
+      if (sampleTicket.current === ticket) setError(caught);
     }
   }
 
@@ -206,7 +233,7 @@ export default function CompressPdf() {
     const before = source.blob.size;
     try {
       const data = await readBytes(source.blob);
-      signal.throwIfAborted();
+      if (job.current !== controller || signal.aborted) return;
       if (plan.kind === 'optimize') {
         setProgress({ fraction: null, label: s.loadingEngine });
         const reply = unwrap(
@@ -226,6 +253,7 @@ export default function CompressPdf() {
             signal,
           ),
         );
+        if (job.current !== controller || signal.aborted) return;
         setResult({
           readout: optimizeReadout(reply.report, plan),
           output:
@@ -237,9 +265,11 @@ export default function CompressPdf() {
         const facts = unwrap(
           await worker.run<Reply<'inspect'>>((api) => api.inspect(data.slice()), signal),
         );
+        if (job.current !== controller || signal.aborted) return;
         const pages = await drawPages(data, plan, signal, (state) => {
           if (job.current === controller && !signal.aborted) setProgress(state);
         });
+        if (job.current !== controller || signal.aborted) return;
         setProgress({ fraction: null, label: s.building });
         const reply = unwrap(
           await worker.run<Reply<'flatten'>>(
@@ -254,6 +284,7 @@ export default function CompressPdf() {
             signal,
           ),
         );
+        if (job.current !== controller || signal.aborted) return;
         setResult({
           readout: flattenReadout(reply.report, facts.signed),
           output:
@@ -263,7 +294,8 @@ export default function CompressPdf() {
         });
       }
     } catch (caught) {
-      if (!signal.aborted && !isAbortError(caught)) setError(caught);
+      if (job.current !== controller || signal.aborted || isAbortError(caught)) return;
+      setError(caught);
     } finally {
       if (job.current === controller) {
         job.current = null;

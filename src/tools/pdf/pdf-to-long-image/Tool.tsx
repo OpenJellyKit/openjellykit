@@ -1,7 +1,7 @@
 'use client';
 
 import { FileText, GalleryVertical, Sparkles, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_SIDE, maxCanvasPixels } from '@/engines/image-canvas';
 import { isAbortError } from '@/lib/errors';
 import { readBytes } from '@/lib/files';
@@ -118,29 +118,48 @@ export default function PdfToLongImage() {
   const [refusal, setRefusal] = useState<unknown>(null);
   const [job, setJob] = useState<Job>({ state: 'idle' });
   const controller = useRef<AbortController | null>(null);
+  const sampleTicket = useRef(0);
+
+  useEffect(
+    () => () => {
+      sampleTicket.current += 1;
+      controller.current?.abort();
+      controller.current = null;
+    },
+    [],
+  );
 
   // A new object whenever the file or an option changes: a picture made from older ones is stale.
   const inputs = useMemo(() => ({ file, values }), [file, values]);
   const done = job.state === 'done' ? job.done : null;
   const running = job.state === 'running';
 
-  function take(files: File[]) {
-    const next = files[0];
-    if (!next) return;
-    const tooLarge = checkFile(next);
-    setRefusal(tooLarge);
-    if (tooLarge) return;
+  function cancel() {
     controller.current?.abort();
-    setFile(next);
+    controller.current = null;
     setJob({ state: 'idle' });
   }
 
+  function take(files: File[]) {
+    const next = files[0];
+    if (!next) return;
+    sampleTicket.current += 1;
+    const tooLarge = checkFile(next);
+    setRefusal(tooLarge);
+    if (tooLarge) return;
+    cancel();
+    setFile(next);
+  }
+
   async function loadSample() {
+    const ticket = (sampleTicket.current += 1);
     try {
       const { samplePdf } = await import('./sample');
-      take([await samplePdf()]);
+      const sample = await samplePdf();
+      if (sampleTicket.current !== ticket) return;
+      take([sample]);
     } catch (error) {
-      setRefusal(error);
+      if (sampleTicket.current === ticket) setRefusal(error);
     }
   }
 
@@ -149,17 +168,19 @@ export default function PdfToLongImage() {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
+    const { signal } = abort;
     const startedWith = inputs;
     setJob({ state: 'running', progress: null, label: s.loadingEngine });
     try {
-      const result = await makeLongImage(file, values, abort.signal, (progress, label) => {
-        if (controller.current === abort) setJob({ state: 'running', progress, label });
+      const result = await makeLongImage(file, values, signal, (progress, label) => {
+        if (controller.current !== abort || signal.aborted) return;
+        setJob({ state: 'running', progress, label });
       });
-      if (controller.current !== abort) return;
+      if (controller.current !== abort || signal.aborted) return;
       setJob({ state: 'done', done: { ...result, inputs: startedWith } });
     } catch (error) {
-      if (controller.current !== abort) return;
-      setJob(isAbortError(error) ? { state: 'idle' } : { state: 'error', error });
+      if (controller.current !== abort || signal.aborted || isAbortError(error)) return;
+      setJob({ state: 'error', error });
     } finally {
       if (controller.current === abort) controller.current = null;
     }
@@ -196,8 +217,9 @@ export default function PdfToLongImage() {
                   icon={<X aria-hidden="true" />}
                   disabled={running}
                   onClick={() => {
+                    sampleTicket.current += 1;
+                    cancel();
                     setFile(null);
-                    setJob({ state: 'idle' });
                   }}
                 />
               </div>
@@ -242,7 +264,7 @@ export default function PdfToLongImage() {
                   {s.convert}
                 </Button>
                 {running ? (
-                  <Button variant="ghost" onClick={() => controller.current?.abort()}>
+                  <Button variant="ghost" onClick={cancel}>
                     {s.cancel}
                   </Button>
                 ) : null}

@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { decodeBitmap } from '@/engines/image-canvas';
-import { canvasToBlob, readBytes, renderScaled } from '@/lib/files';
+import { abortError, isAbortError } from '@/lib/errors';
+import { canvasToBlob, readBytes, releaseCanvas, renderScaled } from '@/lib/files';
 import { createOcrWorker, type OcrWorker } from '@/lib/vendor/tesseract';
 import { InspectorShell } from '@/shells';
 import {
@@ -23,13 +25,46 @@ let engine: Promise<OcrWorker> | null = null;
 let report: (fraction: number, label: string) => void = () => undefined;
 
 function getEngine(): Promise<OcrWorker> {
-  engine ??= createOcrWorker({ onProgress: (fraction, label) => report(fraction, label) }).catch(
-    (error: unknown) => {
-      engine = null;
-      throw error;
+  if (engine) return engine;
+  const pending = createOcrWorker({
+    onProgress: (fraction, label) => report(fraction, label),
+  }).catch((error: unknown) => {
+    if (engine === pending) engine = null;
+    throw error;
+  });
+  engine = pending;
+  return pending;
+}
+
+function terminateEngine(): void {
+  report = () => undefined;
+  if (engine) {
+    const pending = engine;
+    engine = null;
+    void pending.then((worker) => worker.terminate()).catch(() => {});
+  }
+}
+
+function linkSignals(
+  primary: AbortSignal,
+  secondary?: AbortSignal,
+): { signal: AbortSignal; unlink: () => void } {
+  if (!secondary) return { signal: primary, unlink: () => undefined };
+  const combined = new AbortController();
+  if (primary.aborted || secondary.aborted) {
+    combined.abort();
+    return { signal: combined.signal, unlink: () => undefined };
+  }
+  const onAbort = () => combined.abort();
+  primary.addEventListener('abort', onAbort, { once: true });
+  secondary.addEventListener('abort', onAbort, { once: true });
+  return {
+    signal: combined.signal,
+    unlink: () => {
+      primary.removeEventListener('abort', onAbort);
+      secondary.removeEventListener('abort', onAbort);
     },
-  );
-  return engine;
+  };
 }
 
 /**
@@ -44,7 +79,11 @@ async function drawForEngine(file: File, signal: AbortSignal): Promise<Uint8Arra
     const size = recognitionSize(bitmap);
     // White behind transparent areas, like the page the text was printed on.
     const canvas = renderScaled(bitmap, size.width, size.height, { background: '#ffffff' });
-    return await readBytes(await canvasToBlob(canvas, 'image/png'));
+    try {
+      return await readBytes(await canvasToBlob(canvas, 'image/png'));
+    } finally {
+      releaseCanvas(canvas);
+    }
   } finally {
     bitmap.close();
   }
@@ -55,15 +94,18 @@ async function readImage(file: File, { signal, progress }: RecognitionJob): Prom
   const image = await drawForEngine(file, signal);
   signal.throwIfAborted();
 
-  report = (fraction, label) => progress(label === 'Reading text' ? fraction : null, label);
+  report = (fraction, label) => {
+    if (!signal.aborted) progress(label === 'Reading text' ? fraction : null, label);
+  };
   progress(null, s.loadingTextRecognitionEngine);
-  const worker = await getEngine();
+  const enginePromise = getEngine();
+  const worker = await enginePromise;
   signal.throwIfAborted();
 
   // The engine cannot drop an image part-way, so abandoning one means stopping
   // the engine itself. The next image starts a fresh one.
   const stop = () => {
-    engine = null;
+    if (engine === enginePromise) engine = null;
     void worker.terminate();
   };
   signal.addEventListener('abort', stop, { once: true });
@@ -72,20 +114,47 @@ async function readImage(file: File, { signal, progress }: RecognitionJob): Prom
     // its worker at once. It would first have to read a Blob, and being stopped
     // during that read makes it throw where nothing can catch it.
     const { data } = await worker.recognize(image as Buffer);
+    signal.throwIfAborted();
     return { text: data.text, confidence: data.confidence };
   } catch (cause) {
+    if (signal.aborted || isAbortError(cause)) throw abortError();
     throw recognitionError(cause);
   } finally {
     signal.removeEventListener('abort', stop);
+    report = () => undefined;
   }
 }
 
-// Recognition is the slow part, so each image is read once. Asking for the
-// same image again, as flipping an option does, waits for that one read or
-// re-formats its text; only a different image stops a read that is under way.
-const recognise = createRecogniser(readImage);
-
 export default function ImageToText() {
+  const lifecycle = useRef<AbortController | null>(null);
+  const recogniser = useRef<ReturnType<typeof createRecogniser<File>> | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    lifecycle.current = controller;
+    return () => {
+      controller.abort();
+      if (lifecycle.current === controller) lifecycle.current = null;
+      recogniser.current = null;
+      terminateEngine();
+    };
+  }, []);
+
+  function getRecogniser() {
+    // Recognition is the slow part, so each image is read once. Asking for the
+    // same image again, as flipping an option does, waits for that one read or
+    // re-formats its text; only a different image or unmount stops a read under way.
+    recogniser.current ??= createRecogniser(async (file: File, job: RecognitionJob) => {
+      const { signal, unlink } = linkSignals(job.signal, lifecycle.current?.signal);
+      try {
+        return await readImage(file, { ...job, signal });
+      } finally {
+        unlink();
+      }
+    });
+    return recogniser.current;
+  }
+
   return (
     <InspectorShell
       fields={fields}
@@ -99,9 +168,10 @@ export default function ImageToText() {
       emptyHint={s.chooseAnImageAnd}
       inspect={async ({ file }, options, { progress }) => {
         if (!file) return { sections: [] };
+        if (lifecycle.current?.signal.aborted) throw abortError();
         // The shell's signal is deliberately not passed on: it fires on every
         // option change, and the read of this image must survive those.
-        const { text, confidence } = await recognise(file, progress);
+        const { text, confidence } = await getRecogniser()(file, progress);
         return ocrReadout(text, confidence, options);
       }}
     />

@@ -37,7 +37,14 @@ export {
 } from './halftone';
 export { effectOutputName, effectOutputType, extensionFor } from './output';
 export { flatten, luma, type Pixels, type Progress } from './pixels';
-export { medianCut, nearestColor, type Rgb } from './quantize';
+export {
+  createColorIndexLookup,
+  medianCut,
+  medianCutRgba,
+  nearestColor,
+  type ColorIndexLookup,
+  type Rgb,
+} from './quantize';
 export { EFFECT_MAX_PIXELS, EFFECT_QUALITY } from './limits';
 export { encodePixels, imageFacts, readPixels, type ReadImage } from './io';
 export {

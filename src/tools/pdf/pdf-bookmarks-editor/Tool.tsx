@@ -8,7 +8,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isAbortError } from '@/lib/errors';
 import { bytesToBlob } from '@/lib/files';
 import { createWorkerClient } from '@/lib/worker';
@@ -71,6 +71,14 @@ export default function PdfBookmarksEditor() {
   const running = useRef<AbortController | null>(null);
   const nextKey = useRef(1_000_000);
 
+  useEffect(
+    () => () => {
+      running.current?.abort();
+      running.current = null;
+    },
+    [],
+  );
+
   function begin(): AbortController {
     running.current?.abort();
     const controller = new AbortController();
@@ -91,20 +99,26 @@ export default function PdfBookmarksEditor() {
     const refusal = checkFile(file);
     setSaved(null);
     if (refusal) {
+      running.current?.abort();
+      running.current = null;
+      setBusy(null);
       setError(refusal);
       return;
     }
     const controller = begin();
+    const { signal } = controller;
     setError(null);
     setLoaded(null);
     setBusy('reading');
     try {
-      const outline = await worker.run((api) => api.read(file), controller.signal);
+      const outline = await worker.run((api) => api.read(file), signal);
+      if (running.current !== controller || signal.aborted) return;
       setLoaded({ file, outline });
       setEntries(outline.entries);
       set('showPanel', outline.showPanel || outline.entries.length === 0);
     } catch (thrown) {
-      if (!isAbortError(thrown)) setError(thrown);
+      if (running.current !== controller || signal.aborted || isAbortError(thrown)) return;
+      setError(thrown);
     } finally {
       finish(controller);
     }
@@ -113,20 +127,23 @@ export default function PdfBookmarksEditor() {
   async function save() {
     if (!loaded) return;
     const controller = begin();
+    const { signal } = controller;
     setError(null);
     setSaved(null);
     setBusy('saving');
     try {
       const bytes = await worker.run(
         (api) => api.write(loaded.file, entries, { showPanel: options.showPanel }),
-        controller.signal,
+        signal,
       );
+      if (running.current !== controller || signal.aborted) return;
       setSaved({
         name: outputName(loaded.file.name),
         blob: bytesToBlob(bytes, 'application/pdf'),
       });
     } catch (thrown) {
-      if (!isAbortError(thrown)) setError(thrown);
+      if (running.current !== controller || signal.aborted || isAbortError(thrown)) return;
+      setError(thrown);
     } finally {
       finish(controller);
     }

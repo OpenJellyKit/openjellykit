@@ -1,6 +1,6 @@
 import { blurPlane } from './blur';
-import { blankLike, clampNumber, luma, rowTicker, type Pixels, type Progress } from './pixels';
-import { medianCut, nearestColor } from './quantize';
+import { blankLike, clampNumber, LUMA, rowTicker, type Pixels, type Progress } from './pixels';
+import { createColorIndexLookup, medianCutRgba } from './quantize';
 
 export type Dither = 'none' | 'diffusion' | 'ordered';
 
@@ -25,27 +25,32 @@ export type Effect =
   /** Blocks of `block` px filled with their average; `colors` > 0 limits the palette. */
   | { kind: 'pixelate'; block: number; colors: number };
 
+const INV_255 = 1 / 255;
+const ONE_SIXTH = 1 / 6;
+const ONE_THIRD = 1 / 3;
+const TWO_THIRDS = 2 / 3;
+
 export function invert(pixels: Pixels, alpha = false): Pixels {
   const out = blankLike(pixels);
   const src = pixels.data;
   const dst = out.data;
-  for (let i = 0; i < src.length; i += 4) {
-    dst[i] = 255 - (src[i] ?? 0);
-    dst[i + 1] = 255 - (src[i + 1] ?? 0);
-    dst[i + 2] = 255 - (src[i + 2] ?? 0);
-    dst[i + 3] = alpha ? 255 - (src[i + 3] ?? 0) : (src[i + 3] ?? 0);
+  const len = src.length;
+  if (alpha) {
+    for (let i = 0; i < len; i += 4) {
+      dst[i] = 255 - (src[i] ?? 0);
+      dst[i + 1] = 255 - (src[i + 1] ?? 0);
+      dst[i + 2] = 255 - (src[i + 2] ?? 0);
+      dst[i + 3] = 255 - (src[i + 3] ?? 0);
+    }
+  } else {
+    for (let i = 0; i < len; i += 4) {
+      dst[i] = 255 - (src[i] ?? 0);
+      dst[i + 1] = 255 - (src[i + 1] ?? 0);
+      dst[i + 2] = 255 - (src[i + 2] ?? 0);
+      dst[i + 3] = src[i + 3] ?? 0;
+    }
   }
   return out;
-}
-
-function hueToChannel(p: number, q: number, t: number): number {
-  let h = t;
-  if (h < 0) h += 1;
-  if (h > 1) h -= 1;
-  if (h < 1 / 6) return p + (q - p) * 6 * h;
-  if (h < 1 / 2) return q;
-  if (h < 2 / 3) return p + (q - p) * (2 / 3 - h) * 6;
-  return p;
 }
 
 /** One RGB colour (0 to 255) with its HSL hue turned by `degrees`. */
@@ -55,13 +60,15 @@ export function rotateHue(
   b: number,
   degrees: number,
 ): [number, number, number] {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
+  const rn = r * INV_255;
+  const gn = g * INV_255;
+  const bn = b * INV_255;
+  const max = rn > gn ? (rn > bn ? rn : bn) : gn > bn ? gn : bn;
+  const min = rn < gn ? (rn < bn ? rn : bn) : gn < bn ? gn : bn;
   if (max === min) return [r, g, b];
-  const l = (max + min) / 2;
+  const shift = (((degrees / 360) % 1) + 1) % 1;
+  if (shift === 0) return [r, g, b];
+  const l = (max + min) * 0.5;
   const d = max - min;
   const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
   let h =
@@ -70,14 +77,34 @@ export function rotateHue(
       : max === gn
         ? (bn - rn) / d + 2
         : (rn - gn) / d + 4;
-  h = (((h / 6 + degrees / 360) % 1) + 1) % 1;
+  h = h * ONE_SIXTH + shift;
+  if (h >= 1) h -= 1;
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
   const p = 2 * l - q;
-  return [
-    hueToChannel(p, q, h + 1 / 3) * 255,
-    hueToChannel(p, q, h) * 255,
-    hueToChannel(p, q, h - 1 / 3) * 255,
-  ];
+  const qp6 = (q - p) * 6;
+  let hr = h + ONE_THIRD;
+  if (hr > 1) hr -= 1;
+  const outR =
+    hr < ONE_SIXTH
+      ? p + qp6 * hr
+      : hr < 0.5
+        ? q
+        : hr < TWO_THIRDS
+          ? p + qp6 * (TWO_THIRDS - hr)
+          : p;
+  const outG =
+    h < ONE_SIXTH ? p + qp6 * h : h < 0.5 ? q : h < TWO_THIRDS ? p + qp6 * (TWO_THIRDS - h) : p;
+  let hb = h - ONE_THIRD;
+  if (hb < 0) hb += 1;
+  const outB =
+    hb < ONE_SIXTH
+      ? p + qp6 * hb
+      : hb < 0.5
+        ? q
+        : hb < TWO_THIRDS
+          ? p + qp6 * (TWO_THIRDS - hb)
+          : p;
+  return [outR * 255, outG * 255, outB * 255];
 }
 
 export function hueShift(pixels: Pixels, degrees: number): Pixels {
@@ -85,37 +112,106 @@ export function hueShift(pixels: Pixels, degrees: number): Pixels {
   const out = blankLike(pixels);
   const src = pixels.data;
   const dst = out.data;
-  for (let i = 0; i < src.length; i += 4) {
-    const [r, g, b] = rotateHue(src[i] ?? 0, src[i + 1] ?? 0, src[i + 2] ?? 0, turn);
-    dst[i] = r;
-    dst[i + 1] = g;
-    dst[i + 2] = b;
+  const shift = (((turn / 360) % 1) + 1) % 1;
+  if (shift === 0) {
+    dst.set(src);
+    return out;
+  }
+  const len = src.length;
+  for (let i = 0; i < len; i += 4) {
+    const r = src[i] ?? 0;
+    const g = src[i + 1] ?? 0;
+    const b = src[i + 2] ?? 0;
+    const maxByte = r > g ? (r > b ? r : b) : g > b ? g : b;
+    const minByte = r < g ? (r < b ? r : b) : g < b ? g : b;
+    if (maxByte === minByte) {
+      dst[i] = r;
+      dst[i + 1] = g;
+      dst[i + 2] = b;
+      dst[i + 3] = src[i + 3] ?? 0;
+      continue;
+    }
+    const rn = r * INV_255;
+    const gn = g * INV_255;
+    const bn = b * INV_255;
+    const max = maxByte * INV_255;
+    const min = minByte * INV_255;
+    const l = (max + min) * 0.5;
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h =
+      maxByte === r
+        ? (gn - bn) / d + (g < b ? 6 : 0)
+        : maxByte === g
+          ? (bn - rn) / d + 2
+          : (rn - gn) / d + 4;
+    h = h * ONE_SIXTH + shift;
+    if (h >= 1) h -= 1;
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const qp6 = (q - p) * 6;
+
+    let hr = h + ONE_THIRD;
+    if (hr > 1) hr -= 1;
+    const outR =
+      hr < ONE_SIXTH
+        ? p + qp6 * hr
+        : hr < 0.5
+          ? q
+          : hr < TWO_THIRDS
+            ? p + qp6 * (TWO_THIRDS - hr)
+            : p;
+
+    const outG =
+      h < ONE_SIXTH ? p + qp6 * h : h < 0.5 ? q : h < TWO_THIRDS ? p + qp6 * (TWO_THIRDS - h) : p;
+
+    let hb = h - ONE_THIRD;
+    if (hb < 0) hb += 1;
+    const outB =
+      hb < ONE_SIXTH
+        ? p + qp6 * hb
+        : hb < 0.5
+          ? q
+          : hb < TWO_THIRDS
+            ? p + qp6 * (TWO_THIRDS - hb)
+            : p;
+
+    dst[i] = outR * 255;
+    dst[i + 1] = outG * 255;
+    dst[i + 2] = outB * 255;
     dst[i + 3] = src[i + 3] ?? 0;
   }
   return out;
 }
 
-/** The sepia matrix of the Filter Effects specification, rows for R, G and B. */
-const SEPIA = [
-  [0.393, 0.769, 0.189],
-  [0.349, 0.686, 0.168],
-  [0.272, 0.534, 0.131],
-] as const;
-
 export function sepia(pixels: Pixels, amount: number): Pixels {
   const a = clampNumber(amount, 0, 100, 100) / 100;
-  const m = SEPIA.map((row, i) => row.map((v, j) => (i === j ? 1 - a : 0) + v * a));
-  const [m0 = [], m1 = [], m2 = []] = m;
   const out = blankLike(pixels);
   const src = pixels.data;
   const dst = out.data;
-  for (let i = 0; i < src.length; i += 4) {
+  if (a === 0) {
+    dst.set(src);
+    return out;
+  }
+  // Inline 3×3 Filter Effects sepia matrix mixed with identity: zero per-pixel array indexing.
+  const invA = 1 - a;
+  const m00 = invA + 0.393 * a;
+  const m01 = 0.769 * a;
+  const m02 = 0.189 * a;
+  const m10 = 0.349 * a;
+  const m11 = invA + 0.686 * a;
+  const m12 = 0.168 * a;
+  const m20 = 0.272 * a;
+  const m21 = 0.534 * a;
+  const m22 = invA + 0.131 * a;
+  const len = src.length;
+  for (let i = 0; i < len; i += 4) {
     const r = src[i] ?? 0;
     const g = src[i + 1] ?? 0;
     const b = src[i + 2] ?? 0;
-    dst[i] = (m0[0] ?? 0) * r + (m0[1] ?? 0) * g + (m0[2] ?? 0) * b;
-    dst[i + 1] = (m1[0] ?? 0) * r + (m1[1] ?? 0) * g + (m1[2] ?? 0) * b;
-    dst[i + 2] = (m2[0] ?? 0) * r + (m2[1] ?? 0) * g + (m2[2] ?? 0) * b;
+    dst[i] = m00 * r + m01 * g + m02 * b;
+    dst[i + 1] = m10 * r + m11 * g + m12 * b;
+    dst[i + 2] = m20 * r + m21 * g + m22 * b;
     dst[i + 3] = src[i + 3] ?? 0;
   }
   return out;
@@ -129,7 +225,8 @@ export function posterize(pixels: Pixels, levels: number): Pixels {
   const out = blankLike(pixels);
   const src = pixels.data;
   const dst = out.data;
-  for (let i = 0; i < src.length; i += 4) {
+  const len = src.length;
+  for (let i = 0; i < len; i += 4) {
     dst[i] = table[src[i] ?? 0] ?? 0;
     dst[i + 1] = table[src[i + 1] ?? 0] ?? 0;
     dst[i + 2] = table[src[i + 2] ?? 0] ?? 0;
@@ -143,11 +240,14 @@ export function solarize(pixels: Pixels, threshold: number): Pixels {
   const out = blankLike(pixels);
   const src = pixels.data;
   const dst = out.data;
-  for (let i = 0; i < src.length; i += 4) {
-    for (let c = 0; c < 3; c++) {
-      const v = src[i + c] ?? 0;
-      dst[i + c] = v > t ? 255 - v : v;
-    }
+  const len = src.length;
+  for (let i = 0; i < len; i += 4) {
+    const r = src[i] ?? 0;
+    const g = src[i + 1] ?? 0;
+    const b = src[i + 2] ?? 0;
+    dst[i] = r > t ? 255 - r : r;
+    dst[i + 1] = g > t ? 255 - g : g;
+    dst[i + 2] = b > t ? 255 - b : b;
     dst[i + 3] = src[i + 3] ?? 0;
   }
   return out;
@@ -156,9 +256,13 @@ export function solarize(pixels: Pixels, threshold: number): Pixels {
 /** Brightness (0 to 255) of every pixel, as one plane. */
 export function lumaPlane(pixels: Pixels): Uint8ClampedArray {
   const src = pixels.data;
-  const plane = new Uint8ClampedArray(pixels.width * pixels.height);
-  for (let p = 0, i = 0; p < plane.length; p++, i += 4) {
-    plane[p] = luma(src[i] ?? 0, src[i + 1] ?? 0, src[i + 2] ?? 0);
+  const len = pixels.width * pixels.height;
+  const plane = new Uint8ClampedArray(len);
+  const lr = LUMA[0];
+  const lg = LUMA[1];
+  const lb = LUMA[2];
+  for (let p = 0, i = 0; p < len; p++, i += 4) {
+    plane[p] = lr * (src[i] ?? 0) + lg * (src[i + 1] ?? 0) + lb * (src[i + 2] ?? 0);
   }
   return plane;
 }
@@ -220,6 +324,10 @@ export function bayerMatrix(size = 8): number[][] {
 }
 
 const BAYER = bayerMatrix(8);
+const BAYER_OFFSETS = Float32Array.from({ length: 64 }, (_, i) => {
+  const v = BAYER[i >> 3]?.[i & 7] ?? 0;
+  return ((v + 0.5) / 64 - 0.5) * 255;
+});
 
 export type ThresholdResult = { pixels: Pixels; level: number };
 
@@ -234,42 +342,61 @@ export function threshold(
   if (options.auto) {
     const histogram = new Float64Array(256);
     const src = pixels.data;
-    for (let p = 0; p < plane.length; p++) {
-      if ((src[p * 4 + 3] ?? 0) > 0) histogram[plane[p] ?? 0] = (histogram[plane[p] ?? 0] ?? 0) + 1;
+    for (let p = 0, i = 3; p < plane.length; p++, i += 4) {
+      if ((src[i] ?? 0) > 0) {
+        const v = plane[p] ?? 0;
+        histogram[v] = (histogram[v] ?? 0) + 1;
+      }
     }
     level = otsuThreshold(histogram);
   }
   const tick = rowTicker(h, progress);
   const ink = new Uint8ClampedArray(plane.length);
   if (options.dither === 'diffusion') {
-    const buffer = Float32Array.from(plane);
+    // Rolling 2-row Floyd-Steinberg buffer: O(w) memory instead of O(w * h).
+    let curRow = new Float32Array(w);
+    let nextRow = new Float32Array(w);
+    for (let x = 0; x < w; x++) curRow[x] = plane[x] ?? 0;
     for (let y = 0; y < h; y++) {
       tick(y);
+      const rowBase = y * w;
+      const hasNext = y + 1 < h;
+      if (hasNext) {
+        const nextBase = rowBase + w;
+        for (let x = 0; x < w; x++) nextRow[x] = plane[nextBase + x] ?? 0;
+      }
       for (let x = 0; x < w; x++) {
-        const p = y * w + x;
-        const old = buffer[p] ?? 0;
+        const old = curRow[x] ?? 0;
         const white = old >= level;
-        ink[p] = white ? 255 : 0;
+        ink[rowBase + x] = white ? 255 : 0;
         const error = old - (white ? 255 : 0);
-        if (x + 1 < w) buffer[p + 1] = (buffer[p + 1] ?? 0) + (error * 7) / 16;
-        if (y + 1 < h) {
-          if (x > 0) buffer[p + w - 1] = (buffer[p + w - 1] ?? 0) + (error * 3) / 16;
-          buffer[p + w] = (buffer[p + w] ?? 0) + (error * 5) / 16;
-          if (x + 1 < w) buffer[p + w + 1] = (buffer[p + w + 1] ?? 0) + error / 16;
+        if (x + 1 < w) curRow[x + 1] = (curRow[x + 1] ?? 0) + error * (7 / 16);
+        if (hasNext) {
+          if (x > 0) nextRow[x - 1] = (nextRow[x - 1] ?? 0) + error * (3 / 16);
+          nextRow[x] = (nextRow[x] ?? 0) + error * (5 / 16);
+          if (x + 1 < w) nextRow[x + 1] = (nextRow[x + 1] ?? 0) + error * (1 / 16);
         }
+      }
+      const tmp = curRow;
+      curRow = nextRow;
+      nextRow = tmp;
+    }
+  } else if (options.dither === 'ordered') {
+    for (let y = 0; y < h; y++) {
+      tick(y);
+      const rowBase = y * w;
+      const bayerRow = (y & 7) << 3;
+      for (let x = 0; x < w; x++) {
+        const cut = level + (BAYER_OFFSETS[bayerRow | (x & 7)] ?? 0);
+        ink[rowBase + x] = (plane[rowBase + x] ?? 0) >= cut ? 255 : 0;
       }
     }
   } else {
     for (let y = 0; y < h; y++) {
       tick(y);
-      const row = BAYER[y % 8] ?? [];
+      const rowBase = y * w;
       for (let x = 0; x < w; x++) {
-        const p = y * w + x;
-        const cut =
-          options.dither === 'ordered'
-            ? level + (((row[x % 8] ?? 0) + 0.5) / 64 - 0.5) * 255
-            : level;
-        ink[p] = (plane[p] ?? 0) >= cut ? 255 : 0;
+        ink[rowBase + x] = (plane[rowBase + x] ?? 0) >= level ? 255 : 0;
       }
     }
   }
@@ -298,15 +425,16 @@ export function sharpen(
   const src = pixels.data;
   const out = blankLike(pixels);
   const dst = out.data;
-  const plane = new Uint8ClampedArray(w * h);
+  const count = w * h;
+  const plane = new Uint8ClampedArray(count);
   for (let c = 0; c < 3; c++) {
     progress?.(c / 3);
-    for (let p = 0; p < plane.length; p++) plane[p] = src[p * 4 + c] ?? 0;
+    for (let p = 0, i = c; p < count; p++, i += 4) plane[p] = src[i] ?? 0;
     const blurred = blurPlane(plane, w, h, radius);
-    for (let p = 0; p < plane.length; p++) {
+    for (let p = 0, i = c; p < count; p++, i += 4) {
       const v = plane[p] ?? 0;
       const diff = v - (blurred[p] ?? 0);
-      dst[p * 4 + c] = Math.abs(diff) > limit ? v + amount * diff : v;
+      dst[i] = Math.abs(diff) > limit ? v + amount * diff : v;
     }
   }
   for (let i = 3; i < src.length; i += 4) dst[i] = src[i] ?? 0;
@@ -318,14 +446,15 @@ export function sketch(pixels: Pixels, options: { radius: number }, progress?: P
   const { width: w, height: h } = pixels;
   const gray = lumaPlane(pixels);
   progress?.(0.2);
-  const negative = new Uint8ClampedArray(gray.length);
-  for (let p = 0; p < gray.length; p++) negative[p] = 255 - (gray[p] ?? 0);
+  const count = gray.length;
+  const negative = new Uint8ClampedArray(count);
+  for (let p = 0; p < count; p++) negative[p] = 255 - (gray[p] ?? 0);
   const blurred = blurPlane(negative, w, h, radius);
   progress?.(0.8);
   const out = blankLike(pixels);
   const src = pixels.data;
   const dst = out.data;
-  for (let p = 0, i = 0; p < gray.length; p++, i += 4) {
+  for (let p = 0, i = 0; p < count; p++, i += 4) {
     const b = blurred[p] ?? 0;
     const v = b >= 255 ? 255 : Math.min(255, ((gray[p] ?? 0) * 255) / (255 - b));
     dst[i] = v;
@@ -353,69 +482,101 @@ export function pixelate(
   // Colour is averaged weighted by alpha, so transparent pixels do not darken a block's colour.
   const averages = new Float64Array(cols * rows * 4);
   const tick = rowTicker(rows, progress);
-  for (let by = 0; by < rows; by++) {
-    tick(by);
-    for (let bx = 0; bx < cols; bx++) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      let n = 0;
-      const yEnd = Math.min(h, (by + 1) * block);
-      const xEnd = Math.min(w, (bx + 1) * block);
-      for (let y = by * block; y < yEnd; y++) {
-        for (let x = bx * block; x < xEnd; x++) {
-          const i = (y * w + x) * 4;
-          const alpha = src[i + 3] ?? 0;
-          r += (src[i] ?? 0) * alpha;
-          g += (src[i + 1] ?? 0) * alpha;
-          b += (src[i + 2] ?? 0) * alpha;
-          a += alpha;
-          n++;
+  if (block === 1) {
+    for (let y = 0; y < h; y++) {
+      tick(y);
+      const rowStart = y * w * 4;
+      const rowEnd = rowStart + w * 4;
+      for (let i = rowStart; i < rowEnd; i += 4) {
+        const a = src[i + 3] ?? 0;
+        if (a > 0) {
+          averages[i] = src[i] ?? 0;
+          averages[i + 1] = src[i + 1] ?? 0;
+          averages[i + 2] = src[i + 2] ?? 0;
+          averages[i + 3] = a;
         }
       }
-      const k = (by * cols + bx) * 4;
-      averages[k] = a > 0 ? r / a : 0;
-      averages[k + 1] = a > 0 ? g / a : 0;
-      averages[k + 2] = a > 0 ? b / a : 0;
-      averages[k + 3] = n > 0 ? a / n : 0;
+    }
+  } else {
+    for (let by = 0; by < rows; by++) {
+      tick(by);
+      const yStart = by * block;
+      const yEnd = Math.min(h, yStart + block);
+      const rowBlockBase = by * cols;
+      for (let bx = 0; bx < cols; bx++) {
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        let a = 0;
+        let n = 0;
+        const xStart = bx * block;
+        const xEnd = Math.min(w, xStart + block);
+        for (let y = yStart; y < yEnd; y++) {
+          let i = (y * w + xStart) * 4;
+          const rowStop = (y * w + xEnd) * 4;
+          for (; i < rowStop; i += 4) {
+            const alpha = src[i + 3] ?? 0;
+            r += (src[i] ?? 0) * alpha;
+            g += (src[i + 1] ?? 0) * alpha;
+            b += (src[i + 2] ?? 0) * alpha;
+            a += alpha;
+            n++;
+          }
+        }
+        const k = (rowBlockBase + bx) * 4;
+        if (a > 0) {
+          const invA = 1 / a;
+          averages[k] = r * invA;
+          averages[k + 1] = g * invA;
+          averages[k + 2] = b * invA;
+        }
+        averages[k + 3] = n > 0 ? a / n : 0;
+      }
     }
   }
   if (colors > 0) {
-    let visibleCount = 0;
-    for (let k = 3; k < averages.length; k += 4) if ((averages[k] ?? 0) > 0) visibleCount++;
-    // Median cut grows faster than linearly; an even sample of the blocks finds the same palette.
-    const stride = Math.max(1, Math.ceil(visibleCount / PALETTE_SAMPLE));
-    const visible: [number, number, number][] = [];
-    for (let k = 0, seen = 0; k < averages.length; k += 4) {
-      if ((averages[k + 3] ?? 0) > 0 && seen++ % stride === 0) {
-        visible.push([averages[k] ?? 0, averages[k + 1] ?? 0, averages[k + 2] ?? 0]);
+    const palette = medianCutRgba(averages, colors);
+    if (palette.length > 0) {
+      const { palR, palG, palB, findIndex } = createColorIndexLookup(palette);
+      for (let k = 0; k < averages.length; k += 4) {
+        const idx = findIndex(averages[k] ?? 0, averages[k + 1] ?? 0, averages[k + 2] ?? 0);
+        averages[k] = palR[idx] ?? 0;
+        averages[k + 1] = palG[idx] ?? 0;
+        averages[k + 2] = palB[idx] ?? 0;
       }
-    }
-    const palette = medianCut(visible, colors);
-    for (let k = 0; k < averages.length; k += 4) {
-      const [r, g, b] = nearestColor(
-        palette,
-        averages[k] ?? 0,
-        averages[k + 1] ?? 0,
-        averages[k + 2] ?? 0,
-      );
-      averages[k] = r;
-      averages[k + 1] = g;
-      averages[k + 2] = b;
     }
   }
   const out = blankLike(pixels);
   const dst = out.data;
-  for (let y = 0; y < h; y++) {
-    const rowBase = Math.floor(y / block) * cols;
-    for (let x = 0; x < w; x++) {
-      const k = (rowBase + Math.floor(x / block)) * 4;
-      const i = (y * w + x) * 4;
-      dst[i] = averages[k] ?? 0;
-      dst[i + 1] = averages[k + 1] ?? 0;
-      dst[i + 2] = averages[k + 2] ?? 0;
-      dst[i + 3] = averages[k + 3] ?? 0;
+  if (block === 1) {
+    for (let i = 0; i < dst.length; i++) dst[i] = averages[i] ?? 0;
+  } else {
+    const rowStride = w * 4;
+    for (let by = 0; by < rows; by++) {
+      const yStart = by * block;
+      const yEnd = Math.min(h, yStart + block);
+      const firstRowStart = yStart * rowStride;
+      const rowBlockBase = by * cols;
+      for (let bx = 0; bx < cols; bx++) {
+        const k = (rowBlockBase + bx) * 4;
+        const r = averages[k] ?? 0;
+        const g = averages[k + 1] ?? 0;
+        const b = averages[k + 2] ?? 0;
+        const a = averages[k + 3] ?? 0;
+        const xStart = bx * block;
+        const xEnd = Math.min(w, xStart + block);
+        for (let x = xStart; x < xEnd; x++) {
+          const i = firstRowStart + x * 4;
+          dst[i] = r;
+          dst[i + 1] = g;
+          dst[i + 2] = b;
+          dst[i + 3] = a;
+        }
+      }
+      const firstRowEnd = firstRowStart + rowStride;
+      for (let y = yStart + 1; y < yEnd; y++) {
+        dst.copyWithin(y * rowStride, firstRowStart, firstRowEnd);
+      }
     }
   }
   return out;

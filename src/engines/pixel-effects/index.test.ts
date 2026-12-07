@@ -6,6 +6,7 @@ import {
   blurPlane,
   boxWidths,
   checkColor,
+  createColorIndexLookup,
   dotRadius,
   effectOutputName,
   effectOutputType,
@@ -16,6 +17,7 @@ import {
   invert,
   MAX_SVG_DOTS,
   medianCut,
+  medianCutRgba,
   nearestColor,
   otsuThreshold,
   pixelate,
@@ -28,6 +30,7 @@ import {
   threshold,
   type Effect,
   type Pixels,
+  type Rgb,
 } from './index';
 
 /** Pixels from a flat list of [r, g, b, a] per pixel. */
@@ -582,5 +585,215 @@ describe('hostile settings and tiny pictures', () => {
     const screen = halftone(fill(50, 1, [0, 0, 0, 255]), { cell: 4, angle: 15 });
     expect(screen.count).toBeGreaterThan(0);
     for (const v of screen.dots) expect(Number.isFinite(v)).toBe(true);
+  });
+});
+
+describe('histogram median cut and LUT lookup', () => {
+  it('handles edge cases: zero count, single color, fewer unique colors than K, and transparent pixels', () => {
+    expect(medianCut([[10, 20, 30]], 0)).toEqual([]);
+    expect(medianCut([[10, 20, 30]], -5)).toEqual([]);
+    expect(
+      medianCut(
+        Array.from({ length: 100 }, () => [42, 99, 200] as Rgb),
+        16,
+      ),
+    ).toEqual([[42, 99, 200]]);
+    const three = medianCut(
+      [
+        [10, 20, 30],
+        [200, 10, 20],
+        [10, 200, 20],
+      ],
+      8,
+    );
+    expect(three).toHaveLength(3);
+    expect(three).toContainEqual([10, 20, 30]);
+    expect(three).toContainEqual([200, 10, 20]);
+    expect(three).toContainEqual([10, 200, 20]);
+
+    // Transparent pixels are ignored completely by medianCutRgba.
+    const allClear = new Uint8ClampedArray([255, 0, 0, 0, 0, 255, 0, 0]);
+    expect(medianCutRgba(allClear, 4)).toEqual([]);
+    const mixed = new Uint8ClampedArray([255, 0, 0, 0, 0, 0, 255, 255, 0, 255, 0, 128]);
+    const visiblePalette = medianCutRgba(mixed, 4);
+    expect(visiblePalette).toHaveLength(2);
+    expect(visiblePalette).toContainEqual([0, 0, 255]);
+    expect(visiblePalette).toContainEqual([0, 255, 0]);
+  });
+
+  it('produces identical palettes regardless of input color order', () => {
+    const colors: Rgb[] = [];
+    for (let i = 0; i < 4096; i++) {
+      colors.push([(i * 37) & 255, (i * 73 + 19) & 255, (i * 151 + 91) & 255]);
+    }
+    const forward = medianCut(colors, 16);
+    const reversed = medianCut(colors.slice().reverse(), 16);
+    expect(reversed).toEqual(forward);
+    expect(forward).toHaveLength(16);
+  });
+
+  it('matches nearestColor across small and LUT-backed palettes consistently', () => {
+    const palette: Rgb[] = [
+      [0, 0, 0],
+      [255, 0, 0],
+      [0, 255, 0],
+      [0, 0, 255],
+      [255, 255, 0],
+      [0, 255, 255],
+      [255, 0, 255],
+      [255, 255, 255],
+    ];
+    const lookup = createColorIndexLookup(palette);
+    const probes: [Rgb, Rgb][] = [
+      [
+        [10, 5, 8],
+        [0, 0, 0],
+      ],
+      [
+        [240, 20, 15],
+        [255, 0, 0],
+      ],
+      [
+        [12, 235, 30],
+        [0, 255, 0],
+      ],
+      [
+        [10, 15, 240],
+        [0, 0, 255],
+      ],
+      [
+        [245, 240, 250],
+        [255, 255, 255],
+      ],
+    ];
+    for (const [probe, expected] of probes) {
+      expect(nearestColor(palette, probe[0], probe[1], probe[2])).toEqual(expected);
+      expect(palette[lookup.findIndex(probe[0], probe[1], probe[2])]).toEqual(expected);
+    }
+    // Out-of-range inputs fall back cleanly without polluting the 6-bit LUT.
+    expect(nearestColor(palette, 300, -10, -20)).toEqual([255, 0, 0]);
+  });
+
+  it('quantizes 200,000 pixels via histogram median cut in under a second', () => {
+    const colors: Rgb[] = new Array<Rgb>(200_000);
+    for (let i = 0; i < colors.length; i++) {
+      const x = (i * 2654435761) >>> 0;
+      colors[i] = [x & 255, (x >>> 8) & 255, (x >>> 16) & 255];
+    }
+    const started = Date.now();
+    const palette = medianCut(colors, 32);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(palette).toHaveLength(32);
+    for (const [r, g, b] of palette) {
+      expect(r).toBeGreaterThanOrEqual(0);
+      expect(r).toBeLessThanOrEqual(255);
+      expect(g).toBeGreaterThanOrEqual(0);
+      expect(g).toBeLessThanOrEqual(255);
+      expect(b).toBeGreaterThanOrEqual(0);
+      expect(b).toBeLessThanOrEqual(255);
+    }
+  });
+});
+
+describe('hot-loop equivalence and performance', () => {
+  it('matches rotateHue pixel-for-pixel in inline hueShift across angles and colors', () => {
+    const samples: number[][] = [];
+    for (let r = 0; r <= 255; r += 51) {
+      for (let g = 0; g <= 255; g += 51) {
+        for (let b = 0; b <= 255; b += 51) {
+          samples.push([r, g, b, (r + g) & 255]);
+        }
+      }
+    }
+    const img = px(samples.length, 1, samples);
+    for (const deg of [-135, -60, 0, 37, 120, 180, 275, 360]) {
+      const shifted = hueShift(img, deg);
+      const expected = new Uint8ClampedArray(img.data.length);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const [r, g, b] = rotateHue(
+          img.data[i] ?? 0,
+          img.data[i + 1] ?? 0,
+          img.data[i + 2] ?? 0,
+          deg,
+        );
+        expected[i] = r;
+        expected[i + 1] = g;
+        expected[i + 2] = b;
+        expected[i + 3] = img.data[i + 3] ?? 0;
+      }
+      expect(Array.from(shifted.data)).toEqual(Array.from(expected));
+    }
+  });
+
+  it('produces accurate dot radii across the full darkness range quickly on a large image', () => {
+    const w = 512;
+    const h = 512;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const v = Math.round((y / (h - 1)) * 255);
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 255;
+      }
+    }
+    const started = Date.now();
+    const screen = halftone({ width: w, height: h, data }, { cell: 4, angle: 0 });
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(screen.count).toBeGreaterThan(10_000);
+    // Spot-check interior dots in the overlapping dark regime (y near 0 -> darkness near 1).
+    let checked = 0;
+    for (let k = 0; k < screen.count; k++) {
+      const x = screen.dots[k * 3] ?? 0;
+      const y = screen.dots[k * 3 + 1] ?? 0;
+      const r = screen.dots[k * 3 + 2] ?? 0;
+      if (x > 16 && x < w - 16 && y > 16 && y < 64) {
+        const expectedDark = 1 - Math.round((y / (h - 1)) * 255) / 255;
+        expect(Math.abs(r - 4 * dotRadius(expectedDark))).toBeLessThan(0.02);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  it('matches reference full-frame Floyd-Steinberg in rolling threshold diffusion', () => {
+    const w = 37;
+    const h = 29;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let p = 0; p < w * h; p++) {
+      const v = (p * 53 + 17) & 255;
+      data[p * 4] = v;
+      data[p * 4 + 1] = v;
+      data[p * 4 + 2] = v;
+      data[p * 4 + 3] = 255;
+    }
+    const out = threshold(
+      { width: w, height: h, data },
+      { cutoff: 120, auto: false, dither: 'diffusion' },
+    ).pixels;
+    // Reference full-frame Floyd-Steinberg on grayscale plane.
+    const buf = new Float32Array(w * h);
+    for (let p = 0; p < w * h; p++) buf[p] = data[p * 4] ?? 0;
+    const expected = new Uint8ClampedArray(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        const old = buf[p] ?? 0;
+        const white = old >= 120;
+        expected[p] = white ? 255 : 0;
+        const err = old - (white ? 255 : 0);
+        if (x + 1 < w) buf[p + 1] = (buf[p + 1] ?? 0) + (err * 7) / 16;
+        if (y + 1 < h) {
+          if (x > 0) buf[p + w - 1] = (buf[p + w - 1] ?? 0) + (err * 3) / 16;
+          buf[p + w] = (buf[p + w] ?? 0) + (err * 5) / 16;
+          if (x + 1 < w) buf[p + w + 1] = (buf[p + w + 1] ?? 0) + err / 16;
+        }
+      }
+    }
+    for (let p = 0; p < w * h; p++) {
+      expect(out.data[p * 4]).toBe(expected[p]);
+    }
   });
 });

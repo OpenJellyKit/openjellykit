@@ -1,10 +1,10 @@
 'use client';
 
 import { FileText, Sparkles, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { abortError, isAbortError, ToolError } from '@/lib/errors';
 import { formatBytes } from '@/lib/format';
-import { bytesToBlob, canvasToBlob, readBytes } from '@/lib/files';
+import { bytesToBlob, canvasToBlob, readBytes, releaseCanvas } from '@/lib/files';
 import type { Readout as ReadoutData } from '@/lib/readout';
 import { code } from '@/lib/strings';
 import { openPdf, type PDFPageProxy } from '@/lib/vendor/pdfjs';
@@ -93,28 +93,40 @@ let engine: Promise<OcrWorker> | null = null;
 let listener: (fraction: number, label: string) => void = () => undefined;
 
 function startEngine(): Promise<OcrWorker> {
-  engine ??= createOcrWorker({ onProgress: (fraction, label) => listener(fraction, label) }).catch(
-    (error: unknown) => {
-      engine = null;
-      throw error;
-    },
-  );
-  return engine;
+  if (engine) return engine;
+  const pending = createOcrWorker({
+    onProgress: (fraction, label) => listener(fraction, label),
+  }).catch((error: unknown) => {
+    if (engine === pending) engine = null;
+    throw error;
+  });
+  engine = pending;
+  return pending;
 }
 
 /** A recogniser cannot drop an image part-way: stopping it is the only way to stop a page. */
-function stopEngine(ocr: OcrWorker): void {
-  engine = null;
+function stopEngine(ocr: OcrWorker, pending: Promise<OcrWorker>): void {
+  if (engine === pending) engine = null;
   void ocr.terminate();
+}
+
+function terminateEngine(): void {
+  listener = () => undefined;
+  if (engine) {
+    const pending = engine;
+    engine = null;
+    void pending.then((ocr) => ocr.terminate()).catch(() => {});
+  }
 }
 
 async function recognise(
   ocr: OcrWorker,
+  pending: Promise<OcrWorker>,
   image: Uint8Array,
   pageNumber: number,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const stop = () => stopEngine(ocr);
+  const stop = () => stopEngine(ocr, pending);
   signal.addEventListener('abort', stop, { once: true });
   try {
     // Bytes, which the engine's types know by their Node name, go to its worker at once.
@@ -125,7 +137,7 @@ async function recognise(
     return data;
   } catch (cause) {
     if (signal.aborted || isAbortError(cause)) throw cause;
-    stopEngine(ocr);
+    stopEngine(ocr, pending);
     throw new ToolError(s.recogniseFailed(pageNumber), { detail: s.recogniseFailedHelp, cause });
   } finally {
     signal.removeEventListener('abort', stop);
@@ -169,8 +181,7 @@ async function drawPage(
     };
   } finally {
     // Release the pixels at once; a page at 300 DPI holds about 35 MB.
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
   }
 }
 
@@ -202,11 +213,14 @@ async function makeSearchable(
         label: s.checkingPage(number, pdf.numPages),
       });
       const page = await pdf.getPage(number);
-      const content = await page.getTextContent();
-      characters.push(
-        textLayerCharacters(content.items.map((item) => ('str' in item ? item.str : ''))),
-      );
-      page.cleanup();
+      try {
+        const content = await page.getTextContent();
+        characters.push(
+          textLayerCharacters(content.items.map((item) => ('str' in item ? item.str : ''))),
+        );
+      } finally {
+        page.cleanup();
+      }
     }
     const plan = choosePages(characters, options.pagesWithText);
 
@@ -214,7 +228,8 @@ async function makeSearchable(
     listener = (_fraction, label) => {
       if (!signal.aborted) report({ fraction: null, label });
     };
-    const ocr = await untilAborted(startEngine(), signal);
+    const enginePromise = startEngine();
+    const ocr = await untilAborted(enginePromise, signal);
 
     const summary: RunSummary = {
       pageCount,
@@ -241,7 +256,7 @@ async function makeSearchable(
           if (!signal.aborted)
             report({ fraction: overallProgress(done, total, fraction), label: reading });
         };
-        const data = await recognise(ocr, drawn.png, number, signal);
+        const data = await recognise(ocr, enginePromise, drawn.png, number, signal);
         const words = placeWords(readRecognition(data, drawn.size), drawn.view);
         const written = await worker.run((api) => api.write(index, words), signal);
         summary.read.push({ page: number, words: written.written });
@@ -296,8 +311,7 @@ async function samplePdf(): Promise<Blob> {
     const bytes = await worker.run((api) => api.sample(transfer(png, [png.buffer]), 612, 792));
     return bytesToBlob(bytes, 'application/pdf');
   } finally {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
   }
 }
 
@@ -310,14 +324,31 @@ export default function OcrPdf() {
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Result | null>(null);
   const job = useRef<AbortController | null>(null);
+  const sampleTicket = useRef(0);
+
+  useEffect(
+    () => () => {
+      sampleTicket.current += 1;
+      job.current?.abort();
+      job.current = null;
+      worker.terminate();
+      terminateEngine();
+    },
+    [],
+  );
 
   function cancel() {
-    job.current?.abort();
+    const active = job.current;
     job.current = null;
+    if (active) {
+      active.abort();
+      worker.terminate();
+    }
     setProgress(null);
   }
 
   function take(blob: Blob, name: string) {
+    sampleTicket.current += 1;
     cancel();
     setResult(null);
     const refusal = checkFile({ name, size: blob.size });
@@ -330,6 +361,7 @@ export default function OcrPdf() {
   }
 
   function clear() {
+    sampleTicket.current += 1;
     cancel();
     setSource(null);
     setResult(null);
@@ -337,11 +369,18 @@ export default function OcrPdf() {
   }
 
   async function loadSample() {
+    const ticket = (sampleTicket.current += 1);
+    let blob: Blob;
     try {
-      take(await samplePdf(), s.sampleName);
+      blob = await samplePdf();
     } catch (caught) {
-      setError(caught);
+      if (sampleTicket.current === ticket) setError(caught);
+      return;
+    } finally {
+      if (sampleTicket.current === ticket && job.current === null) worker.terminate();
     }
+    if (sampleTicket.current !== ticket) return;
+    take(blob, s.sampleName);
   }
 
   async function run() {
@@ -354,18 +393,20 @@ export default function OcrPdf() {
     setResult(null);
     try {
       const made = await makeSearchable(source, values, signal, (state) => {
-        if (!signal.aborted) setProgress(state);
+        if (job.current !== controller || signal.aborted) return;
+        setProgress(state);
       });
-      if (!signal.aborted) setResult(made);
+      if (job.current !== controller || signal.aborted) return;
+      setResult(made);
     } catch (caught) {
-      if (!signal.aborted && !isAbortError(caught)) setError(caught);
-      // A run that stopped early leaves its document open in the tool's worker. Stop the
-      // worker to free that memory, unless a newer run has already started with it.
-      if (job.current === controller || job.current === null) worker.terminate();
+      if (job.current !== controller || signal.aborted || isAbortError(caught)) return;
+      setError(caught);
     } finally {
       if (job.current === controller) {
         job.current = null;
         setProgress(null);
+        // The saved PDF bytes are already back on the page; stop the idle worker to free memory.
+        worker.terminate();
       }
     }
   }

@@ -1,6 +1,6 @@
 import { ToolError } from '@/lib/errors';
 import { code } from '@/lib/strings';
-import { clampNumber, luma, rowTicker, type Pixels, type Progress } from './pixels';
+import { clampNumber, LUMA, rowTicker, type Pixels, type Progress } from './pixels';
 import { s } from './strings';
 
 export type HalftoneOptions = {
@@ -26,6 +26,34 @@ export const MAX_SVG_DOTS = 400_000;
 
 /** Samples per cell side: 4 × 4 points average the ink coverage under each dot. */
 const SAMPLES = 4;
+const SAMPLE_COUNT = SAMPLES * SAMPLES;
+const DOT_LUT_STEPS = 4096;
+const INV_255_SQ = 1 / (255 * 255);
+const INV_FULL_CELL_DARK = 1 / (SAMPLE_COUNT * 255 * 255);
+
+let dotRadiusTable: Float32Array | null = null;
+
+function getDotRadiusTable(): Float32Array {
+  if (dotRadiusTable) return dotRadiusTable;
+  const table = new Float32Array(DOT_LUT_STEPS + 1);
+  for (let i = 0; i <= DOT_LUT_STEPS; i++) {
+    table[i] = dotRadius(i / DOT_LUT_STEPS);
+  }
+  dotRadiusTable = table;
+  return table;
+}
+
+/** Fast O(1) dot radius lookup using a 4096-step Float32Array LUT with linear interpolation. */
+function dotRadiusFast(darkness: number, table: Float32Array): number {
+  if (!(darkness > 0)) return 0;
+  if (darkness >= 1) return Math.SQRT1_2;
+  const pos = darkness * DOT_LUT_STEPS;
+  const idx = pos | 0;
+  const frac = pos - idx;
+  const lo = table[idx] ?? 0;
+  const hi = table[idx + 1] ?? Math.SQRT1_2;
+  return lo + (hi - lo) * frac;
+}
 
 /** Ink a grid of dots of radius `r` (in cell widths) leaves on each cell, while 0.5 ≤ r ≤ √½. */
 function overlappingCoverage(r: number): number {
@@ -69,43 +97,106 @@ export function halftone(pixels: Pixels, options: HalftoneOptions, progress?: Pr
   const maxR = cell * Math.SQRT1_2;
   const estimate = Math.ceil(((w + 2 * maxR) * (h + 2 * maxR)) / (cell * cell));
   if (estimate > MAX_DOTS) throw new ToolError(s.tooManyDots(estimate, MAX_DOTS));
+
+  // Precompute invariant rotated 4×4 sample offsets and interior bounds.
+  const sampleDx = new Float64Array(SAMPLE_COUNT);
+  const sampleDy = new Float64Array(SAMPLE_COUNT);
+  let maxSampleDx = 0;
+  let maxSampleDy = 0;
+  let sAt = 0;
+  for (let sy = 0; sy < SAMPLES; sy++) {
+    const dv = ((sy + 0.5) / SAMPLES - 0.5) * cell;
+    for (let sx = 0; sx < SAMPLES; sx++) {
+      const du = ((sx + 0.5) / SAMPLES - 0.5) * cell;
+      const dx = du * cos - dv * sin;
+      const dy = du * sin + dv * cos;
+      sampleDx[sAt] = dx;
+      sampleDy[sAt] = dy;
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+      if (adx > maxSampleDx) maxSampleDx = adx;
+      if (ady > maxSampleDy) maxSampleDy = ady;
+      sAt++;
+    }
+  }
+  const innerMinX = maxSampleDx + 1e-6;
+  const innerMaxX = w - maxSampleDx - 1e-6;
+  const innerMinY = maxSampleDy + 1e-6;
+  const innerMaxY = h - maxSampleDy - 1e-6;
+
+  const lumaR = LUMA[0];
+  const lumaG = LUMA[1];
+  const lumaB = LUMA[2];
+  const cellCos = cell * cos;
+  const cellSin = cell * sin;
+  const radiusLut = getDotRadiusTable();
+  const minX = -maxR;
+  const minY = -maxR;
+  const maxX = w + maxR;
+  const maxY = h + maxR;
+
   let dots = new Float32Array(Math.max(16, estimate + 4 * reach) * 3);
   let count = 0;
   const tick = rowTicker(2 * reach + 1, progress);
   for (let j = -reach; j <= reach; j++) {
     tick(j + reach);
+    const rowX = cx - j * cellSin;
+    const rowY = cy + j * cellCos;
     for (let i = -reach; i <= reach; i++) {
-      const u = i * cell;
-      const v = j * cell;
-      const x = cx + u * cos - v * sin;
-      const y = cy + u * sin + v * cos;
-      if (x < -maxR || y < -maxR || x > w + maxR || y > h + maxR) continue;
-      let dark = 0;
-      let inside = 0;
-      for (let sy = 0; sy < SAMPLES; sy++) {
-        for (let sx = 0; sx < SAMPLES; sx++) {
-          const du = ((sx + 0.5) / SAMPLES - 0.5) * cell;
-          const dv = ((sy + 0.5) / SAMPLES - 0.5) * cell;
-          const px = Math.floor(x + du * cos - dv * sin);
-          const py = Math.floor(y + du * sin + dv * cos);
+      const x = rowX + i * cellCos;
+      const y = rowY + i * cellSin;
+      if (x < minX || y < minY || x > maxX || y > maxY) continue;
+      let darkness: number;
+      if (x >= innerMinX && x < innerMaxX && y >= innerMinY && y < innerMaxY) {
+        let dark = 0;
+        for (let sIdx = 0; sIdx < SAMPLE_COUNT; sIdx++) {
+          const px = (x + (sampleDx[sIdx] ?? 0)) | 0;
+          const py = (y + (sampleDy[sIdx] ?? 0)) | 0;
+          const k = (py * w + px) << 2;
+          const a = data[k + 3] ?? 0;
+          if (a !== 0) {
+            dark +=
+              (255 -
+                (lumaR * (data[k] ?? 0) +
+                  lumaG * (data[k + 1] ?? 0) +
+                  lumaB * (data[k + 2] ?? 0))) *
+              a;
+          }
+        }
+        darkness = dark * INV_FULL_CELL_DARK;
+      } else {
+        let dark = 0;
+        let inside = 0;
+        for (let sIdx = 0; sIdx < SAMPLE_COUNT; sIdx++) {
+          const px = Math.floor(x + (sampleDx[sIdx] ?? 0));
+          const py = Math.floor(y + (sampleDy[sIdx] ?? 0));
           if (px < 0 || py < 0 || px >= w || py >= h) continue;
-          const k = (py * w + px) * 4;
-          const alpha = (data[k + 3] ?? 0) / 255;
-          dark += (1 - luma(data[k] ?? 0, data[k + 1] ?? 0, data[k + 2] ?? 0) / 255) * alpha;
+          const k = (py * w + px) << 2;
+          const a = data[k + 3] ?? 0;
+          if (a !== 0) {
+            dark +=
+              (255 -
+                (lumaR * (data[k] ?? 0) +
+                  lumaG * (data[k + 1] ?? 0) +
+                  lumaB * (data[k + 2] ?? 0))) *
+              a;
+          }
           inside++;
         }
+        if (inside === 0) continue;
+        darkness = (dark * INV_255_SQ) / inside;
       }
-      if (inside === 0) continue;
-      const r = cell * dotRadius(dark / inside);
+      const r = cell * dotRadiusFast(darkness, radiusLut);
       if (r < 0.05) continue;
-      if ((count + 1) * 3 > dots.length) {
+      const outAt = count * 3;
+      if (outAt + 3 > dots.length) {
         const grown = new Float32Array(dots.length * 2);
         grown.set(dots);
         dots = grown;
       }
-      dots[count * 3] = x;
-      dots[count * 3 + 1] = y;
-      dots[count * 3 + 2] = r;
+      dots[outAt] = x;
+      dots[outAt + 1] = y;
+      dots[outAt + 2] = r;
       count++;
     }
   }

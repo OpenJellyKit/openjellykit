@@ -85,6 +85,14 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
   const oneUrl = useObjectUrl(job.status === 'one' ? job.frame.blob : null);
   const working = job.status === 'working';
 
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      controller.current = null;
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!file) return;
     const opening = new AbortController();
@@ -103,6 +111,7 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
       opening.abort();
       opened?.close();
       controller.current?.abort();
+      controller.current = null;
     };
   }, [file]);
 
@@ -145,6 +154,8 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
     const tooLarge = checkFile(next);
     setRefusal(tooLarge);
     if (tooLarge) return;
+    controller.current?.abort();
+    controller.current = null;
     setJob({ status: 'idle' });
     setVideo(null);
     setOpenError(null);
@@ -159,8 +170,10 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
   async function save() {
     const plan = planned?.plan;
     if (!video || !plan || !file) return;
+    controller.current?.abort();
     const run = new AbortController();
     controller.current = run;
+    const isCurrent = () => controller.current === run && !run.signal.aborted;
     const total = plan.times.length;
     const { width, height } = plan.size;
     const encode = { type: plan.type, quality: plan.quality };
@@ -170,8 +183,12 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
         const time = plan.times[0] ?? 0;
         const canvas = await video.frameAt(time, { width, height, signal: run.signal });
         try {
+          run.signal.throwIfAborted();
           const blob = await encodeCanvas(canvas, encode);
+          run.signal.throwIfAborted();
+          if (!isCurrent()) return;
           const name = frameFileName(file.name, time, plan.extension);
+          controller.current = null;
           setJob({ status: 'one', frame: { name, blob, time } });
         } finally {
           releaseCanvas(canvas);
@@ -180,7 +197,10 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
       }
       const saved: Saved[] = [];
       for await (const frame of video.frames(plan.times, { width, height, signal: run.signal })) {
+        run.signal.throwIfAborted();
         const blob = await encodeCanvas(frame.canvas, encode);
+        run.signal.throwIfAborted();
+        if (!isCurrent()) return;
         saved.push({
           name: frameFileName(file.name, frame.time, plan.extension),
           blob,
@@ -193,12 +213,23 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
           label: s.taking(Math.min(total, done + 1), total),
         });
       }
+      run.signal.throwIfAborted();
+      if (!isCurrent()) return;
       setJob({ status: 'working', progress: null, label: s.zipping });
       const outputs: OutputFile[] = saved.map(({ name, blob }) => ({ name, blob }));
       const zip = await zipFiles(outputs, { signal: run.signal });
+      run.signal.throwIfAborted();
+      if (!isCurrent()) return;
+      controller.current = null;
       setJob({ status: 'many', frames: saved, zip, name: zipFileName(file.name) });
     } catch (error) {
-      setJob(isAbortError(error) ? { status: 'idle' } : { status: 'error', error });
+      if (controller.current === run) {
+        setJob(
+          run.signal.aborted || isAbortError(error)
+            ? { status: 'idle' }
+            : { status: 'error', error },
+        );
+      }
     } finally {
       if (controller.current === run) controller.current = null;
     }

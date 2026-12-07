@@ -107,7 +107,7 @@ export default function SignEditor({
   const [saved, setSaved] = useState<Saved | null>(null);
   const [startedWithFocus, setStartedWithFocus] = useState(false);
   const panel = useRef<SignatureHandle>(null);
-  const assets = useRef<Asset[]>([]);
+  const assets = useRef<(Asset | null)[]>([]);
   const minted = useRef(0);
   const job = useRef<AbortController | null>(null);
   const placing = useRef(false);
@@ -134,7 +134,9 @@ export default function SignEditor({
       job.current?.abort();
       job.current = null;
       worker.terminate();
-      for (const asset of assets.current) URL.revokeObjectURL(asset.url);
+      for (const asset of assets.current) {
+        if (asset) URL.revokeObjectURL(asset.url);
+      }
       assets.current = [];
     };
   }, [file]);
@@ -167,12 +169,18 @@ export default function SignEditor({
   }
 
   function assetIndex(picture: Picture): number {
-    const known = assets.current.findIndex((asset) => asset.picture === picture);
+    const known = assets.current.findIndex((asset) => asset?.picture === picture);
     if (known >= 0) return known;
-    assets.current.push({
+    const asset: Asset = {
       picture,
       url: URL.createObjectURL(bytesToBlob(picture.png, 'image/png')),
-    });
+    };
+    const free = assets.current.indexOf(null);
+    if (free >= 0) {
+      assets.current[free] = asset;
+      return free;
+    }
+    assets.current.push(asset);
     return assets.current.length - 1;
   }
 
@@ -187,6 +195,13 @@ export default function SignEditor({
       }
       const picture = await panel.current?.make();
       if (!picture || session.current !== started) return;
+      let stamp: Picture | null = null;
+      if (values.addDate) {
+        // The date takes the ink of a drawn or typed signature; under an uploaded one it is black.
+        const ink = values.mode === 'upload' ? INKS.black : INKS[values.ink];
+        stamp = await textPicture(formatDate(new Date(), values.dateFormat), dateFont, ink);
+        if (session.current !== started) return;
+      }
       const signature = signatureMark(shown, picture, at);
       const id = `p${(minted.current += 1)}`;
       const added: Placement[] = [
@@ -199,11 +214,7 @@ export default function SignEditor({
           image: assetIndex(picture),
         },
       ];
-      if (values.addDate) {
-        // The date takes the ink of a drawn or typed signature; under an uploaded one it is black.
-        const ink = values.mode === 'upload' ? INKS.black : INKS[values.ink];
-        const stamp = await textPicture(formatDate(new Date(), values.dateFormat), dateFont, ink);
-        if (session.current !== started) return;
+      if (stamp) {
         const date = dateMark(signature.mark, shown, stamp);
         added.push({
           id: `p${(minted.current += 1)}`,
@@ -232,13 +243,30 @@ export default function SignEditor({
   }
 
   function remove(id: string) {
+    if (running) return;
     edited();
-    setPlacements((before) => before.filter((item) => item.id !== id));
+    setPlacements((before) => {
+      const removed = before.find((item) => item.id === id);
+      const next = before.filter((item) => item.id !== id);
+      if (removed && !next.some((item) => item.image === removed.image)) {
+        const asset = assets.current[removed.image];
+        if (asset) {
+          URL.revokeObjectURL(asset.url);
+          assets.current[removed.image] = null;
+        }
+      }
+      return next;
+    });
     setSelected((before) => (before === id ? null : before));
   }
 
   function removeAll() {
+    if (running) return;
     edited();
+    for (const asset of assets.current) {
+      if (asset) URL.revokeObjectURL(asset.url);
+    }
+    assets.current = [];
     setPlacements([]);
     setSelected(null);
   }
@@ -336,7 +364,7 @@ export default function SignEditor({
     try {
       if (opened.protection !== 'none') {
         const made = await flatten(opened, signal, report);
-        if (signal.aborted) return;
+        if (job.current !== controller || signal.aborted) return;
         setSaved({
           name,
           blob: bytesToBlob(made.bytes, 'application/pdf'),
@@ -348,14 +376,25 @@ export default function SignEditor({
         });
       } else {
         report({ fraction: null, label: s.embedding });
-        const images = assets.current.map((asset) => asset.picture.png);
-        const marks = placements.map(({ page: on, mark, image }) => ({ page: on, mark, image }));
+        const images: Uint8Array[] = [];
+        const remap = new Map<number, number>();
+        const marks = placements.map(({ page: on, mark, image }) => {
+          let mapped = remap.get(image);
+          if (mapped === undefined) {
+            const asset = assets.current[image];
+            if (!asset) throw new ToolError(s.missingImage);
+            mapped = images.length;
+            images.push(asset.picture.png);
+            remap.set(image, mapped);
+          }
+          return { page: on, mark, image: mapped };
+        });
         const result = await worker.run(
           // The worker gets copies: the document stays open here for another save.
           (api) => api.sign(opened.bytes, images, marks),
           signal,
         );
-        if (signal.aborted) return;
+        if (job.current !== controller || signal.aborted) return;
         setSaved({
           name,
           blob: bytesToBlob(result.bytes, 'application/pdf'),
@@ -367,7 +406,8 @@ export default function SignEditor({
         });
       }
     } catch (error) {
-      if (!signal.aborted && !isAbortError(error)) setProblem(error);
+      if (job.current !== controller || signal.aborted || isAbortError(error)) return;
+      setProblem(error);
     } finally {
       if (job.current === controller) {
         job.current = null;

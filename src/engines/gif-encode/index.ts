@@ -73,30 +73,53 @@ export function repeatField(plays: number): number {
 }
 
 /**
- * Finds the nearest palette entry (by squared RGB distance) for a colour, remembering the answer
- * for each 6-bit-per-channel cell, which keeps dithering fast without visible error.
+ * Finds the nearest palette entry (by integer perceptual redmean distance) for a colour,
+ * remembering the answer for each 6-bit-per-channel cell, which keeps dithering fast without
+ * visible error.
  */
 export function nearestFinder(palette: Palette): (r: number, g: number, b: number) => number {
-  const cache = new Int16Array(1 << 18).fill(-1);
+  const len = palette.length;
+  if (len <= 1) return () => 0;
+  const palR = new Int32Array(len);
+  const palG = new Int32Array(len);
+  const palB = new Int32Array(len);
+  for (let i = 0; i < len; i += 1) {
+    const entry = palette[i];
+    palR[i] = entry?.[0] ?? 0;
+    palG[i] = entry?.[1] ?? 0;
+    palB[i] = entry?.[2] ?? 0;
+  }
+  // Zero-initialised LUT storing `index + 1` (0 means uncached).
+  const cache = new Uint16Array(1 << 18);
   return (r, g, b) => {
-    const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
-    const known = cache[key] ?? -1;
-    if (known >= 0) return known;
+    const cr = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+    const cg = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+    const cb = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+    const key = ((cr >> 2) << 12) | ((cg >> 2) << 6) | (cb >> 2);
+    const known = cache[key] ?? 0;
+    if (known !== 0) return known - 1;
+    const centerR = ((cr >> 2) << 2) | 2;
+    const centerG = ((cg >> 2) << 2) | 2;
+    const centerB = ((cb >> 2) << 2) | 2;
     let best = 0;
     let bestDistance = Number.POSITIVE_INFINITY;
-    for (let index = 0; index < palette.length; index += 1) {
-      const entry = palette[index] ?? [0, 0, 0];
-      const dr = r - (entry[0] ?? 0);
-      const dg = g - (entry[1] ?? 0);
-      const db = b - (entry[2] ?? 0);
-      const distance = dr * dr + dg * dg + db * db;
+    for (let index = 0; index < len; index += 1) {
+      const pr = palR[index] ?? 0;
+      const pg = palG[index] ?? 0;
+      const pb = palB[index] ?? 0;
+      const rmean = (centerR + pr) >> 1;
+      const dr = centerR - pr;
+      const dg = centerG - pg;
+      const db = centerB - pb;
+      const distance =
+        (((512 + rmean) * dr * dr) >> 8) + 4 * dg * dg + (((767 - rmean) * db * db) >> 8);
       if (distance < bestDistance) {
         bestDistance = distance;
         best = index;
         if (distance === 0) break;
       }
     }
-    cache[key] = best;
+    cache[key] = best + 1;
     return best;
   };
 }
@@ -112,61 +135,110 @@ export function ditherToPalette(
   height: number,
   palette: Palette,
   dither: Dither,
+  nearest?: (r: number, g: number, b: number) => number,
 ): Uint8Array {
-  const nearest = nearestFinder(palette);
+  const find = nearest ?? nearestFinder(palette);
   const out = new Uint8Array(width * height);
-  if (dither === 'none' || dither === 'ordered') {
+  if (dither === 'none') {
+    const total = width * height;
+    for (let p = 0, i = 0; p < total; p += 1, i += 4) {
+      out[p] = find(rgba[i] ?? 0, rgba[i + 1] ?? 0, rgba[i + 2] ?? 0);
+    }
+    return out;
+  }
+  if (dither === 'ordered') {
     // A spread of about one palette step either way, so ordered dither mixes neighbours only.
-    const spread = dither === 'ordered' ? 255 / Math.cbrt(palette.length) : 0;
+    const spread = 255 / Math.cbrt(palette.length);
+    const bayerOffsets = Float32Array.from(BAYER_4, (v) => ((v + 0.5) / 16 - 0.5) * spread);
     for (let y = 0; y < height; y += 1) {
+      const bayerRow = (y & 3) << 2;
+      const rowBase = y * width;
       for (let x = 0; x < width; x += 1) {
-        const p = y * width + x;
-        const offset = spread
-          ? (((BAYER_4[(y % 4) * 4 + (x % 4)] ?? 0) + 0.5) / 16 - 0.5) * spread
-          : 0;
-        out[p] = nearest(
-          clampByte((rgba[p * 4] ?? 0) + offset),
-          clampByte((rgba[p * 4 + 1] ?? 0) + offset),
-          clampByte((rgba[p * 4 + 2] ?? 0) + offset),
+        const p = rowBase + x;
+        const i = p << 2;
+        const offset = bayerOffsets[bayerRow | (x & 3)] ?? 0;
+        out[p] = find(
+          clampByte((rgba[i] ?? 0) + offset),
+          clampByte((rgba[i + 1] ?? 0) + offset),
+          clampByte((rgba[i + 2] ?? 0) + offset),
         );
       }
     }
     return out;
   }
-  // Floyd–Steinberg, serpentine, on a float copy so errors are not rounded away.
-  const work = new Float32Array(width * height * 3);
-  for (let p = 0; p < width * height; p += 1) {
-    work[p * 3] = rgba[p * 4] ?? 0;
-    work[p * 3 + 1] = rgba[p * 4 + 1] ?? 0;
-    work[p * 3 + 2] = rgba[p * 4 + 2] ?? 0;
+  // Floyd–Steinberg, serpentine, using a rolling 2-row float buffer (O(width) RAM).
+  const palLen = palette.length;
+  const palR = new Uint8Array(palLen);
+  const palG = new Uint8Array(palLen);
+  const palB = new Uint8Array(palLen);
+  for (let i = 0; i < palLen; i += 1) {
+    const entry = palette[i];
+    palR[i] = entry?.[0] ?? 0;
+    palG[i] = entry?.[1] ?? 0;
+    palB[i] = entry?.[2] ?? 0;
   }
-  const spread = (x: number, y: number, er: number, eg: number, eb: number, share: number) => {
-    if (x < 0 || x >= width || y >= height) return;
-    const q = (y * width + x) * 3;
-    work[q] = (work[q] ?? 0) + er * share;
-    work[q + 1] = (work[q + 1] ?? 0) + eg * share;
-    work[q + 2] = (work[q + 2] ?? 0) + eb * share;
-  };
+  let curRow = new Float32Array(width * 3);
+  let nextRow = new Float32Array(width * 3);
+  if (height > 0) {
+    for (let x = 0, q = 0, i = 0; x < width; x += 1, q += 3, i += 4) {
+      curRow[q] = rgba[i] ?? 0;
+      curRow[q + 1] = rgba[i + 1] ?? 0;
+      curRow[q + 2] = rgba[i + 2] ?? 0;
+    }
+  }
   for (let y = 0; y < height; y += 1) {
-    const forward = y % 2 === 0;
+    const hasNext = y + 1 < height;
+    if (hasNext) {
+      const nextPixelBase = (y + 1) * width * 4;
+      for (let x = 0, q = 0, i = nextPixelBase; x < width; x += 1, q += 3, i += 4) {
+        nextRow[q] = rgba[i] ?? 0;
+        nextRow[q + 1] = rgba[i + 1] ?? 0;
+        nextRow[q + 2] = rgba[i + 2] ?? 0;
+      }
+    }
+    const rowBase = y * width;
+    const forward = (y & 1) === 0;
     const step = forward ? 1 : -1;
     for (let i = 0; i < width; i += 1) {
       const x = forward ? i : width - 1 - i;
-      const p = y * width + x;
-      const r = clampByte(work[p * 3] ?? 0);
-      const g = clampByte(work[p * 3 + 1] ?? 0);
-      const b = clampByte(work[p * 3 + 2] ?? 0);
-      const index = nearest(r, g, b);
-      out[p] = index;
-      const chosen = palette[index] ?? [0, 0, 0];
-      const er = r - (chosen[0] ?? 0);
-      const eg = g - (chosen[1] ?? 0);
-      const eb = b - (chosen[2] ?? 0);
-      spread(x + step, y, er, eg, eb, 7 / 16);
-      spread(x - step, y + 1, er, eg, eb, 3 / 16);
-      spread(x, y + 1, er, eg, eb, 5 / 16);
-      spread(x + step, y + 1, er, eg, eb, 1 / 16);
+      const q = x * 3;
+      const r = clampByte(curRow[q] ?? 0);
+      const g = clampByte(curRow[q + 1] ?? 0);
+      const b = clampByte(curRow[q + 2] ?? 0);
+      const index = find(r, g, b);
+      out[rowBase + x] = index;
+      const er = r - (palR[index] ?? 0);
+      const eg = g - (palG[index] ?? 0);
+      const eb = b - (palB[index] ?? 0);
+      const xNext = x + step;
+      if (xNext >= 0 && xNext < width) {
+        const nq = xNext * 3;
+        curRow[nq] = (curRow[nq] ?? 0) + er * (7 / 16);
+        curRow[nq + 1] = (curRow[nq + 1] ?? 0) + eg * (7 / 16);
+        curRow[nq + 2] = (curRow[nq + 2] ?? 0) + eb * (7 / 16);
+      }
+      if (hasNext) {
+        const xPrev = x - step;
+        if (xPrev >= 0 && xPrev < width) {
+          const pq = xPrev * 3;
+          nextRow[pq] = (nextRow[pq] ?? 0) + er * (3 / 16);
+          nextRow[pq + 1] = (nextRow[pq + 1] ?? 0) + eg * (3 / 16);
+          nextRow[pq + 2] = (nextRow[pq + 2] ?? 0) + eb * (3 / 16);
+        }
+        nextRow[q] = (nextRow[q] ?? 0) + er * (5 / 16);
+        nextRow[q + 1] = (nextRow[q + 1] ?? 0) + eg * (5 / 16);
+        nextRow[q + 2] = (nextRow[q + 2] ?? 0) + eb * (5 / 16);
+        if (xNext >= 0 && xNext < width) {
+          const nq = xNext * 3;
+          nextRow[nq] = (nextRow[nq] ?? 0) + er * (1 / 16);
+          nextRow[nq + 1] = (nextRow[nq + 1] ?? 0) + eg * (1 / 16);
+          nextRow[nq + 2] = (nextRow[nq + 2] ?? 0) + eb * (1 / 16);
+        }
+      }
     }
+    const tmp = curRow;
+    curRow = nextRow;
+    nextRow = tmp;
   }
   return out;
 }
@@ -197,6 +269,17 @@ function opaqueCopy(rgba: Uint8Array | Uint8ClampedArray): Uint8Array {
   return copy;
 }
 
+/** Patches the image descriptor's (left, top) position for a non-first frame written by gifenc. */
+function patchFrameOrigin(view: Uint8Array, start: number, left: number, top: number): void {
+  if (left === 0 && top === 0) return;
+  const at = start + 8;
+  if (view[at] !== 0x2c) throw new Error('Unexpected GIF layout from the encoder.');
+  view[at + 1] = left & 0xff;
+  view[at + 2] = left >> 8;
+  view[at + 3] = top & 0xff;
+  view[at + 4] = top >> 8;
+}
+
 /**
  * Encodes the frames as a GIF. Throws a `ToolError` for invalid input (see `checkGif`), and an
  * abort error when `signal` fires between frames.
@@ -210,20 +293,259 @@ export async function encodeGif(
   const { GIFEncoder, quantize } = await import('gifenc');
   hooks.signal?.throwIfAborted();
   const { width, height } = options;
-  const shared =
-    options.palette === 'shared'
-      ? quantize(sharedSample(frames, width * height), options.colors)
-      : null;
+  const repeat = repeatField(options.plays);
+  const multiFrame = frames.length > 1;
+  const maxDeltaColors = options.colors === 256 ? 255 : options.colors;
   const gif = GIFEncoder();
+
+  if (options.palette === 'shared') {
+    const shared = quantize(
+      sharedSample(frames, width * height),
+      multiFrame ? maxDeltaColors : options.colors,
+    );
+    const sharedNearest = nearestFinder(shared);
+    const transparentIndex = shared.length;
+    const globalPalette = multiFrame ? [...shared, [0, 0, 0]] : shared;
+    let prevIndices: Uint8Array | null = null;
+
+    for (const [index, frame] of frames.entries()) {
+      const indices = ditherToPalette(
+        frame.rgba,
+        width,
+        height,
+        shared,
+        options.dither,
+        sharedNearest,
+      );
+      if (index === 0 || !prevIndices) {
+        gif.writeFrame(indices, width, height, {
+          palette: globalPalette,
+          delay: frame.delayMs,
+          repeat,
+        });
+      } else {
+        let minX = width;
+        let minY = height;
+        let maxX = -1;
+        let maxY = -1;
+        let changedCount = 0;
+        for (let y = 0; y < height; y += 1) {
+          const rowBase = y * width;
+          for (let x = 0; x < width; x += 1) {
+            const p = rowBase + x;
+            if (indices[p] !== prevIndices[p]) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              changedCount += 1;
+            }
+          }
+        }
+        if (changedCount === 0) {
+          // Identical to previous frame: emit a minimal 1×1 transparent no-op sub-frame.
+          gif.writeFrame(Uint8Array.of(transparentIndex), 1, 1, {
+            palette: null,
+            delay: frame.delayMs,
+            repeat,
+            transparent: true,
+            transparentIndex,
+            dispose: 1,
+          });
+        } else {
+          const cropW = maxX - minX + 1;
+          const cropH = maxY - minY + 1;
+          const cropArea = cropW * cropH;
+          const unchangedInCrop = cropArea - changedCount;
+          if (
+            minX === 0 &&
+            minY === 0 &&
+            cropW === width &&
+            cropH === height &&
+            unchangedInCrop === 0
+          ) {
+            gif.writeFrame(indices, width, height, {
+              palette: null,
+              delay: frame.delayMs,
+              repeat,
+            });
+          } else {
+            const subIndices = new Uint8Array(cropArea);
+            for (let sy = 0; sy < cropH; sy += 1) {
+              const srcRow = (minY + sy) * width + minX;
+              const dstRow = sy * cropW;
+              for (let sx = 0; sx < cropW; sx += 1) {
+                const p = srcRow + sx;
+                const cur = indices[p] ?? 0;
+                subIndices[dstRow + sx] = cur === prevIndices[p] ? transparentIndex : cur;
+              }
+            }
+            const start = gif.bytesView().length;
+            const useTransparent = unchangedInCrop > 0;
+            gif.writeFrame(subIndices, cropW, cropH, {
+              palette: null,
+              delay: frame.delayMs,
+              repeat,
+              transparent: useTransparent,
+              transparentIndex: useTransparent ? transparentIndex : 0,
+              dispose: useTransparent ? 1 : 0,
+            });
+            patchFrameOrigin(gif.bytesView(), start, minX, minY);
+          }
+        }
+      }
+      prevIndices = indices;
+      hooks.onProgress?.((index + 1) / frames.length);
+      hooks.signal?.throwIfAborted();
+    }
+    gif.finish();
+    return gif.bytes();
+  }
+
+  // Per-frame palette mode: track decoded canvas RGB so dirty-rect cropping works across palettes.
+  const prevCanvasRgb = multiFrame ? new Uint8Array(width * height * 3) : null;
   for (const [index, frame] of frames.entries()) {
-    const palette = shared ?? quantize(opaqueCopy(frame.rgba), options.colors);
+    const targetColors = index > 0 && multiFrame ? maxDeltaColors : options.colors;
+    const palette = quantize(opaqueCopy(frame.rgba), targetColors);
     const indices = ditherToPalette(frame.rgba, width, height, palette, options.dither);
-    gif.writeFrame(indices, width, height, {
-      // With a shared palette only the first frame carries it, as the global colour table.
-      palette: shared && index > 0 ? null : palette,
-      delay: frame.delayMs,
-      repeat: repeatField(options.plays),
-    });
+    if (index === 0 || !prevCanvasRgb) {
+      gif.writeFrame(indices, width, height, {
+        palette,
+        delay: frame.delayMs,
+        repeat,
+      });
+      if (prevCanvasRgb) {
+        const palLen = palette.length;
+        const palR = new Uint8Array(palLen);
+        const palG = new Uint8Array(palLen);
+        const palB = new Uint8Array(palLen);
+        for (let i = 0; i < palLen; i += 1) {
+          const entry = palette[i];
+          palR[i] = entry?.[0] ?? 0;
+          palG[i] = entry?.[1] ?? 0;
+          palB[i] = entry?.[2] ?? 0;
+        }
+        const total = width * height;
+        for (let p = 0, q = 0; p < total; p += 1, q += 3) {
+          const idx = indices[p] ?? 0;
+          prevCanvasRgb[q] = palR[idx] ?? 0;
+          prevCanvasRgb[q + 1] = palG[idx] ?? 0;
+          prevCanvasRgb[q + 2] = palB[idx] ?? 0;
+        }
+      }
+    } else {
+      const palLen = palette.length;
+      const palR = new Uint8Array(palLen);
+      const palG = new Uint8Array(palLen);
+      const palB = new Uint8Array(palLen);
+      for (let i = 0; i < palLen; i += 1) {
+        const entry = palette[i];
+        palR[i] = entry?.[0] ?? 0;
+        palG[i] = entry?.[1] ?? 0;
+        palB[i] = entry?.[2] ?? 0;
+      }
+      let minX = width;
+      let minY = height;
+      let maxX = -1;
+      let maxY = -1;
+      let changedCount = 0;
+      for (let y = 0; y < height; y += 1) {
+        const rowBase = y * width;
+        for (let x = 0; x < width; x += 1) {
+          const p = rowBase + x;
+          const idx = indices[p] ?? 0;
+          const q = p * 3;
+          if (
+            palR[idx] !== prevCanvasRgb[q] ||
+            palG[idx] !== prevCanvasRgb[q + 1] ||
+            palB[idx] !== prevCanvasRgb[q + 2]
+          ) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            changedCount += 1;
+          }
+        }
+      }
+      if (changedCount === 0) {
+        // Identical to previous canvas: emit a minimal 1×1 transparent sub-frame using global table.
+        gif.writeFrame(Uint8Array.of(0), 1, 1, {
+          palette: null,
+          delay: frame.delayMs,
+          repeat,
+          transparent: true,
+          transparentIndex: 0,
+          dispose: 1,
+        });
+      } else {
+        const cropW = maxX - minX + 1;
+        const cropH = maxY - minY + 1;
+        const cropArea = cropW * cropH;
+        const unchangedInCrop = cropArea - changedCount;
+        if (
+          minX === 0 &&
+          minY === 0 &&
+          cropW === width &&
+          cropH === height &&
+          unchangedInCrop === 0
+        ) {
+          gif.writeFrame(indices, width, height, {
+            palette,
+            delay: frame.delayMs,
+            repeat,
+          });
+          const total = width * height;
+          for (let p = 0, q = 0; p < total; p += 1, q += 3) {
+            const idx = indices[p] ?? 0;
+            prevCanvasRgb[q] = palR[idx] ?? 0;
+            prevCanvasRgb[q + 1] = palG[idx] ?? 0;
+            prevCanvasRgb[q + 2] = palB[idx] ?? 0;
+          }
+        } else {
+          const useTransparent =
+            unchangedInCrop > 0 &&
+            palLen < 256 &&
+            (tableBits(palLen + 1) === tableBits(palLen) || unchangedInCrop >= 16);
+          const transIdx = palLen;
+          const subIndices = new Uint8Array(cropArea);
+          for (let sy = 0; sy < cropH; sy += 1) {
+            const srcRow = (minY + sy) * width + minX;
+            const dstRow = sy * cropW;
+            for (let sx = 0; sx < cropW; sx += 1) {
+              const p = srcRow + sx;
+              const idx = indices[p] ?? 0;
+              const q = p * 3;
+              const r = palR[idx] ?? 0;
+              const g = palG[idx] ?? 0;
+              const b = palB[idx] ?? 0;
+              if (
+                r === prevCanvasRgb[q] &&
+                g === prevCanvasRgb[q + 1] &&
+                b === prevCanvasRgb[q + 2]
+              ) {
+                subIndices[dstRow + sx] = useTransparent ? transIdx : idx;
+              } else {
+                subIndices[dstRow + sx] = idx;
+                prevCanvasRgb[q] = r;
+                prevCanvasRgb[q + 1] = g;
+                prevCanvasRgb[q + 2] = b;
+              }
+            }
+          }
+          const start = gif.bytesView().length;
+          gif.writeFrame(subIndices, cropW, cropH, {
+            palette: useTransparent ? [...palette, [0, 0, 0]] : palette,
+            delay: frame.delayMs,
+            repeat,
+            transparent: useTransparent,
+            transparentIndex: useTransparent ? transIdx : 0,
+            dispose: useTransparent ? 1 : 0,
+          });
+          patchFrameOrigin(gif.bytesView(), start, minX, minY);
+        }
+      }
+    }
     hooks.onProgress?.((index + 1) / frames.length);
     hooks.signal?.throwIfAborted();
   }

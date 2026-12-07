@@ -2,6 +2,7 @@
 
 import { Eraser, FolderOpen, Files } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { isAbortError } from '@/lib/errors';
 import { formatBytes } from '@/lib/format';
 import { createWorkerClient, workerCallback } from '@/lib/worker';
 import {
@@ -58,31 +59,47 @@ export default function DuplicateFileFinder() {
   });
   const folderInput = useRef<HTMLInputElement>(null);
   const ignoreDropzone = useRef(false);
+  const itemsRef = useRef<PickedFile[]>(items);
+  const walkController = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const [folders] = useState(canPickFolders);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      walkController.current?.abort();
+      walkController.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (folderInput.current) folderInput.current.webkitdirectory = true;
   }, []);
 
   function add(incoming: PickedFile[]) {
-    const seen = new Set(items.map(keyOf));
+    const current = itemsRef.current;
+    const seen = new Set(current.map(keyOf));
     const fresh = incoming.filter((item) => {
       const key = keyOf(item);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-    const held = items.reduce((sum, item) => sum + item.file.size, 0);
+    const held = current.reduce((sum, item) => sum + item.file.size, 0);
     const intake = admit(
       fresh.map((item) => ({ ...item, name: item.path, size: item.file.size })),
-      { count: items.length, bytes: held },
+      { count: current.length, bytes: held },
     );
     setRefused(intake.refused);
     if (intake.accepted.length) {
-      setItems((current) => [
-        ...current,
-        ...intake.accepted.map(({ file, path }) => ({ file, path })),
-      ]);
+      const next = [...current, ...intake.accepted.map(({ file, path }) => ({ file, path }))];
+      itemsRef.current = next;
+      setItems(next);
     }
   }
 
@@ -92,12 +109,39 @@ export default function DuplicateFileFinder() {
     // The drop zone still handles this event; what it would take is a placeholder.
     ignoreDropzone.current = true;
     setTimeout(() => (ignoreDropzone.current = false), 0);
+    walkController.current?.abort();
+    const controller = new AbortController();
+    walkController.current = controller;
     setWalking(true);
     setWalkError(false);
-    walkEntries(entries)
-      .then(add)
-      .catch(() => setWalkError(true))
-      .finally(() => setWalking(false));
+    walkEntries(entries, controller.signal)
+      .then((found) => {
+        if (
+          walkController.current !== controller ||
+          controller.signal.aborted ||
+          !mounted.current
+        ) {
+          return;
+        }
+        add(found);
+      })
+      .catch((error: unknown) => {
+        if (
+          walkController.current !== controller ||
+          controller.signal.aborted ||
+          isAbortError(error) ||
+          !mounted.current
+        ) {
+          return;
+        }
+        setWalkError(true);
+      })
+      .finally(() => {
+        if (walkController.current === controller) {
+          walkController.current = null;
+          if (mounted.current) setWalking(false);
+        }
+      });
   }
 
   const job = useMemo(() => ({ items, values }), [items, values]);
@@ -110,19 +154,27 @@ export default function DuplicateFileFinder() {
         scan,
         current.values,
         async (index, onBytes) => {
+          signal.throwIfAborted();
           const file = current.items[index]?.file;
           if (!file) return null;
           const known = digests.get(file);
           if (known) return known;
           const digest = await worker.run(
-            (api) => api.hashBlob(file, workerCallback(onBytes)),
+            (api) =>
+              api.hashBlob(
+                file,
+                workerCallback((bytes: number) => {
+                  if (!signal.aborted) onBytes(bytes);
+                }),
+              ),
             signal,
           );
           digests.set(file, digest);
           return digest;
         },
-        (done, total, file, files) =>
-          setProgress({ fraction: total ? done / total : 1, file, files }),
+        (done, total, file, files) => {
+          if (!signal.aborted) setProgress({ fraction: total ? done / total : 1, file, files });
+        },
         signal,
       );
       return { readout: scanReadout(scan, result), csv: () => scanCsv(scan, result) };
@@ -148,8 +200,13 @@ export default function DuplicateFileFinder() {
           <IconButton
             label={s.clearAll}
             icon={<Eraser aria-hidden="true" />}
-            disabled={!items.length}
+            disabled={!items.length && !walking}
             onClick={() => {
+              walkController.current?.abort();
+              walkController.current = null;
+              itemsRef.current = [];
+              setWalking(false);
+              setWalkError(false);
               setItems([]);
               setRefused([]);
             }}

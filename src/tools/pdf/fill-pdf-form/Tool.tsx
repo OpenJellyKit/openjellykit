@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormField, FormFieldValue, PdfForm } from '@/engines/pdf-form';
 import { isAbortError } from '@/lib/errors';
 import { bytesToBlob } from '@/lib/files';
@@ -178,6 +178,14 @@ export default function FillPdfForm() {
   const [saved, setSaved] = useState<Saved | null>(null);
   const running = useRef<AbortController | null>(null);
 
+  useEffect(
+    () => () => {
+      running.current?.abort();
+      running.current = null;
+    },
+    [],
+  );
+
   function begin(): AbortController {
     running.current?.abort();
     const controller = new AbortController();
@@ -198,19 +206,25 @@ export default function FillPdfForm() {
     const refusal = checkFile(file);
     setSaved(null);
     if (refusal) {
+      running.current?.abort();
+      running.current = null;
+      setBusy(null);
       setError(refusal);
       return;
     }
     const controller = begin();
+    const { signal } = controller;
     setError(null);
     setLoaded(null);
     setBusy('reading');
     try {
-      const form = await worker.run((api) => api.read(file), controller.signal);
+      const form = await worker.run((api) => api.read(file), signal);
+      if (running.current !== controller || signal.aborted) return;
       setLoaded({ file, form });
       setEdits(startingEdits(form));
     } catch (thrown) {
-      if (!isAbortError(thrown)) setError(thrown);
+      if (running.current !== controller || signal.aborted || isAbortError(thrown)) return;
+      setError(thrown);
     } finally {
       finish(controller);
     }
@@ -219,6 +233,7 @@ export default function FillPdfForm() {
   async function save() {
     if (!loaded) return;
     const controller = begin();
+    const { signal } = controller;
     setError(null);
     setSaved(null);
     setBusy('saving');
@@ -226,15 +241,17 @@ export default function FillPdfForm() {
       const fills = changedFills(loaded.form, edits);
       const result = await worker.run(
         (api) => api.fill(loaded.file, fills, { flatten: options.flatten }),
-        controller.signal,
+        signal,
       );
+      if (running.current !== controller || signal.aborted) return;
       setSaved({
         name: filledName(loaded.file.name, options.flatten),
         blob: bytesToBlob(result.bytes, 'application/pdf'),
         readerDrawn: result.readerDrawn.length,
       });
     } catch (thrown) {
-      if (!isAbortError(thrown)) setError(thrown);
+      if (running.current !== controller || signal.aborted || isAbortError(thrown)) return;
+      setError(thrown);
     } finally {
       finish(controller);
     }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { byteLength } from '@/lib/text';
 import {
   Button,
@@ -65,8 +65,18 @@ function Writer() {
   const [link, setLink] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
+
+  useEffect(
+    () => () => {
+      generation.current += 1;
+    },
+    [],
+  );
 
   function changeNote(next: string) {
+    generation.current += 1;
+    setBusy(false);
     const refusal = checkText(next);
     setError(refusal);
     if (refusal) return;
@@ -75,16 +85,18 @@ function Writer() {
   }
 
   async function create() {
+    const ticket = ++generation.current;
     setBusy(true);
     setError(null);
     setLink('');
     try {
       const fragment = await sealNote(note, values.protect ? password : null);
+      if (generation.current !== ticket) return;
       setLink(buildLink(window.location.href, fragment));
     } catch (caught) {
-      setError(caught);
+      if (generation.current === ticket) setError(caught);
     } finally {
-      setBusy(false);
+      if (generation.current === ticket) setBusy(false);
     }
   }
 
@@ -112,6 +124,8 @@ function Writer() {
             hint={s.requirePasswordHelp}
             checked={values.protect}
             onChange={(checked) => {
+              generation.current += 1;
+              setBusy(false);
               set('protect', checked);
               setLink('');
             }}
@@ -123,6 +137,8 @@ function Writer() {
               autoComplete="new-password"
               value={password}
               onChange={(next) => {
+                generation.current += 1;
+                setBusy(false);
                 setPassword(next);
                 setLink('');
               }}
@@ -168,17 +184,28 @@ function Reader({
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(linkError);
   const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
+
+  useEffect(
+    () => () => {
+      generation.current += 1;
+    },
+    [],
+  );
 
   async function show() {
     if (!link) return;
+    const ticket = ++generation.current;
     setBusy(true);
     setError(null);
     try {
-      setNote(await openNote(link, link.needsPassword ? password : null));
+      const opened = await openNote(link, link.needsPassword ? password : null);
+      if (generation.current !== ticket) return;
+      setNote(opened);
     } catch (caught) {
-      setError(caught);
+      if (generation.current === ticket) setError(caught);
     } finally {
-      setBusy(false);
+      if (generation.current === ticket) setBusy(false);
     }
   }
 
@@ -209,7 +236,11 @@ function Reader({
                   type="password"
                   autoComplete="off"
                   value={password}
-                  onChange={setPassword}
+                  onChange={(next) => {
+                    generation.current += 1;
+                    setBusy(false);
+                    setPassword(next);
+                  }}
                 />
               ) : null}
               <div>

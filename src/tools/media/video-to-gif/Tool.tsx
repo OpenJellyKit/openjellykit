@@ -78,6 +78,14 @@ export default function VideoToGif() {
   const [previewError, setPreviewError] = useState<unknown>(null);
   const resultUrl = useObjectUrl(job.status === 'done' ? job.blob : null);
 
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      controller.current = null;
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!file) return;
     const opening = new AbortController();
@@ -96,6 +104,7 @@ export default function VideoToGif() {
       opening.abort();
       opened?.close();
       controller.current?.abort();
+      controller.current = null;
     };
   }, [file]);
 
@@ -140,6 +149,8 @@ export default function VideoToGif() {
     const tooLarge = checkFile(next);
     setRefusal(tooLarge);
     if (tooLarge) return;
+    controller.current?.abort();
+    controller.current = null;
     setJob({ status: 'idle' });
     setVideo(null);
     setOpenError(null);
@@ -155,8 +166,10 @@ export default function VideoToGif() {
   async function make() {
     const plan = planned?.plan;
     if (!video || !plan || !file) return;
+    controller.current?.abort();
     const run = new AbortController();
     controller.current = run;
+    const isCurrent = () => controller.current === run && !run.signal.aborted;
     preloadResultBar();
     const total = plan.times.length;
     setJob({ status: 'working', progress: 0, label: s.capturing(1, total) });
@@ -166,6 +179,8 @@ export default function VideoToGif() {
       const frames: GifFrame[] = [];
       const { width, height } = plan.size;
       for await (const frame of video.frames(plan.times, { width, height, signal: run.signal })) {
+        run.signal.throwIfAborted();
+        if (!isCurrent()) return;
         const { data } = context2d(frame.canvas).getImageData(0, 0, width, height);
         frames.push({ rgba: data, delayMs: plan.delaysMs[frame.index] ?? 100 });
         const done = frame.index + 1;
@@ -175,6 +190,8 @@ export default function VideoToGif() {
           label: s.capturing(Math.min(total, done + 1), total),
         });
       }
+      run.signal.throwIfAborted();
+      if (!isCurrent()) return;
       setJob({ status: 'working', progress: 0.5, label: s.encoding });
       const bytes = await worker.run(
         (api) =>
@@ -187,17 +204,25 @@ export default function VideoToGif() {
             // Progress comes over its own channel and can arrive after the result: once this run
             // has ended, a late report must not put the bar back over the finished GIF.
             workerCallback((fraction: number) => {
-              if (controller.current !== run || run.signal.aborted) return;
+              if (!isCurrent()) return;
               setJob({ status: 'working', progress: 0.5 + 0.5 * fraction, label: s.encoding });
             }),
           ),
         run.signal,
       );
+      run.signal.throwIfAborted();
+      if (!isCurrent()) return;
       controller.current = null;
       const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
       setJob({ status: 'done', blob, plan, name: gifName(file.name) });
     } catch (error) {
-      setJob(isAbortError(error) ? { status: 'idle' } : { status: 'error', error });
+      if (controller.current === run) {
+        setJob(
+          run.signal.aborted || isAbortError(error)
+            ? { status: 'idle' }
+            : { status: 'error', error },
+        );
+      }
     } finally {
       if (controller.current === run) controller.current = null;
     }

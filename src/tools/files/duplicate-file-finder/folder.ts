@@ -33,21 +33,28 @@ function fileOf(entry: FileSystemFileEntry): Promise<File> {
 }
 
 /** Every file under the entries, with its path from the dropped item down. */
-export async function walkEntries(entries: readonly FileSystemEntry[]): Promise<PickedFile[]> {
+export async function walkEntries(
+  entries: readonly FileSystemEntry[],
+  signal?: AbortSignal,
+): Promise<PickedFile[]> {
   const found: PickedFile[] = [];
   const stack = [...entries];
   while (stack.length && found.length < MAX_WALK) {
+    signal?.throwIfAborted();
     const entry = stack.pop();
     if (!entry) break;
     if (entry.isFile) {
+      const file = await fileOf(entry as FileSystemFileEntry);
+      signal?.throwIfAborted();
       found.push({
-        file: await fileOf(entry as FileSystemFileEntry),
+        file,
         path: entry.fullPath.replace(/^\//, ''),
       });
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
       // readEntries returns a directory in batches and an empty batch at the end.
       for (let batch = await readBatch(reader); batch.length; batch = await readBatch(reader)) {
+        signal?.throwIfAborted();
         stack.push(...batch);
       }
     }
