@@ -106,6 +106,7 @@ test.describe('indexing', () => {
       ['/icon.svg', /svg/],
       ['/apple-touch-icon.png', /image\/png/],
       ['/search-index.json', /json/],
+      ['/tools.json', /json/],
       ['/llms.txt', /text\/plain/],
     ];
     for (const [path, type] of expectations) {
@@ -113,6 +114,23 @@ test.describe('indexing', () => {
       expect(response.status(), path).toBe(200);
       expect(response.headers()['content-type'], path).toMatch(type);
     }
+    const catalog = (await (await request.get('/tools.json')).json()) as {
+      version: number;
+      toolCount: number;
+      primaryToolCount: number;
+      shortcutCount: number;
+      categories: unknown[];
+      tools: { id: string }[];
+    };
+    expect(catalog.version).toBe(1);
+    expect(catalog.toolCount).toBe(catalog.tools.length);
+    expect(catalog.primaryToolCount + catalog.shortcutCount).toBe(catalog.toolCount);
+    expect(catalog.categories).toHaveLength(12);
+    expect(catalog.tools.some((tool) => tool.id === 'media/video-merger')).toBe(true);
+
+    const llms = await (await request.get('/llms.txt')).text();
+    expect(llms).toContain('/tools.json');
+
     const sitemap = await (await request.get('/sitemap.xml')).text();
     expect(sitemap).toContain('/tools/');
     expect(sitemap).toContain('/code/json-formatter/');

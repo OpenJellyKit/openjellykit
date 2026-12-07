@@ -2,7 +2,13 @@ import { categories } from '@/content/categories';
 import { popularToolIds } from '@/content/popular';
 import { toolPath } from '@/lib/tool';
 import { absoluteUrl, siteConfig } from '@/site.config';
-import { getToolById, toolCount, toolsInCategory } from '@/site/registry';
+import {
+  allTools,
+  getToolById,
+  presetToolsInCategory,
+  primaryToolsInCategory,
+  toolCount,
+} from '@/site/registry';
 import { s } from '@/strings/site/pages';
 
 export const dynamic = 'force-static';
@@ -13,10 +19,12 @@ export const dynamic = 'force-static';
  */
 export function GET() {
   const total = toolCount();
+  const shortcuts = allTools.filter((tool) => tool.preset !== undefined).length;
+  const primary = total - shortcuts;
   const popular = popularToolIds
     .map((id) => getToolById(id))
     .filter((tool) => tool !== undefined)
-    .slice(0, 12);
+    .slice(0, 28);
 
   const errorReportsOn = process.env.NEXT_PUBLIC_ERROR_REPORTS === 'true';
 
@@ -40,6 +48,7 @@ export function GET() {
     s.llmsCorePagesHeading,
     s.llmsHomeLink(absoluteUrl('/'), total),
     s.llmsAllToolsLink(absoluteUrl('/tools/'), categories.length),
+    s.llmsToolsJsonLink(absoluteUrl('/tools.json'), primary, shortcuts, categories.length),
     s.llmsAboutLink(absoluteUrl('/about/'), siteConfig.name),
     s.llmsPrivacyLink(absoluteUrl('/privacy/')),
     s.llmsVerifyLink(absoluteUrl('/verify/')),
@@ -50,7 +59,8 @@ export function GET() {
       s.llmsCategoryItem(
         category.name,
         absoluteUrl(`/${category.id}/`),
-        toolsInCategory(category.id).length,
+        primaryToolsInCategory(category.id).length,
+        presetToolsInCategory(category.id).length,
         category.description,
       ),
     ),

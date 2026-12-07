@@ -4,8 +4,9 @@
  * The first twelve are featured on the home page, in this order. Search uses
  * the whole list to order results that match equally well, so "pdf" lists
  * Merge PDF before PDF Attachment Extractor; it never lifts a weaker match above
- * a better one. Ids that do not exist are skipped. Curated by maintainers
- * rather than flagged in each tool's meta, so the order stays deliberate.
+ * a better one. Ids that do not exist are skipped. Curated centrally rather than
+ * flagged in each tool's meta, so the order stays deliberate. Tool branches must
+ * not edit this file.
  */
 export const popularToolIds: readonly string[] = [
   'pdf/merge-pdf',
@@ -25,6 +26,17 @@ export const popularToolIds: readonly string[] = [
   'files/zip-maker',
   'business/loan-calculator',
   'pdf/compress-pdf',
+  'pdf/pdf-editor',
+  'pdf/sign-pdf',
+  'pdf/redact-pdf',
+  'pdf/compare-pdfs',
+  'image/image-cropper',
+  'image/screenshot-studio',
+  'image/image-to-svg-tracer',
+  'image/heic-to-jpg',
+  'media/video-merger',
+  'media/ringtone-maker',
+  'media/audio-to-mp3',
   'pdf/pdf-to-images',
   'image/image-converter',
   'pdf/images-to-pdf',

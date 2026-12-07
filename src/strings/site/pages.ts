@@ -150,6 +150,8 @@ export const s = defineStrings('site/pages', {
     `- [Home](${url}): Search and browse all ${tools} free browser tools`,
   llmsAllToolsLink: (url: string, categories: number) =>
     `- [All Tools Directory](${url}): Complete index of every tool across all ${categories} categories`,
+  llmsToolsJsonLink: (url: string, primary: number, shortcuts: number, categories: number) =>
+    `- [Machine-Readable Tool Catalog (JSON)](${url}): Complete JSON index of all ${pluralize(primary, 'tool')} and ${pluralize(shortcuts, 'shortcut')} across ${categories} categories`,
   llmsAboutLink: (url: string, name: string) =>
     `- [About](${url}): How ${name} works and its local-first principles`,
   llmsPrivacyLink: (url: string) =>
@@ -175,8 +177,16 @@ export const s = defineStrings('site/pages', {
   llmsLicensesLink: (url: string) =>
     `- [Open-Source Licenses](${url}): Full attribution for bundled libraries and WebAssembly engines`,
   llmsCategoriesHeading: '## Categories',
-  llmsCategoryItem: (name: string, url: string, count: number, description: string) =>
-    `- [${name}](${url}) (${pluralize(count, 'tool')}): ${description}`,
+  llmsCategoryItem: (
+    name: string,
+    url: string,
+    primary: number,
+    shortcuts: number,
+    description: string,
+  ) =>
+    shortcuts > 0
+      ? `- [${name}](${url}) (${pluralize(primary, 'tool')}, ${pluralize(shortcuts, 'shortcut')}): ${description}`
+      : `- [${name}](${url}) (${pluralize(primary, 'tool')}): ${description}`,
   llmsPopularHeading: '## Popular Tools',
 });
 
