@@ -265,6 +265,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
       label: 'Edit video',
       tools: [
         'trim-video',
+        'video-merger',
         'crop-video',
         'resize-video',
         'rotate-flip-video',

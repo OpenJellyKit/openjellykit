@@ -18,6 +18,7 @@ export function makeTable(input: {
   size?: ArrayLike<number>;
   mediaStart?: number;
   delay?: number;
+  shown?: number | null;
 }): SampleTable {
   const count = input.dts.length;
   const table: SampleTable = {
@@ -31,6 +32,7 @@ export function makeTable(input: {
     sync: new Uint8Array(count),
     mediaStart: input.mediaStart ?? 0,
     delay: input.delay ?? 0,
+    ...(input.shown != null ? { shown: input.shown } : {}),
   };
   for (let i = 0; i < count; i += 1) {
     table.dts[i] = input.dts[i] ?? 0;
@@ -271,6 +273,20 @@ export function editStart(
     return { mediaStart: Math.max(0, entry.mediaTime), delay };
   }
   return { mediaStart: 0, delay: 0 };
+}
+
+/**
+ * How long a track is shown for, from its edit list: the length of its one real edit, in seconds.
+ * Null when the list is absent, gives no length, or has more than one real edit (rare outside
+ * editing software): the samples then say how long the track is.
+ */
+export function editShown(entries: readonly EditEntry[], movieTimescale: number): number | null {
+  const real = entries.filter((entry) => entry.mediaTime !== -1);
+  const only = real[0];
+  if (real.length !== 1 || !only || !(only.segmentDuration > 0) || !(movieTimescale > 0)) {
+    return null;
+  }
+  return only.segmentDuration / movieTimescale;
 }
 
 /** Whether a frame shown over `[time, time + duration)` appears in `[start, end)`. */

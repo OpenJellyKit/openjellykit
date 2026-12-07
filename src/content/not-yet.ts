@@ -50,17 +50,6 @@ export const notYetEntries: readonly NotYetEntry[] = [
     closest: 'image/image-resizer',
   },
   {
-    key: 'merge-videos',
-    title: 'Join videos',
-    planned: 'media/video-merger',
-    words: [
-      ['merge', 'video'],
-      ['join', 'video'],
-      ['combine', 'video'],
-    ],
-    closest: 'media',
-  },
-  {
     key: 'speech-to-text',
     title: 'Speech to text',
     planned: 'media/speech-to-text',

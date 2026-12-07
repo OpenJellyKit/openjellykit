@@ -4,22 +4,14 @@
  * `inspectVideo`, `videoCapabilities` and `runVideoJob` need a browser page; `planJob` and the
  * table, geometry and writing helpers run anywhere. See README.md.
  */
-import { isToolError, ToolError } from '@/lib/errors';
-import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
+import { isToolError } from '@/lib/errors';
+import { transfer, workerCallback } from '@/lib/worker';
+import { completeFacts, playsInElement, withDetail, worker } from './client';
 import { shownSize } from './geometry';
 import { elementFrameTimes, NO_CAPABILITIES, planJob } from './plan';
-import type { TranscodeWorkerApi } from './job.worker';
 import { s } from './strings';
 import type { PageFrame, PagePcm } from './transcode';
-import { STALL_SECONDS } from './watchdog';
-import type {
-  Capabilities,
-  JobReport,
-  JobRequest,
-  Plan,
-  SourceFacts,
-  VideoTrackFacts,
-} from './types';
+import type { Capabilities, JobReport, JobRequest, Plan, SourceFacts } from './types';
 
 export {
   AAC_CODEC,
@@ -34,6 +26,52 @@ export {
   videoFamily,
   vp9CodecString,
 } from './codecs';
+export {
+  CONCAT_AUDIO_SLACK,
+  ConcatRefusal,
+  DEFAULT_CONCAT_REQUEST,
+  FIRST_SAMPLE_PROBE_BYTES,
+  MAX_CONCAT_OUTPUT_BYTES,
+  NO_CONCAT_CAPABILITIES,
+  audioCopyObstacles,
+  audioShortfall,
+  clipLength,
+  clipShownSize,
+  clipTransform,
+  concatAudioTarget,
+  concatAudioTiming,
+  concatCanvas,
+  concatFrameRate,
+  concatVideoTiming,
+  copyObstacles,
+  planConcat,
+  planNeedsNoCodecs,
+  spliceFacts,
+  startsOnResetFrame,
+  type ConcatAudioObstacle,
+  type ConcatAudioPlan,
+  type ConcatAudioTile,
+  type ConcatCapabilities,
+  type ConcatClip,
+  type ConcatClipPlan,
+  type ConcatNote,
+  type ConcatObstacle,
+  type ConcatPlan,
+  type ConcatProblem,
+  type ConcatRequest,
+  type ConcatTiming,
+  type ConcatVideoPlan,
+  type SpliceFacts,
+} from './concat';
+export {
+  clipStill,
+  concatCapabilities,
+  inspectClip,
+  prepareConcat,
+  runVideoConcat,
+} from './concat-page';
+export { runConcat, type ConcatIO } from './concat-run';
+export { playbackMime } from './client';
 export { demux, opusHeadFromDops, type Demuxed, type TrackSamples } from './demux';
 export {
   BOOMERANG_FRAME_BUDGET,
@@ -121,6 +159,7 @@ export {
   TIME_EPSILON,
   audioRange,
   copyTiming,
+  editShown,
   editStart,
   frameSlots,
   keyframeAtOrBefore,
@@ -137,30 +176,6 @@ export {
 } from './timeline';
 export type * from './types';
 
-const worker = createWorkerClient<TranscodeWorkerApi>(
-  () => new Worker(new URL('./job.worker.ts', import.meta.url), { type: 'module' }),
-);
-
-const READABLE = new Set(['mp4', 'mov', 'm4v', 'm4a', '3gp', 'webm', 'matroska']);
-
-/** A picture track known only from a playing <video>: size, nothing else. */
-function elementVideo(width: number, height: number): VideoTrackFacts {
-  return {
-    codec: '',
-    family: 'other',
-    width,
-    height,
-    rotation: 0,
-    mirrored: false,
-    matrix: null,
-    frameRate: null,
-    bitRate: null,
-    frameCount: null,
-    keyframes: [],
-    colorSpace: null,
-  };
-}
-
 /**
  * Reads what the planner needs about a file: its index in a worker, and, where the index does not
  * give a picture size or a length (browser recordings, AVI, MPEG-TS), what a <video> reports.
@@ -171,33 +186,7 @@ export async function inspectVideo(
   options: { signal?: AbortSignal } = {},
 ): Promise<SourceFacts> {
   const facts = await worker.run((api) => api.inspect(file), options.signal);
-  if (facts.video && facts.duration !== null && facts.duration > 0) return facts;
-  if (!facts.video && READABLE.has(facts.container)) {
-    throw new ToolError(s.noVideo);
-  }
-  const { openVideo } = await import('@/engines/video-frames');
-  const opened = await openVideo(file, { signal: options.signal });
-  try {
-    return {
-      ...facts,
-      duration: opened.duration,
-      video: facts.video ?? elementVideo(opened.width, opened.height),
-    };
-  } finally {
-    opened.close();
-  }
-}
-
-/** The MIME type, with codecs where known, that a <video> would be asked about. */
-export function playbackMime(file: Blob, facts: SourceFacts): string[] {
-  const codecs = [facts.video?.codec, facts.audio?.codec].filter((c): c is string => Boolean(c));
-  const withCodecs = (base: string) =>
-    codecs.length ? `${base}; codecs="${codecs.join(', ')}"` : base;
-  const types = [file.type];
-  if (facts.container === 'webm' || facts.container === 'matroska')
-    types.push(withCodecs('video/webm'));
-  else if (READABLE.has(facts.container)) types.push(withCodecs('video/mp4'));
-  return types.filter(Boolean);
+  return completeFacts(file, facts, options.signal);
 }
 
 /** Asks this browser what it can do for this file and request (see `Capabilities`). */
@@ -207,11 +196,7 @@ export async function videoCapabilities(
   request: JobRequest,
   options: { signal?: AbortSignal } = {},
 ): Promise<Capabilities> {
-  let plays = false;
-  if (typeof document !== 'undefined') {
-    const element = document.createElement('video');
-    plays = playbackMime(file, facts).some((type) => element.canPlayType(type) !== '');
-  }
+  const plays = playsInElement(file, facts);
   return worker.run((api) => api.capabilities(facts, request, plays), options.signal);
 }
 
@@ -231,24 +216,6 @@ async function pagePcm(
   const from = Math.max(0, Math.round(plan.start * audio.sampleRate));
   const to = Math.round(plan.end * audio.sampleRate);
   return { sampleRate: audio.sampleRate, channels: audio.channels.map((c) => c.slice(from, to)) };
-}
-
-/**
- * The explanation that goes with each of this engine's errors. A ToolError keeps its message but
- * loses its detail on the way back from the worker; this puts the detail back.
- */
-function withDetail(error: unknown): unknown {
-  if (!isToolError(error) || error.detail) return error;
-  const details: Record<string, string> = {
-    [s.encodeFailed]: s.encodeFailedDetail,
-    [s.decodeFailed]: s.decodeFailedDetail,
-    [s.cannotDecode]: s.cannotDecodeDetail,
-    [s.outputTooLarge]: s.outputTooLargeDetail,
-    [s.codecsStalled]: s.codecsStalledDetail(STALL_SECONDS),
-    [s.repeatOpenGop]: s.repeatOpenGopDetail,
-  };
-  const detail = details[error.message];
-  return detail ? new ToolError(error.message, { detail, cause: error }) : error;
 }
 
 type RunOptions = {

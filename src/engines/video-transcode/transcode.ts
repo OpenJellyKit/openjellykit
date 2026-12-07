@@ -39,7 +39,7 @@ import type {
 import { Watchdog, type Clock } from './watchdog';
 
 /** Most chunks waiting in a decoder or encoder before the next is fed: phones run out of frames. */
-const MAX_QUEUE = 4;
+export const MAX_QUEUE = 4;
 
 /** A frame handed over from the page (the <video> fallback). Times in source seconds. */
 export type PageFrame = { bitmap: ImageBitmap; time: number; duration: number };
@@ -80,7 +80,7 @@ export function bytesOf(source: AllowSharedBufferSource | undefined): Uint8Array
   );
 }
 
-function videoMeta(config: VideoDecoderConfig | undefined): DecoderConfigMeta | undefined {
+export function videoMeta(config: VideoDecoderConfig | undefined): DecoderConfigMeta | undefined {
   if (!config) return undefined;
   return {
     codec: config.codec,
@@ -91,7 +91,7 @@ function videoMeta(config: VideoDecoderConfig | undefined): DecoderConfigMeta | 
   };
 }
 
-function audioMeta(config: AudioDecoderConfig | undefined): DecoderConfigMeta | undefined {
+export function audioMeta(config: AudioDecoderConfig | undefined): DecoderConfigMeta | undefined {
   if (!config) return undefined;
   return {
     codec: config.codec,
@@ -102,7 +102,7 @@ function audioMeta(config: AudioDecoderConfig | undefined): DecoderConfigMeta | 
 }
 
 /** Draws frames through a transform onto a canvas of the output size, overlays on top. */
-class FramePainter {
+export class FramePainter {
   private canvas: OffscreenCanvas;
   private context: OffscreenCanvasRenderingContext2D;
 
@@ -170,7 +170,7 @@ export type EncodeVideoOptions = PipelineOptions & {
 };
 
 /** Closes a codec unless it is closed already (closing twice throws). */
-function release(codec: { state: string; close(): void } | null): void {
+export function release(codec: { state: string; close(): void } | null): void {
   if (codec && codec.state !== 'closed') codec.close();
 }
 
@@ -491,7 +491,7 @@ export function mixChannels(planes: Float32Array[], count: number): Float32Array
   return [left, right];
 }
 
-function planesOf(data: AudioData): Float32Array[] {
+export function planesOf(data: AudioData): Float32Array[] {
   const planes: Float32Array[] = [];
   for (let c = 0; c < data.numberOfChannels; c += 1) {
     const plane = new Float32Array(data.numberOfFrames);
@@ -502,7 +502,7 @@ function planesOf(data: AudioData): Float32Array[] {
 }
 
 /** Feeds planar samples to an AudioEncoder in pieces, timed from `startTime` (output seconds). */
-class PcmFeeder {
+export class PcmFeeder {
   private sent = 0;
 
   constructor(

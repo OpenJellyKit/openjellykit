@@ -164,10 +164,29 @@ describe('search rows', () => {
       closest: { tool: 'media/voice-recorder' },
     });
     expect(view.rows.filter((row) => row.type === 'not-yet')).toHaveLength(1);
-    expect(searchView(context, 'merge videos', false).rows[0]).toMatchObject({
+    expect(searchView(context, 'remove background', false).rows[0]).toMatchObject({
       type: 'not-yet',
-      closest: { category: 'media' },
+      entry: { key: 'ai-background' },
+      closest: { tool: 'image/remove-solid-background' },
     });
+  });
+
+  it('answers joining videos with the tool that does it, now that it exists', () => {
+    for (const query of [
+      'merge videos',
+      'join videos',
+      'combine videos',
+      'video merger',
+      'merge video',
+      'join mp4',
+    ]) {
+      const view = searchView(context, query, false);
+      expect(view.rows[0], query).toMatchObject({ type: 'tool', id: 'media/video-merger' });
+      expect(
+        view.rows.some((row) => row.type === 'not-yet'),
+        query,
+      ).toBe(false);
+    }
   });
 });
 

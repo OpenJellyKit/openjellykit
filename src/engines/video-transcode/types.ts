@@ -23,6 +23,11 @@ export type SampleTable = {
   sync: Uint8Array;
   mediaStart: number;
   delay: number;
+  /**
+   * Seconds of the track the edit list shows from `mediaStart`, when it says: less than the
+   * samples hold when a clip was trimmed by its edit list alone. Absent when it does not say.
+   */
+  shown?: number | null;
 };
 
 export type ColorSpace = {

@@ -13,7 +13,14 @@ import { ToolError } from '@/lib/errors';
 import { audioFamily, videoFamily } from './codecs';
 import { matrixFromFixed } from './geometry';
 import { s } from './strings';
-import { averageRate, editStart, keyframeTimes, makeTable, type EditEntry } from './timeline';
+import {
+  averageRate,
+  editShown,
+  editStart,
+  keyframeTimes,
+  makeTable,
+  type EditEntry,
+} from './timeline';
 import type {
   AudioTrackFacts,
   ColorSpace,
@@ -265,6 +272,7 @@ async function trackSamples(
     size: samples.map((x) => x.size),
     mediaStart,
     delay,
+    shown: editShown(entries, movieTimescale),
   });
   const entry = trak.mdia?.minf?.stbl?.stsd?.entries?.[0];
   return {

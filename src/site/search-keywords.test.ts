@@ -49,6 +49,16 @@ const PHRASES: [query: string, expected: string][] = [
   ['image to svg', 'image/image-to-svg-tracer'],
   ['convert logo to svg', 'image/image-to-svg-tracer'],
   ['raster to vector', 'image/image-to-svg-tracer'],
+  ['merge videos', 'media/video-merger'],
+  ['join videos', 'media/video-merger'],
+  ['combine videos', 'media/video-merger'],
+  ['video merger', 'media/video-merger'],
+  ['video joiner', 'media/video-merger'],
+  ['join mp4', 'media/video-merger'],
+  ['merge mp4 files', 'media/video-merger'],
+  ['concatenate videos', 'media/video-merger'],
+  ['stitch clips together', 'media/video-merger'],
+  ['put videos together', 'media/video-merger'],
 ];
 
 describe('search phrases fixed by keywords', () => {

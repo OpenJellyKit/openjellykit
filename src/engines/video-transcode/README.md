@@ -189,6 +189,66 @@ limited, peakDb, clippedSamples } }`. No AAC encoder: the MP4 takes Opus (`audio
   falls in `[start, end)`, at its rectangle in output pixels (after rotation, crop and scaling).
   Re-encodes (`overlays`). The engine composites images; laying out text is the tool's.
 
+## Joining clips
+
+`concat.ts` (planning and timing, pure), `concat-run.ts` (the runner), `concat-encode.ts`
+(WebCodecs, loaded only when a plan re-encodes), `concat-page.ts` (the page's side: reading clips,
+asking about codecs, feeding the worker), `poster.ts` (a first-frame still). `index.ts` only
+re-exports them, and the worker client they share with the single-file jobs lives in `client.ts`,
+so a page that joins nothing carries none of this. For the same reason the planner adds no words
+to the engine's table: a refusal is a `ConcatRefusal`, a `ToolError` with the engine's sentence
+for one file and the problem as data (`problem.code`, `problem.clip`), for the tool to word.
+
+```ts
+import { inspectClip, prepareConcat, runVideoConcat } from '@/engines/video-transcode';
+
+const clips = await Promise.all(files.map((file) => inspectClip(file))); // facts + SpliceFacts
+const plan = await prepareConcat(files, clips, {
+  size: 'first',
+  framing: 'fit',
+  audio: 'keep',
+  container: 'auto',
+});
+// plan.lossless, plan.obstacles (why not), plan.width × plan.height, plan.outputDuration, plan.notes
+const blob = await runVideoConcat(files, clips, plan, {
+  signal,
+  onProgress: (fraction, clip) => {},
+});
+```
+
+- **Copied** (every browser, nothing decoded): when `copyObstacles(clips, request)` is empty. Every
+  clip must be an MP4 or MOV in one copyable codec with the same coded size, rotation and decoder
+  configuration (`avcC`/`hvcC`/`av1C`, compared byte for byte), start on a keyframe that resets
+  the decoder (an IDR picture, read from the first sample's NAL units; `startsOnResetFrame`), show
+  no frame before that keyframe, and hide none by its edit list (a clip trimmed on a phone).
+  Frame rates may differ: each sample keeps its own length. `concatVideoTiming` continues the
+  decode times from clip to clip and shows every frame `delay` later (the deepest B-frame
+  reordering of any clip), so each clip's first frame lands exactly where the one before ended;
+  the track's edit starts playback at `delay`.
+- **Copied sound**: when every clip has AAC or Opus with one configuration, and together they lack
+  no more than `CONCAT_AUDIO_SLACK` (40 ms) of it. Packets are tiled clip by clip
+  (`concatAudioTiming`): each clip gives the packets whose middle falls inside it, written back to
+  back, so every join is within half a packet of its picture and the error never adds up.
+- **Sound re-encoded, picture still copied**: when a clip has no sound, the sound differs from
+  clip to clip, or a clip's sound is shorter than its picture. One `AudioEncoder` takes every
+  clip's sound in turn, placed by its timestamps and cut or padded with silence to exactly its
+  picture's length, counted in samples from the start of the output so rounding never drifts.
+  Without an audio encoder: sound that only falls short is copied with the gap held (note
+  `audio-gaps`), anything else is left out (`audio-not-encodable`).
+- **Re-encoded**: otherwise. The canvas is `concatCanvas` (the first clip's, the largest clip's,
+  1080p or 720p turned as the first clip is; even sides). `clipTransform` draws each clip turned
+  as its file says, whole between bars (`fit`) or filling the frame (`fill`). One `VideoEncoder`
+  encodes all the clips as one stream, each starting on a keyframe; each clip has its own decoder
+  (`VideoDecoder` from its samples, or a `<video>` on the page for files this engine cannot
+  demux). Frames an edit list hides are decoded and left out. MP4 (H.264, AAC) where it can be
+  made, else WebM (VP9 or VP8, Opus), as for a single file.
+- `inspectClip` returns `SpliceFacts` with the facts: what the tables say about following another
+  clip (length from first frame shown to the end of the last, reordering, the configuration's
+  fingerprint, where the sound starts and ends against the picture). `prepareConcat` asks the
+  browser about codecs only when the join needs them. A plan over `MAX_CONCAT_OUTPUT_BYTES`
+  (1 GB) is refused before reading. `clipStill` gives a small JPEG of a clip's first frame,
+  decoded in the worker (no `<video>`), or null.
+
 ## Limits
 
 The output is assembled in memory. Tools declare `limits` that fit a phone (state the ceiling;
@@ -198,4 +258,5 @@ encoded output plus a few frames. Sound that is retimed or resampled is held who
 place) are not copied.
 
 Used by `media/trim-video`, `media/mute-video`, `media/rotate-flip-video`, `media/compress-video`,
-`media/video-converter`, `media/crop-video`, `media/resize-video`, `media/video-speed-changer`.
+`media/video-converter`, `media/crop-video`, `media/resize-video`, `media/video-speed-changer`,
+`media/video-merger`.
