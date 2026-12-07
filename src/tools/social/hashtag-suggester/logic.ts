@@ -18,7 +18,8 @@ const MAX_TAG_CHARS = 30;
 
 // Addresses, e-mails, mentions and existing tags are not keywords. Each is
 // replaced by a line break so that words on either side do not pair up.
-const NOT_WORDS = /(?:https?:\/\/|www\.)\S+|[^\s@]+@[^\s@]+\.[^\s@]+|[#＃@][\p{L}\p{M}\p{N}_]+/gu;
+const NOT_WORDS =
+  /(?:https?:\/\/|www\.)\S+|[^\s@]{1,64}@[^\s@]+\.[^\s@]+|[#＃@][\p{L}\p{M}\p{N}_]+/gu;
 // Punctuation that ends a phrase. Apostrophes are left alone: they live inside words.
 const CLAUSE_BREAK = /[.!?;:,()[\]{}"“”«»…–—|/\\\n\r\t•·]+/u;
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{M}\p{N}]+)*/gu;

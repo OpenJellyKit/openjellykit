@@ -1,13 +1,13 @@
 'use client';
 
 import { Eraser, FileText, Paperclip, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { decodeBitmap } from '@/engines/image-canvas';
 import { assertWritable, type LedgerDocument } from '@/engines/ledger-document';
-import { ToolError } from '@/lib/errors';
+import { isAbortError, ToolError } from '@/lib/errors';
 import { downloadBlob } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
-import { canvasToBlob, readBytes, renderScaled } from '@/lib/files';
+import { canvasToBlob, readBytes, releaseCanvas, renderScaled } from '@/lib/files';
 import type { Readout as ReadoutData } from '@/lib/readout';
 import { createWorkerClient } from '@/lib/worker';
 import {
@@ -88,8 +88,12 @@ async function prepareReceipt(file: File): Promise<Receipt> {
     try {
       const { width, height } = fitWithin(bitmap.width, bitmap.height);
       const canvas = renderScaled(bitmap, width, height, { background: '#ffffff' });
-      const bytes = await readBytes(await canvasToBlob(canvas, 'image/jpeg', 0.85));
-      return { name: file.name, kind: 'jpeg', bytes, size: bytes.length };
+      try {
+        const bytes = await readBytes(await canvasToBlob(canvas, 'image/jpeg', 0.85));
+        return { name: file.name, kind: 'jpeg', bytes, size: bytes.length };
+      } finally {
+        releaseCanvas(canvas);
+      }
     } finally {
       bitmap.close();
     }
@@ -115,6 +119,15 @@ export default function ExpenseReport() {
   const [buildError, setBuildError] = useState<unknown>(null);
   const attachInput = useRef<HTMLInputElement>(null);
   const attachTarget = useRef<string | null>(null);
+  const buildJob = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      buildJob.current?.abort();
+      buildJob.current = null;
+    },
+    [],
+  );
 
   const outcome = useMemo((): Outcome | null => {
     try {
@@ -191,19 +204,28 @@ export default function ExpenseReport() {
 
   async function downloadPdf() {
     if (!ready) return;
+    buildJob.current?.abort();
+    const controller = new AbortController();
+    buildJob.current = controller;
+    const { signal } = controller;
     setBuilding(true);
     setBuildError(null);
     try {
       const { doc, report } = ready;
-      const bytes = await worker.run((api) => api.build(doc));
+      const bytes = await worker.run((api) => api.build(doc), signal);
+      if (buildJob.current !== controller || signal.aborted) return;
       downloadBlob(
         new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }),
         `${fileStem(report)}.pdf`,
       );
     } catch (error) {
+      if (buildJob.current !== controller || signal.aborted || isAbortError(error)) return;
       setBuildError(error);
     } finally {
-      setBuilding(false);
+      if (buildJob.current === controller) {
+        buildJob.current = null;
+        setBuilding(false);
+      }
     }
   }
 

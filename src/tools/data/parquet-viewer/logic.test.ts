@@ -10,6 +10,7 @@ import {
   formatInterval,
   formatTime,
   formatTimestamp,
+  MAX_DECIMAL_SCALE,
   numberText,
   openParquet,
   previewText,
@@ -61,6 +62,9 @@ describe('formatting values', () => {
     expect(formatDecimal(12345678901234567890123456789012345678n, 10)).toBe(
       '1234567890123456789012345678.9012345678',
     );
+    expect(() => formatDecimal(1n, MAX_DECIMAL_SCALE + 1)).toThrow(s.damaged);
+    expect(() => formatDecimal(1n, -(MAX_DECIMAL_SCALE + 1))).toThrow(s.damaged);
+    expect(() => formatDecimal(1n, Number.NaN)).toThrow(s.damaged);
   });
 
   it('reads two’s-complement big-endian integers of any width', () => {
@@ -234,6 +238,35 @@ describe('openParquet', () => {
     const damaged = { message: s.damaged, detail: s.rowsMissing };
     await expect(readPage(file, source, 0, 10)).rejects.toMatchObject(damaged);
     await expect(exportCsv(file, source)).rejects.toMatchObject(damaged);
+  });
+
+  it('refuses schema metadata with an out-of-bounds decimal scale', async () => {
+    const hugePositive = writeParquet({
+      columns: [
+        {
+          name: 'd',
+          physical: 'INT32',
+          repetition: 'REQUIRED',
+          logical: { type: 'DECIMAL', scale: 100_000_000, precision: 9 },
+        },
+      ],
+      rows: [{ d: 1 }],
+    });
+    const hugeNegative = writeParquet({
+      columns: [
+        {
+          name: 'd',
+          physical: 'INT32',
+          repetition: 'REQUIRED',
+          converted: 'DECIMAL',
+          scale: -100_000_000,
+          precision: 9,
+        },
+      ],
+      rows: [{ d: 1 }],
+    });
+    await expect(openParquet(bytesSource(hugePositive))).rejects.toThrow(s.damaged);
+    await expect(openParquet(bytesSource(hugeNegative))).rejects.toThrow(s.damaged);
   });
 });
 

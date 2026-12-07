@@ -64,11 +64,16 @@ export function findNumbers(text: string, style: Style, readNegatives: boolean):
 
     const integerDigits = (intPart ?? '').replace(/[^\d]/g, '');
     const fraction = fracPart ?? dotFrac ?? '';
+    let fractionEnd = fraction.length;
+    while (fractionEnd > 0 && fraction.charCodeAt(fractionEnd - 1) === 48) fractionEnd -= 1;
+    const significantFraction = fraction.slice(0, fractionEnd);
+    const scale = significantFraction.length - exp;
+    if (Math.abs(scale) > MAX_EXPONENT) continue;
     const negative = readNegatives && (sign === '-' || sign === '−');
     const value = normalise({
       negative,
-      digits: BigInt(`${integerDigits}${fraction}` || '0'),
-      scale: fraction.length - exp,
+      digits: BigInt(`${integerDigits}${significantFraction}` || '0'),
+      scale,
     });
     const shown = `${negative ? '-' : ''}${integerDigits || '0'}${fraction ? `.${fraction}` : ''}${
       exponent === undefined ? '' : `e${exp}`

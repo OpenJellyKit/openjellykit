@@ -44,17 +44,21 @@ export {
   convertImage,
   decodeImage,
   hasTransparency,
-  knownEncodeTypes,
-  LARGE_CANVAS_PIXELS,
-  maxCanvasPixels,
   prepareSvgBlob,
-  releaseCanvas,
   renderToCanvas,
-  SMALL_CANVAS_PIXELS,
-  supportedEncodeTypes,
   type Converted,
   type ConvertOptions,
   type RenderOptions,
 } from './render';
 export { MIME_OF, sniffImageType, type ImageFormat, type SniffResult } from './sniff';
-export { drawSmooth, halvingSteps, stepDown } from '@/lib/files';
+export {
+  drawSmooth,
+  halvingSteps,
+  knownWritableImageTypes as knownEncodeTypes,
+  LARGE_CANVAS_PIXELS,
+  maxCanvasPixels,
+  releaseCanvas,
+  SMALL_CANVAS_PIXELS,
+  stepDown,
+  writableImageTypes as supportedEncodeTypes,
+} from '@/lib/files';

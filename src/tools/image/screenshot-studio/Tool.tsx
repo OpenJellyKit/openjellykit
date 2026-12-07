@@ -14,13 +14,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  decodeBitmap,
-  ENCODE_INFO,
-  encodeCanvas,
-  maxCanvasPixels,
-  releaseCanvas,
-} from '@/engines/image-canvas';
+import { decodeBitmap, maxCanvasPixels, releaseCanvas } from '@/engines/image-canvas';
 import { cx } from '@/lib/cx';
 import { downloadBlob } from '@/lib/download';
 import { isAbortError, ToolError } from '@/lib/errors';
@@ -396,6 +390,7 @@ function Studio({ fields }: { fields: typeof allFields }) {
         plan.scaleY,
         kit?.painter ?? null,
       );
+      const { encodeCanvas } = await import('@/engines/image-canvas');
       return await encodeCanvas(canvas, { type, quality: values.quality });
     } finally {
       releaseCanvas(canvas);
@@ -412,7 +407,10 @@ function Studio({ fields }: { fields: typeof allFields }) {
   }
 
   const headline = s.ready;
-  const detail = s.readyDetail(dimensions, ENCODE_INFO[type].label);
+  const formatLabel =
+    allFields.format.options.find((option) => option.value === values.format)?.label ??
+    values.format;
+  const detail = s.readyDetail(dimensions, formatLabel);
 
   return (
     <ToolLayout className="md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,19rem)] md:items-start lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)]">
@@ -648,7 +646,7 @@ function Studio({ fields }: { fields: typeof allFields }) {
         values={values}
         set={set}
         dimensions={dimensions}
-        lossy={ENCODE_INFO[type].lossy}
+        lossy={values.format !== 'png'}
       />
 
       <p role="status" className="sr-only">

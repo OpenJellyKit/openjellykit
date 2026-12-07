@@ -40,6 +40,7 @@ export async function measurePages(
     progress(position);
     const page = await pdf.getPage(index + 1);
     try {
+      signal.throwIfAborted();
       const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
       boxes.push({ index, width: x1 - x0, height: y1 - y0, rotation: page.rotate });
     } finally {
@@ -58,8 +59,10 @@ async function drawPage(
   const number = placed.index + 1;
   const failure = () => new ToolError(s.couldNotDrawPage(number), { detail: s.couldNotDrawDetail });
   const page = await pdf.getPage(number);
-  const canvas = document.createElement('canvas');
+  let canvas: HTMLCanvasElement | null = null;
   try {
+    signal.throwIfAborted();
+    canvas = document.createElement('canvas');
     canvas.width = placed.width;
     canvas.height = placed.height;
     const context = context2dOf(canvas, failure);
@@ -76,6 +79,7 @@ async function drawPage(
     } finally {
       signal.removeEventListener('abort', stop);
     }
+    signal.throwIfAborted();
     // pdf.js paints the page white first, so a canvas that really drew is opaque at its corner.
     if (!holds(context, placed.width - 1, placed.height - 1)) throw failure();
     target.drawImage(canvas, placed.x, placed.y);
@@ -121,7 +125,9 @@ export async function drawPart(
       throw failure();
     }
     signal.throwIfAborted();
-    return await encodeCanvas(canvas, encode);
+    const blob = await encodeCanvas(canvas, encode);
+    signal.throwIfAborted();
+    return blob;
   } finally {
     releaseCanvas(canvas);
   }

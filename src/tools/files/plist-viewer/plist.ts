@@ -359,7 +359,7 @@ function readReal(text: string): number {
   if (lower === 'nan') return Number.NaN;
   if (/^[+]?inf(inity)?$/.test(lower)) return Number.POSITIVE_INFINITY;
   if (/^-inf(inity)?$/.test(lower)) return Number.NEGATIVE_INFINITY;
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text)) throw new ToolError(s.badReal(text));
+  if (!/^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(text)) throw new ToolError(s.badReal(text));
   return Number(text);
 }
 

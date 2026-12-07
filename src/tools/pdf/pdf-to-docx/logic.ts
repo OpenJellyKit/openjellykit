@@ -326,6 +326,66 @@ export function storedSize(
   };
 }
 
+/**
+ * Downsamples an RGBA buffer directly to `dstWidth` × `dstHeight` using
+ * premultiplied area averaging, so images larger than a browser's canvas cap
+ * (notably iOS Safari's 4096 × 4096 limit) never allocate an oversized canvas.
+ */
+export function downsampleRgba(
+  rgba: Uint8ClampedArray,
+  srcWidth: number,
+  srcHeight: number,
+  dstWidth: number,
+  dstHeight: number,
+): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(dstWidth * dstHeight * 4);
+  const scaleX = srcWidth / dstWidth;
+  const scaleY = srcHeight / dstHeight;
+  for (let dy = 0; dy < dstHeight; dy += 1) {
+    const sy0 = dy * scaleY;
+    const sy1 = (dy + 1) * scaleY;
+    const iy0 = Math.floor(sy0);
+    const iy1 = Math.min(srcHeight, Math.ceil(sy1));
+    for (let dx = 0; dx < dstWidth; dx += 1) {
+      const sx0 = dx * scaleX;
+      const sx1 = (dx + 1) * scaleX;
+      const ix0 = Math.floor(sx0);
+      const ix1 = Math.min(srcWidth, Math.ceil(sx1));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let alphaWeight = 0;
+      let totalWeight = 0;
+      for (let y = iy0; y < iy1; y += 1) {
+        const wy = Math.min(y + 1, sy1) - Math.max(y, sy0);
+        if (wy <= 0) continue;
+        const row = y * srcWidth;
+        for (let x = ix0; x < ix1; x += 1) {
+          const wx = Math.min(x + 1, sx1) - Math.max(x, sx0);
+          if (wx <= 0) continue;
+          const w = wx * wy;
+          const at = (row + x) * 4;
+          const a = rgba[at + 3] ?? 0;
+          const aw = a * w;
+          r += (rgba[at] ?? 0) * aw;
+          g += (rgba[at + 1] ?? 0) * aw;
+          b += (rgba[at + 2] ?? 0) * aw;
+          alphaWeight += aw;
+          totalWeight += w;
+        }
+      }
+      const outAt = (dy * dstWidth + dx) * 4;
+      if (alphaWeight > 0) {
+        out[outAt] = Math.round(r / alphaWeight);
+        out[outAt + 1] = Math.round(g / alphaWeight);
+        out[outAt + 2] = Math.round(b / alphaWeight);
+      }
+      out[outAt + 3] = totalWeight > 0 ? Math.round(alphaWeight / totalWeight) : 0;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // The Word document
 

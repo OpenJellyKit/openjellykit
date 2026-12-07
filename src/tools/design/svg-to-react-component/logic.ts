@@ -238,7 +238,7 @@ function renderChildren(element: XmlElement, depth: number, context: Context): s
   const lines: string[] = [];
   for (const child of element.children) {
     if (child.kind === 'element') {
-      lines.push(...renderElement(child, depth, context));
+      for (const line of renderElement(child, depth, context)) lines.push(line);
     } else if (child.kind === 'text' || child.kind === 'cdata') {
       const raw = child.kind === 'cdata' ? child.raw.slice(9, -3) : decodeXmlEntities(child.raw);
       const text = jsxText(raw);

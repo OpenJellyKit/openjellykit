@@ -48,7 +48,7 @@ const PX_PER_UNIT: Record<string, number> = {
   ex: 8,
 };
 
-const LENGTH = /^([+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)$/i;
+const LENGTH = /^([+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)$/i;
 
 /** Decodes the five predefined XML entities and character references; leaves others as written. */
 export function decodeXmlEntities(value: string): string {
@@ -187,7 +187,7 @@ export function parseViewBox(value: string | undefined): ViewBox | null {
   const parts = value.trim().split(/[\s,]+/);
   if (parts.length !== 4) return null;
   const numbers = parts.map((part) =>
-    /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(part) ? Number(part) : NaN,
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(part) ? Number(part) : NaN,
   );
   if (!numbers.every(Number.isFinite)) return null;
   const [minX = 0, minY = 0, width = 0, height = 0] = numbers;

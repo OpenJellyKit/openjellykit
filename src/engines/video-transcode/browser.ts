@@ -64,6 +64,7 @@ async function attempt(
   options: RunOptions,
 ): Promise<Blob> {
   const { signal } = options;
+  let closed = false;
   let close = () => undefined as void;
   try {
     const pcm =
@@ -91,9 +92,14 @@ async function attempt(
         opened.close();
       };
       nextFrame = async () => {
+        if (closed || signal?.aborted) return null;
         const next = await frames.next();
-        if (next.done) return null;
+        if (next.done || closed || signal?.aborted) return null;
         const bitmap = await createImageBitmap(next.value.canvas);
+        if (closed || signal?.aborted) {
+          bitmap.close();
+          return null;
+        }
         const frame: PageFrame = {
           bitmap,
           time: times[next.value.index] ?? next.value.time,
@@ -124,6 +130,7 @@ async function attempt(
   } catch (error) {
     throw withDetail(error);
   } finally {
+    closed = true;
     close();
   }
 }

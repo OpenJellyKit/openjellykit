@@ -6,7 +6,7 @@ import { s } from './strings';
 
 export const MAX_LIST = 500;
 const MAX_NEARBY = 12;
-const TOKEN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?$/i;
+const TOKEN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:px)?$/i;
 
 export type Snap = {
   value: number;

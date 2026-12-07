@@ -26,12 +26,15 @@ export async function pagePicture(
   encode: { type: 'image/jpeg' | 'image/png'; quality: number },
   signal: AbortSignal,
 ): Promise<PagePicture> {
+  signal.throwIfAborted();
   const page = await pdf.getPage(number);
-  const canvas = document.createElement('canvas');
+  let canvas: HTMLCanvasElement | null = null;
   try {
+    signal.throwIfAborted();
     const base = page.getViewport({ scale: 1 });
     const size = checkPageSize({ width: base.width, height: base.height }, number);
     const pixels = picturePixels(size, dpi, { maxPixels: maxCanvasPixels(), maxSide: MAX_SIDE });
+    canvas = document.createElement('canvas');
     canvas.width = pixels.width;
     canvas.height = pixels.height;
     const context = canvas.getContext('2d');
@@ -59,6 +62,7 @@ export async function pagePicture(
       throw new ToolError(s.couldNotDraw(number), { detail: s.couldNotDrawDetail });
     }
     const blob = await encodeCanvas(canvas, { type: encode.type, quality: encode.quality });
+    signal.throwIfAborted();
     return { blob, size, reduced: pixels.reduced };
   } finally {
     releaseCanvas(canvas);

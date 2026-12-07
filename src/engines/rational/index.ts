@@ -130,7 +130,7 @@ export function toDecimalString(r: Rational, places = 12): string {
 }
 
 const MAX_EXPONENT = 400;
-const DECIMAL = /^([+-]?)(\d+\.?\d*|\.\d+)(?:e([+-]?\d+))?$/i;
+const DECIMAL = /^([+-]?)(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?$/i;
 const MIXED = /^([+-]?)(\d+) (\d+) ?\/ ?(\d+)$/;
 const FRACTION = /^([^/]+?) ?\/ ?([^/]+)$/;
 

@@ -38,7 +38,7 @@ const ABSOLUTE = /^https?:\/\//i;
 
 function splitLine(line: string): string[] {
   return line
-    .replace(/\s*(?:->|=>|→)\s*/g, ' ')
+    .replace(/(?:->|=>|→)/g, ' ')
     .split(/[\s,]+/)
     .filter((part) => part !== '');
 }
@@ -189,7 +189,11 @@ function netlifyRules(
 ): { lines: string[]; skipped: number } {
   const lines: string[] = [];
   let skipped = 0;
-  const width = Math.max(0, ...redirects.map((r) => netlifyPath(r.encodedPath).length));
+  let width = 0;
+  for (const redirect of redirects) {
+    const length = netlifyPath(redirect.encodedPath).length;
+    if (length > width) width = length;
+  }
   for (const redirect of redirects) {
     if (redirect.query !== '') {
       lines.push(s.netlifySkipped(`${redirect.encodedPath}?${redirect.query}`));

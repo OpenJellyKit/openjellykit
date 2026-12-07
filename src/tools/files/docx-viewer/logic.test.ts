@@ -447,6 +447,14 @@ describe('absurdSize', () => {
       expect(absurdSize(value), value).toBe(false);
     }
   });
+
+  it('handles a long run of digits without catastrophic backtracking', () => {
+    const zeros = '0'.repeat(50_000);
+    const started = performance.now();
+    expect(absurdSize(zeros)).toBe(false);
+    expect(absurdSize(`${zeros}px`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
 });
 
 describe('splitSelectors', () => {

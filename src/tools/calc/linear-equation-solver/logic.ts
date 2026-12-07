@@ -71,7 +71,7 @@ function readSide(text: string, line: number, order: string[]): Side {
       new ToolError(s.badTerm(line, piece.length > 24 ? `${piece.slice(0, 24)}…` : piece), {
         detail: s.termForms,
       });
-    const body = joinFactors(raw.trim().replace(/^[+-]/, ''));
+    const body = joinFactors(piece.replace(/^[+-]/, ''));
     if (body === undefined) throw bad();
     const match = TERM.exec(body);
     if (body === '' || !match) throw bad();

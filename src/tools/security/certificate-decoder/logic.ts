@@ -161,7 +161,9 @@ function validityProblem({ asn1js }: Pki, certificate: Certificate): string | nu
   for (const [index, date] of [certificate.notBefore.value, certificate.notAfter.value].entries()) {
     const node = times[index];
     if (!node) return s.badTime;
-    const text = String.fromCharCode(...(node.valueBlock.valueHexView ?? []));
+    const bytes = node.valueBlock.valueHexView;
+    if (!bytes || bytes.length > 64) return s.badTime;
+    const text = String.fromCharCode(...bytes);
     const problem = timeProblem(node.idBlock.tagNumber, text, date);
     if (problem) return problem;
   }

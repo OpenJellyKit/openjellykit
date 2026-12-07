@@ -1,4 +1,4 @@
-import { contrastRatio, parseCssColor } from '@/engines/css-color';
+import { contrastRatio, parseHexColor } from '@/engines/css-color';
 import { code } from '@/lib/strings';
 import type { Options } from './options';
 import { s } from './strings';
@@ -262,8 +262,8 @@ export function coverRect(image: Size, card: Size): Rect {
 
 /** The lowest contrast between the text and the background colors, or null with a photo. */
 export function weakestContrast(text: string, backgrounds: readonly string[]): number {
-  const ink = parseCssColor(text);
-  return Math.min(...backgrounds.map((bg) => contrastRatio(ink, parseCssColor(bg))));
+  const ink = parseHexColor(text);
+  return Math.min(...backgrounds.map((bg) => contrastRatio(ink, parseHexColor(bg))));
 }
 
 export function fileNameFor(size: Options['size']): string {

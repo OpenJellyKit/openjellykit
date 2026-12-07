@@ -1,4 +1,4 @@
-import { parseCssColor } from '@/engines/css-color';
+import { parseHexColor } from '@/engines/css-color';
 import { code } from '@/lib/strings';
 import type { Options } from './options';
 import { s } from './strings';
@@ -49,7 +49,7 @@ export const STOPS: readonly Stop[] = [0, 0.25, 0.5, 0.75, 1].map((at) => ({
 
 /** 8-bit channels of a CSS color; translucency is ignored, the stops supply it. */
 export function channels(color: string): [number, number, number] {
-  const parsed = parseCssColor(color);
+  const parsed = parseHexColor(color);
   return [Math.round(parsed.r * 255), Math.round(parsed.g * 255), Math.round(parsed.b * 255)];
 }
 

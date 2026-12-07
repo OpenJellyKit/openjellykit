@@ -1,4 +1,13 @@
-import JsBarcode from 'jsbarcode';
+import CODE128_AUTO, {
+  type JsBarcodeEncoded,
+  type JsBarcodeEncoderConstructor,
+  type JsBarcodeEncoderOptions,
+  type JsBarcodeRawEncoding,
+} from 'jsbarcode/bin/barcodes/CODE128/CODE128_AUTO';
+import { CODE39 } from 'jsbarcode/bin/barcodes/CODE39';
+import EAN13 from 'jsbarcode/bin/barcodes/EAN_UPC/EAN13';
+import EAN8 from 'jsbarcode/bin/barcodes/EAN_UPC/EAN8';
+import UPC from 'jsbarcode/bin/barcodes/EAN_UPC/UPC';
 import { ToolError } from '@/lib/errors';
 import { code } from '@/lib/strings';
 import type { BarcodeFormat, Options } from './options';
@@ -15,13 +24,29 @@ export const FORMAT_NAMES: Record<BarcodeFormat, string> = {
   upca: s.nameUpca,
 };
 
-/** The name each format has in jsbarcode. */
-const LIBRARY_FORMAT: Record<BarcodeFormat, string> = {
-  code128: 'CODE128',
-  code39: 'CODE39',
-  ean13: 'EAN13',
-  ean8: 'EAN8',
-  upca: 'UPC',
+function unwrapEncoder(
+  mod: JsBarcodeEncoderConstructor | { default: JsBarcodeEncoderConstructor },
+): JsBarcodeEncoderConstructor {
+  return typeof mod === 'function' ? mod : mod.default;
+}
+
+/** Direct jsbarcode encoder constructors for the 5 formats this tool supports. */
+const ENCODERS: Record<BarcodeFormat, JsBarcodeEncoderConstructor> = {
+  code128: unwrapEncoder(CODE128_AUTO),
+  code39: CODE39,
+  ean13: unwrapEncoder(EAN13),
+  ean8: unwrapEncoder(EAN8),
+  upca: unwrapEncoder(UPC),
+};
+
+const ENCODER_OPTIONS: JsBarcodeEncoderOptions = {
+  width: 2,
+  height: 100,
+  displayValue: true,
+  textAlign: 'center',
+  textMargin: 2,
+  fontSize: 20,
+  flat: false,
 };
 
 /** Digits without and with the check digit. */
@@ -106,26 +131,35 @@ export type EncodedBarcode = {
   modules: number;
 };
 
-type LibraryEncoding = { data: string; text: string; options: { textAlign?: string } };
+function flattenEncodings(
+  encoded: JsBarcodeEncoded,
+  out: JsBarcodeRawEncoding[] = [],
+): JsBarcodeRawEncoding[] {
+  if (Array.isArray(encoded)) {
+    for (const item of encoded) flattenEncodings(item, out);
+  } else {
+    out.push(encoded);
+  }
+  return out;
+}
 
 export function encodeBarcode(format: BarcodeFormat, raw: string): EncodedBarcode {
   const value = normaliseValue(format, raw);
-  // jsbarcode writes its encoding into a plain object when given one instead of an element.
-  const target: { encodings?: LibraryEncoding[] } = {};
-  JsBarcode(target, value, { format: LIBRARY_FORMAT[format], flat: false });
-  const encodings = target.encodings ?? [];
+  const Encoder = ENCODERS[format];
+  const encoder = new Encoder(value, ENCODER_OPTIONS);
+  if (!encoder.valid()) throw new RangeError(format);
+  const encodings = flattenEncodings(encoder.encode());
   const retail = format !== 'code128' && format !== 'code39';
-  const segments = encodings.map((encoding): BarSegment => ({
-    bits: encoding.data,
-    text: encoding.text,
-    align:
-      encoding.options.textAlign === 'left'
-        ? 'left'
-        : encoding.options.textAlign === 'right'
-          ? 'right'
-          : 'center',
-    guard: retail && encoding.text === '',
-  }));
+  const segments = encodings.map((encoding): BarSegment => {
+    const text = encoding.text ?? '';
+    const align = encoding.options?.textAlign;
+    return {
+      bits: encoding.data ?? '',
+      text,
+      align: align === 'left' ? 'left' : align === 'right' ? 'right' : 'center',
+      guard: retail && text === '',
+    };
+  });
   const modules = segments.reduce((total, segment) => total + segment.bits.length, 0);
   return { format, value, segments, modules };
 }

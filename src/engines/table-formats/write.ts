@@ -133,7 +133,7 @@ const LATEX_ESCAPES: Record<string, string> = {
 export function escapeLatex(cell: string): string {
   return cell
     .replace(/[\\&%$#_{}~^]/g, (char) => LATEX_ESCAPES[char] ?? char)
-    .replace(/\s*(\r\n|\r|\n)\s*/g, ' ');
+    .replace(/\s+/g, (m) => (/[\r\n]/.test(m) ? ' ' : m));
 }
 
 /** A LaTeX tabular with left-aligned columns, ruled with \hline, every special character escaped. */
@@ -196,7 +196,7 @@ export function writeAscii(
 ): string {
   const chars = STYLES[options.style ?? 'ascii'];
   const width = widthOf(table);
-  const flat = (cell: string) => cell.replace(/\s*(\r\n|\r|\n)\s*/g, ' ');
+  const flat = (cell: string) => cell.replace(/\s+/g, (m) => (/[\r\n]/.test(m) ? ' ' : m));
   const rows = allRows(table).map((row) =>
     Array.from({ length: width }, (_, i) => flat(cellAt(row, i))),
   );

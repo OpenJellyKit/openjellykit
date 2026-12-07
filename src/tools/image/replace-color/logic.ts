@@ -1,12 +1,10 @@
 import {
   parseHexColor,
-  rampAlpha,
-  rgbDistance,
   SOLID_SOFTNESS_SPAN,
   SOLID_TOLERANCE_SPAN,
   type Rgb,
 } from '@/engines/image-keying';
-import { rotateHue, type Pixels } from '@/engines/pixel-effects';
+import type { Pixels } from '@/engines/pixel-effects';
 import { ToolError } from '@/lib/errors';
 import type { Options } from './options';
 import { s } from './strings';
@@ -35,6 +33,12 @@ export const SUFFIX = 'recolored';
 
 /** Keep the source format where the browser writes it: a colour swap is not a format change. */
 export const KEEP_FORMAT = true;
+
+const RGB_SPAN = Math.sqrt(3) * 255;
+const INV_255 = 1 / 255;
+const ONE_SIXTH = 1 / 6;
+const ONE_THIRD = 1 / 3;
+const TWO_THIRDS = 2 / 3;
 
 function percent(value: number): number {
   return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) / 100 : 0;
@@ -116,63 +120,149 @@ export function replaceColor(
   const { from, to, mode } = settings;
   const tolerance = percent(settings.tolerance);
   const softness = percent(settings.softness);
-  const dr = to.r - from.r;
-  const dg = to.g - from.g;
-  const db = to.b - from.b;
 
   checkSettings(settings);
-  const fromHue = hueAndChroma(from.r, from.g, from.b);
-  const toHue = hueAndChroma(to.r, to.g, to.b);
-  const turn = toHue.hue - fromHue.hue;
-  const inner = mode === 'hue' ? tolerance * HUE_TOLERANCE_SPAN : tolerance * SOLID_TOLERANCE_SPAN;
-  const band = mode === 'hue' ? softness * HUE_SOFTNESS_SPAN : softness * SOLID_SOFTNESS_SPAN;
 
   let matched = 0;
   let changed = 0;
-  const pixel: Rgb = { r: 0, g: 0, b: 0 };
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] === 0) continue;
-    const r = data[i] ?? 0;
-    const g = data[i + 1] ?? 0;
-    const b = data[i + 2] ?? 0;
+  const len = data.length;
 
-    let distance: number;
-    if (mode === 'hue') {
-      const own = hueAndChroma(r, g, b);
-      if (own.chroma < GREY_CHROMA) continue;
-      distance = hueDistance(own.hue, fromHue.hue);
-    } else {
-      pixel.r = r;
-      pixel.g = g;
-      pixel.b = b;
-      distance = rgbDistance(pixel, from);
+  if (mode === 'hue') {
+    const fromH = hueAndChroma(from.r, from.g, from.b).hue;
+    const toH = hueAndChroma(to.r, to.g, to.b).hue;
+    const shift = ((((toH - fromH) / 360) % 1) + 1) % 1;
+    const inner = tolerance * HUE_TOLERANCE_SPAN;
+    const band = softness * HUE_SOFTNESS_SPAN;
+    const outer = inner + band;
+    const invBand = band > 0 ? 1 / band : 0;
+
+    for (let i = 0; i < len; i += 4) {
+      if (data[i + 3] === 0) continue;
+      const r = data[i]!;
+      const g = data[i + 1]!;
+      const b = data[i + 2]!;
+      const max = r > g ? (r > b ? r : b) : g > b ? g : b;
+      const min = r < g ? (r < b ? r : b) : g < b ? g : b;
+      const chroma = max - min;
+      if (chroma < GREY_CHROMA) continue;
+
+      const h6 =
+        max === r
+          ? (g - b) / chroma + (g < b ? 6 : 0)
+          : max === g
+            ? (b - r) / chroma + 2
+            : (r - g) / chroma + 4;
+      const hue = h6 * 60;
+      let diff = hue - fromH;
+      if (diff < 0) diff = -diff;
+      if (diff > 180) diff = 360 - diff;
+
+      let weight: number;
+      if (diff <= inner) {
+        weight = 1;
+      } else if (band <= 0 || diff >= outer) {
+        continue;
+      } else {
+        weight = 1 - (diff - inner) * invBand;
+        if (weight <= 0) continue;
+      }
+      matched++;
+
+      if (shift === 0) continue;
+
+      const maxN = max * INV_255;
+      const minN = min * INV_255;
+      const l = (maxN + minN) * 0.5;
+      const d = chroma * INV_255;
+      const sat = l > 0.5 ? d / (2 - maxN - minN) : d / (maxN + minN);
+      let h = h6 * ONE_SIXTH + shift;
+      if (h >= 1) h -= 1;
+      const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat;
+      const p = 2 * l - q;
+      const qp6 = (q - p) * 6;
+
+      let hr = h + ONE_THIRD;
+      if (hr > 1) hr -= 1;
+      const nr =
+        (hr < ONE_SIXTH
+          ? p + qp6 * hr
+          : hr < 0.5
+            ? q
+            : hr < TWO_THIRDS
+              ? p + qp6 * (TWO_THIRDS - hr)
+              : p) * 255;
+      const ng =
+        (h < ONE_SIXTH
+          ? p + qp6 * h
+          : h < 0.5
+            ? q
+            : h < TWO_THIRDS
+              ? p + qp6 * (TWO_THIRDS - h)
+              : p) * 255;
+      let hb = h - ONE_THIRD;
+      if (hb < 0) hb += 1;
+      const nb =
+        (hb < ONE_SIXTH
+          ? p + qp6 * hb
+          : hb < 0.5
+            ? q
+            : hb < TWO_THIRDS
+              ? p + qp6 * (TWO_THIRDS - hb)
+              : p) * 255;
+
+      data[i] = Math.round(r + (nr - r) * weight);
+      data[i + 1] = Math.round(g + (ng - g) * weight);
+      data[i + 2] = Math.round(b + (nb - b) * weight);
+      if (data[i] !== r || data[i + 1] !== g || data[i + 2] !== b) changed++;
     }
-    // rampAlpha is 0 inside the tolerance and 1 past the soft edge: the share to keep.
-    const weight = 1 - rampAlpha(distance, inner, band);
-    if (weight <= 0) continue;
+    return { matched, changed };
+  }
+
+  const fromR = from.r;
+  const fromG = from.g;
+  const fromB = from.b;
+  const toR = to.r;
+  const toG = to.g;
+  const toB = to.b;
+  const dr = toR - fromR;
+  const dg = toG - fromG;
+  const db = toB - fromB;
+  const innerRgb = tolerance * SOLID_TOLERANCE_SPAN * RGB_SPAN;
+  const bandRgb = softness * SOLID_SOFTNESS_SPAN * RGB_SPAN;
+  const outerRgb = innerRgb + bandRgb;
+  const innerSq = innerRgb * innerRgb;
+  const outerSq = outerRgb * outerRgb;
+  const invBandRgb = bandRgb > 0 ? 1 / bandRgb : 0;
+  const isShade = mode === 'shade';
+
+  for (let i = 0; i < len; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    const rr = r - fromR;
+    const gg = g - fromG;
+    const bb = b - fromB;
+    const distSq = rr * rr + gg * gg + bb * bb;
+
+    let weight: number;
+    if (distSq <= innerSq) {
+      weight = 1;
+    } else if (bandRgb <= 0 || distSq >= outerSq) {
+      continue;
+    } else {
+      weight = 1 - (Math.sqrt(distSq) - innerRgb) * invBandRgb;
+      if (weight <= 0) continue;
+    }
     matched++;
 
-    let nr: number;
-    let ng: number;
-    let nb: number;
-    if (mode === 'shade') {
-      nr = r + dr;
-      ng = g + dg;
-      nb = b + db;
-    } else if (mode === 'hue') {
-      [nr, ng, nb] = rotateHue(r, g, b, turn);
-    } else {
-      nr = to.r;
-      ng = to.g;
-      nb = to.b;
-    }
-    const outR = Math.round(r + (nr - r) * weight);
-    const outG = Math.round(g + (ng - g) * weight);
-    const outB = Math.round(b + (nb - b) * weight);
+    const nr = isShade ? r + dr : toR;
+    const ng = isShade ? g + dg : toG;
+    const nb = isShade ? b + db : toB;
     // Uint8ClampedArray clamps a shifted channel into 0 to 255.
-    data[i] = outR;
-    data[i + 1] = outG;
-    data[i + 2] = outB;
+    data[i] = weight === 1 ? Math.round(nr) : Math.round(r + (nr - r) * weight);
+    data[i + 1] = weight === 1 ? Math.round(ng) : Math.round(g + (ng - g) * weight);
+    data[i + 2] = weight === 1 ? Math.round(nb) : Math.round(b + (nb - b) * weight);
     if (data[i] !== r || data[i + 1] !== g || data[i + 2] !== b) changed++;
   }
   return { matched, changed };

@@ -2,7 +2,6 @@
 
 import { AudioLines, Download, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { decodeAudio, probeDuration } from '@/engines/audio-buffer';
 import { downloadBlob } from '@/lib/download';
 import { isAbortError } from '@/lib/errors';
 import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
@@ -23,14 +22,7 @@ import {
   useToolRuntime,
 } from '@/ui';
 import { drawGeometry } from './draw';
-import {
-  geometryToSvg,
-  imageName,
-  measureFile,
-  sampleAudio,
-  waveformGeometry,
-  type FilePeaks,
-} from './logic';
+import { geometryToSvg, imageName, waveformGeometry, type FilePeaks } from './geometry';
 import { fields } from './options';
 import { s } from './strings';
 import type { WaveformWorkerApi } from './waveform.worker';
@@ -85,7 +77,13 @@ export default function AudioWaveformImage() {
     if (context) drawGeometry(context, geometry);
   }, [geometry]);
 
-  useEffect(() => () => job.current?.abort(), []);
+  useEffect(
+    () => () => {
+      job.current?.abort();
+      job.current = null;
+    },
+    [],
+  );
 
   async function load(file: File) {
     job.current?.abort();
@@ -95,16 +93,24 @@ export default function AudioWaveformImage() {
     setError(null);
     setBusy(s.decoding);
     try {
+      const { decodeAudio, probeDuration } = await import('@/engines/audio-buffer');
+      signal.throwIfAborted();
       const expectedSeconds = await probeDuration(file);
+      signal.throwIfAborted();
       const audio = await decodeAudio(file, { expectedSeconds, signal });
+      signal.throwIfAborted();
       setBusy(s.measuring);
       const buffers = audio.channels.map((channel) => channel.buffer as ArrayBuffer);
       const peaks = await worker.run((api) => api.measureFile(transfer(audio, buffers)), signal);
+      signal.throwIfAborted();
       setLoaded({ name: file.name, peaks });
     } catch (caught) {
-      if (!isAbortError(caught)) setError(caught);
+      if (!signal.aborted && !isAbortError(caught)) setError(caught);
     } finally {
-      if (job.current === controller) setBusy(null);
+      if (job.current === controller) {
+        job.current = null;
+        setBusy(null);
+      }
     }
   }
 
@@ -119,10 +125,29 @@ export default function AudioWaveformImage() {
     void load(file);
   }
 
-  function trySample() {
+  async function trySample() {
     job.current?.abort();
+    const controller = new AbortController();
+    job.current = controller;
+    const { signal } = controller;
     setError(null);
-    setLoaded({ name: s.sampleName, peaks: measureFile(sampleAudio()) });
+    setBusy(s.measuring);
+    try {
+      const { sampleAudio } = await import('./sample');
+      signal.throwIfAborted();
+      const audio = sampleAudio();
+      const buffers = audio.channels.map((channel) => channel.buffer as ArrayBuffer);
+      const peaks = await worker.run((api) => api.measureFile(transfer(audio, buffers)), signal);
+      signal.throwIfAborted();
+      setLoaded({ name: s.sampleName, peaks });
+    } catch (caught) {
+      if (!signal.aborted && !isAbortError(caught)) setError(caught);
+    } finally {
+      if (job.current === controller) {
+        job.current = null;
+        setBusy(null);
+      }
+    }
   }
 
   async function download() {
@@ -210,7 +235,11 @@ export default function AudioWaveformImage() {
                 icon={<AudioLines aria-hidden="true" />}
                 title={s.emptyTitle}
                 actions={
-                  <Button icon={<Sparkles aria-hidden="true" />} onClick={trySample}>
+                  <Button
+                    icon={<Sparkles aria-hidden="true" />}
+                    disabled={busy !== null}
+                    onClick={() => void trySample()}
+                  >
                     {s.trySample}
                   </Button>
                 }

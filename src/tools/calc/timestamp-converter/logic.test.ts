@@ -71,6 +71,20 @@ describe('parseInstant', () => {
     expect(parseInstant('99999999999999').source).toBe('milliseconds');
     expect(new Date(parseInstant('99999999999').ms).getUTCFullYear()).toBe(5138);
   });
+
+  it('normalizes space-separated ISO timestamps across browsers', () => {
+    const localTime = new Date(2025, 2, 15, 14, 30, 0).getTime();
+    expect(parseInstant('2025-03-15 14:30:00')).toEqual({ ms: localTime, source: 'date-local' });
+    expect(parseInstant('2025-03-15 14:30:00Z')).toEqual({
+      ms: Date.UTC(2025, 2, 15, 14, 30, 0),
+      source: 'date',
+    });
+  });
+
+  it('rejects overly long numeric strings before calling BigInt', () => {
+    expect(() => parseInstant('9'.repeat(1000))).toThrow(ToolError);
+    expect(() => parseInstant(`-${'1'.repeat(1000)}`)).toThrow(/outside the range/);
+  });
 });
 
 describe('formatting', () => {

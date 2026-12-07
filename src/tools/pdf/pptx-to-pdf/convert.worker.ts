@@ -1,6 +1,6 @@
 import { loadVendorFont } from '@/engines/pdf-compose';
 import type { ImageFormat } from '@/engines/pptx-slides';
-import { maxCanvasPixels, releaseCanvas } from '@/lib/files';
+import { MAX_CANVAS_SIDE, maxCanvasPixels, releaseCanvas } from '@/lib/files';
 import { exposeWorker, transfer } from '@/lib/worker';
 import { convertPresentation, type Conversion } from './logic';
 import type { Options } from './options';
@@ -22,7 +22,12 @@ const MAX_PIXELS = 24_000_000;
  */
 async function toPng(bytes: Uint8Array, format: ImageFormat): Promise<Uint8Array | null> {
   const mime = MIME[format];
-  if (!mime || typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
+  if (
+    !mime ||
+    typeof createImageBitmap !== 'function' ||
+    typeof OffscreenCanvas !== 'function' ||
+    typeof OffscreenCanvas.prototype.convertToBlob !== 'function'
+  ) {
     return null;
   }
   const bitmap = await createImageBitmap(
@@ -31,13 +36,23 @@ async function toPng(bytes: Uint8Array, format: ImageFormat): Promise<Uint8Array
   let canvas: OffscreenCanvas | null = null;
   try {
     const maxPixels = Math.min(MAX_PIXELS, maxCanvasPixels());
-    if (bitmap.width * bitmap.height > maxPixels || bitmap.width === 0) return null;
+    if (
+      bitmap.width === 0 ||
+      bitmap.height === 0 ||
+      bitmap.width > MAX_CANVAS_SIDE ||
+      bitmap.height > MAX_CANVAS_SIDE ||
+      bitmap.width * bitmap.height > maxPixels
+    ) {
+      return null;
+    }
     canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d');
     if (!context) return null;
     context.drawImage(bitmap, 0, 0);
     const blob = await canvas.convertToBlob({ type: 'image/png' });
-    return blob.type === 'image/png' ? new Uint8Array(await blob.arrayBuffer()) : null;
+    return blob.size > 0 && blob.type === 'image/png'
+      ? new Uint8Array(await blob.arrayBuffer())
+      : null;
   } finally {
     releaseCanvas(canvas);
     bitmap.close();

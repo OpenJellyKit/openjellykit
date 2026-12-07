@@ -82,6 +82,8 @@ export async function clipPoster(
     canvas = new OffscreenCanvas(transform.width, transform.height);
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) return null;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
     context.setTransform(...transform.matrix);
     context.drawImage(frame, 0, 0, transform.dw, transform.dh);
     return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });

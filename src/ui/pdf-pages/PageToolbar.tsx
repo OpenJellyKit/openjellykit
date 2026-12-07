@@ -260,8 +260,12 @@ export function ActionBar({ desk, features, hideRemoved, announce }: BarProps) {
     if (pdf && model) {
       try {
         const page = await pdf.getPage(model.pageIndex + 1);
-        const { width, height } = page.getViewport({ scale: 1 });
-        base = { width, height };
+        try {
+          const { width, height } = page.getViewport({ scale: 1 });
+          base = { width, height };
+        } finally {
+          page.cleanup();
+        }
       } catch {
         // A page that cannot be read still has the size of its file's first page.
       }

@@ -1,6 +1,51 @@
+import { ToolError } from '@/lib/errors';
+import { s } from './strings';
+
 /** An sRGB color with channels and alpha from 0 to 1. */
 export type Srgba = { r: number; g: number; b: number; alpha: number };
 export type Srgb = { r: number; g: number; b: number };
+
+const clamp01 = (value: number) => (value > 0 ? (value < 1 ? value : 1) : 0);
+
+/** Longer than any real CSS color, short enough that parsing it is instant. */
+const MAX_LENGTH = 200;
+
+/**
+ * Parses a hex color (`#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa`, with or without `#`) into sRGB.
+ * Throws a ToolError for empty, over-long, or non-hex input without pulling in the full CSS parser.
+ */
+export function parseHexColor(input: string): Srgba {
+  const text = input.trim();
+  if (!text) throw new ToolError(s.empty);
+  if (text.length > MAX_LENGTH) throw new ToolError(s.tooLong);
+  const hex = text.startsWith('#') ? text.slice(1) : text;
+  if (!/^[0-9a-f]+$/i.test(hex)) {
+    throw new ToolError(s.notAColor(text), { detail: s.examples });
+  }
+  if (hex.length === 3 || hex.length === 4) {
+    const r = Number.parseInt(hex[0]!, 16) / 15;
+    const g = Number.parseInt(hex[1]!, 16) / 15;
+    const b = Number.parseInt(hex[2]!, 16) / 15;
+    const alpha = hex.length === 4 ? Number.parseInt(hex[3]!, 16) / 15 : 1;
+    return { r, g, b, alpha };
+  }
+  if (hex.length === 6 || hex.length === 8) {
+    const r = Number.parseInt(hex.slice(0, 2), 16) / 255;
+    const g = Number.parseInt(hex.slice(2, 4), 16) / 255;
+    const b = Number.parseInt(hex.slice(4, 6), 16) / 255;
+    const alpha = hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1;
+    return { r, g, b, alpha };
+  }
+  throw new ToolError(s.notAColor(text), { detail: s.examples });
+}
+
+/** Lower-case `#rrggbb`, alpha dropped. */
+export function toHex(color: Srgb): string {
+  const r = Math.round(clamp01(Number.isFinite(color.r) ? color.r : 0) * 255);
+  const g = Math.round(clamp01(Number.isFinite(color.g) ? color.g : 0) * 255);
+  const b = Math.round(clamp01(Number.isFinite(color.b) ? color.b : 0) * 255);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
 
 /** Lays a translucent color over an opaque backdrop, as a browser paints it in sRGB. */
 export function composite(top: Srgba, backdrop: Srgb): Srgb {

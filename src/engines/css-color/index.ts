@@ -12,12 +12,15 @@
  * registers only the spaces of CSS Color 4, which is what this engine reads;
  * the functions come from `culori/fn`, which registers nothing.
  */
-export { fromOklch, parseCssColor, toHex, toOklchParts } from './parse';
+export { fromOklch, toOklchParts } from './oklch';
+export { parseCssColor } from './parse';
 export {
   composite,
   contrastRatio,
+  parseHexColor,
   readableOn,
   relativeLuminance,
+  toHex,
   type Srgb,
   type Srgba,
 } from './srgb';

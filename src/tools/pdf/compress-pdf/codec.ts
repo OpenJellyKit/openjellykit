@@ -1,6 +1,6 @@
 import type { ImageCodec, RgbaImage } from '@/engines/pdf-recompress';
 import { ToolError } from '@/lib/errors';
-import { assertCanvasTrustworthy } from '@/lib/files';
+import { assertCanvasTrustworthy, releaseCanvas } from '@/lib/files';
 import { s } from './strings';
 
 /*
@@ -42,16 +42,16 @@ export const canvasCodec: ImageCodec = {
     // Fingerprinting protection hands back noise for canvas pixels: refuse, so the image is kept.
     assertCanvasTrustworthy();
     const bitmap = await bitmapOf(bytes);
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    let canvas: OffscreenCanvas | null = null;
     try {
+      canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const context = context2d(canvas);
       context.drawImage(bitmap, 0, 0);
       const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
       return { width: bitmap.width, height: bitmap.height, data };
     } finally {
       bitmap.close();
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
     }
   },
 
@@ -62,11 +62,10 @@ export const canvasCodec: ImageCodec = {
       const pixels = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
       context2d(canvas).putImageData(pixels, 0, 0);
       const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
-      if (blob.type !== 'image/jpeg') throw new ToolError(s.noBackgroundCanvas);
+      if (blob.size === 0 || blob.type !== 'image/jpeg') throw new ToolError(s.noBackgroundCanvas);
       return new Uint8Array(await blob.arrayBuffer());
     } finally {
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
     }
   },
 };

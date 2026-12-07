@@ -1,7 +1,7 @@
 'use client';
 
-import { Download, ImageUp, RotateCcw, X } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { Download, ImageUp, RotateCcw } from 'lucide-react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { downloadBlob } from '@/lib/download';
 import { isAbortError, ToolError } from '@/lib/errors';
 import type { Fields, FieldValues } from '@/lib/fields';
@@ -18,25 +18,24 @@ import { useEncodeTypes } from '@/ui/image-formats';
 import {
   Button,
   CopyButton,
-  Dropzone,
-  EmptyState,
   DownloadButton,
+  EmptyState,
   ErrorNotice,
   FieldsForm,
-  FileName,
   IconButton,
   LazyResultBar,
-  StandingResult,
   Notice,
   Pane,
-  preloadResultBar,
+  StandingResult,
   toast,
   ToolLayout,
   useFieldValues,
-  useInputLimits,
+  useToolFileTarget,
   useToolRuntime,
   type SaveAlternative,
 } from '@/ui';
+
+const VisualSourceControl = lazy(() => import('./VisualSourceControl'));
 
 export type CanvasSize = { width: number; height: number };
 
@@ -175,15 +174,28 @@ export function VisualShell<F extends Fields>({
   // Asked only where a format some browsers cannot write is on offer.
   const writable = useEncodeTypes(canvas?.formats?.includes('webp') ?? false);
   const runtime = useToolRuntime();
-  const { checkFile, warnFile } = useInputLimits();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
   const [sourceName, setSourceName] = useState('');
+  const [sourceReady, setSourceReady] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   // Said of the source image, so it goes when the image does.
   const [warning, setWarning] = useState<string | null>(null);
   // Counts finished paintings. The result bar makes the picture's file anew for each.
   const [painted, setPainted] = useState(0);
+
+  const sourceAccept = source?.accept ?? runtime?.files?.accept ?? ['image/*'];
+  // Register immediately while VisualSourceControl's chunk loads so FileLauncher / #handoff=
+  // delivery never misses a source-capable VisualShell tool on a cold cache.
+  useToolFileTarget({
+    accept: sourceAccept,
+    multiple: false,
+    disabled: !source || !canvas || Boolean(bitmap) || sourceReady,
+    receive: ([file]) => {
+      if (file) setPendingFile(file);
+    },
+  });
 
   const needsSource = Boolean(canvas && source && source.required !== false);
   const waitingForSource = needsSource && !bitmap;
@@ -253,47 +265,7 @@ export function VisualShell<F extends Fields>({
     if (failure) releaseCanvas(canvasRef.current);
   }, [failure]);
 
-  const loadAbort = useRef<AbortController | null>(null);
-
   useEffect(() => () => bitmap?.close(), [bitmap]);
-  useEffect(
-    () => () => {
-      loadAbort.current?.abort();
-      loadAbort.current = null;
-    },
-    [],
-  );
-
-  async function loadSource(file: File | undefined) {
-    if (!file) return;
-    // Decided from the size alone: a file over the tool's limit is never decoded.
-    const tooLarge = checkFile(file);
-    if (tooLarge) {
-      setFailure({ error: tooLarge });
-      return;
-    }
-    loadAbort.current?.abort();
-    const controller = new AbortController();
-    loadAbort.current = controller;
-    try {
-      const decode = source?.decode ?? (await import('@/lib/files')).decodeImage;
-      const decoded = await decode(file, { signal: controller.signal });
-      if (controller.signal.aborted) {
-        decoded.close();
-        return;
-      }
-      setBitmap(decoded);
-      setSourceName(file.name);
-      setWarning(warnFile(file));
-      setFailure(null);
-      // An image is in: a result is likely, so the bar that will hold it is fetched now.
-      preloadResultBar();
-    } catch (error) {
-      if (!controller.signal.aborted && !isAbortError(error)) setFailure({ error });
-    } finally {
-      if (loadAbort.current === controller) loadAbort.current = null;
-    }
-  }
 
   function baseName(): string {
     const name =
@@ -352,37 +324,36 @@ export function VisualShell<F extends Fields>({
     <ToolLayout className="lg:grid lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:items-start">
       <div className="flex min-w-0 flex-col gap-4 max-lg:order-2">
         {source && canvas ? (
-          bitmap ? (
-            <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
-              <ImageUp aria-hidden="true" className="size-4 shrink-0 text-ink-faint" />
-              <div className="min-w-0 flex-1">
-                <FileName name={sourceName} className="text-sm font-medium text-ink" />
-                <p className="font-mono text-xs text-ink-faint tabular">
-                  {s.pixels(bitmap.width, bitmap.height)}
-                </p>
-              </div>
-              <IconButton
-                label={s.removeImage}
-                icon={<X aria-hidden="true" />}
-                onClick={() => {
-                  loadAbort.current?.abort();
-                  loadAbort.current = null;
-                  setBitmap(null);
-                  setSourceName('');
-                  setWarning(null);
-                }}
+          <Suspense
+            fallback={
+              <div
+                aria-hidden="true"
+                className="min-h-12 rounded-xl border-[1.5px] border-dashed border-field bg-surface"
               />
-            </div>
-          ) : (
-            <Dropzone
-              accept={source.accept ?? runtime?.files?.accept ?? ['image/*']}
-              multiple={false}
-              compact
-              title={source.title ?? s.chooseImage}
-              hint={source.hint}
-              onFiles={([file]) => void loadSource(file)}
+            }
+          >
+            <VisualSourceControl
+              source={source}
+              accept={sourceAccept}
+              bitmap={bitmap}
+              sourceName={sourceName}
+              pendingFile={pendingFile}
+              onPendingConsumed={() => setPendingFile(null)}
+              onReady={setSourceReady}
+              onLoaded={(decoded, name, nextWarning) => {
+                setBitmap(decoded);
+                setSourceName(name);
+                setWarning(nextWarning);
+                setFailure(null);
+              }}
+              onClear={() => {
+                setBitmap(null);
+                setSourceName('');
+                setWarning(null);
+              }}
+              onFailure={(error) => setFailure({ error })}
             />
-          )
+          </Suspense>
         ) : null}
 
         <Pane

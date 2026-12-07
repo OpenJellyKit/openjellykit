@@ -1,7 +1,7 @@
 'use client';
 
 import { ClipboardPaste, Eraser, FileIcon, ScanSearch, Sparkles, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { readClipboardText } from '@/lib/clipboard';
 import type { ToolError } from '@/lib/errors';
 import type { Fields, FieldValues } from '@/lib/fields';
@@ -149,6 +149,16 @@ export function InspectorShell<F extends Fields = NoFields>({
   const [progress, setProgress] = useState<{ fraction: number | null; label?: string } | null>(
     null,
   );
+  const inputTicket = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      inputTicket.current += 1;
+    };
+  }, []);
 
   const hasInput = Boolean(file) || text.length > 0;
   // "Try again" bumps this, so the same input and options are inspected once more.
@@ -203,6 +213,7 @@ export function InspectorShell<F extends Fields = NoFields>({
 
   /** Takes new text unless it is over the tool's limit, and says so when it is. */
   function takeText(next: string) {
+    inputTicket.current += 1;
     const tooLarge = checkText(next);
     setRefusal(tooLarge);
     if (tooLarge) return;
@@ -217,6 +228,7 @@ export function InspectorShell<F extends Fields = NoFields>({
 
   /** Takes a file unless it is over the tool's limit. Decided from its size alone. */
   function takeFile(next: File) {
+    inputTicket.current += 1;
     const tooLarge = checkFile(next);
     setRefusal(tooLarge);
     if (tooLarge) return;
@@ -227,7 +239,9 @@ export function InspectorShell<F extends Fields = NoFields>({
   }
 
   async function paste() {
+    const ticket = (inputTicket.current += 1);
     const clip = await readClipboardText();
+    if (!mounted.current || inputTicket.current !== ticket) return;
     if (clip === null) toast(s.pasteBlocked);
     else takeText(clip);
   }
@@ -317,6 +331,7 @@ export function InspectorShell<F extends Fields = NoFields>({
                   label={s.removeFile(file.name)}
                   icon={<X aria-hidden="true" />}
                   onClick={() => {
+                    inputTicket.current += 1;
                     setFile(null);
                     setRefusal(null);
                     setWarning(null);

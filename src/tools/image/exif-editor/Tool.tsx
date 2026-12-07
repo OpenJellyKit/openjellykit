@@ -1,7 +1,7 @@
 'use client';
 
 import { ImageIcon, RotateCcw, Sparkles, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { encodeCanvas, releaseCanvas } from '@/engines/image-canvas';
 import { ToolError } from '@/lib/errors';
 import { bytesToBlob, context2d, createCanvas, readBytes } from '@/lib/files';
@@ -138,10 +138,19 @@ export default function ExifEditor() {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [busy, setBusy] = useState(false);
   const preview = useObjectUrl(photo?.file);
+  const latest = useRef(0);
 
-  async function take(name: string, file: Blob, bytes: Uint8Array) {
+  useEffect(
+    () => () => {
+      latest.current += 1;
+    },
+    [],
+  );
+
+  async function take(name: string, file: Blob, bytes: Uint8Array, turn: number) {
     try {
       const info = await openJpeg(bytes);
+      if (turn !== latest.current) return;
       setPhoto({ name, file, bytes, info });
       setEdited(info.fields);
       setRemoved(new Set());
@@ -149,6 +158,7 @@ export default function ExifEditor() {
       setProblem(null);
       setSaved(null);
     } catch (error) {
+      if (turn !== latest.current) return;
       setPhoto(null);
       setEdited(null);
       setSaved(null);
@@ -159,27 +169,44 @@ export default function ExifEditor() {
   async function open(files: File[]) {
     const file = files[0];
     if (!file) return;
+    const turn = (latest.current += 1);
+    setBusy(false);
     const tooLarge = checkFile(file);
     if (tooLarge) {
       setProblem(tooLarge);
       return;
     }
-    await take(file.name, file, await readBytes(file));
+    try {
+      const bytes = await readBytes(file);
+      if (turn !== latest.current) return;
+      await take(file.name, file, bytes, turn);
+    } catch (error) {
+      if (turn !== latest.current) return;
+      setPhoto(null);
+      setEdited(null);
+      setSaved(null);
+      setProblem(error);
+    }
   }
 
   async function loadSample() {
+    const turn = (latest.current += 1);
     setBusy(true);
     try {
       const bytes = await makeSample();
-      await take(s.sampleName, bytesToBlob(bytes, 'image/jpeg'), bytes);
+      if (turn !== latest.current) return;
+      await take(s.sampleName, bytesToBlob(bytes, 'image/jpeg'), bytes, turn);
     } catch (error) {
+      if (turn !== latest.current) return;
       setProblem(error);
     } finally {
-      setBusy(false);
+      if (turn === latest.current) setBusy(false);
     }
   }
 
   function close() {
+    latest.current += 1;
+    setBusy(false);
     setPhoto(null);
     setEdited(null);
     setSaved(null);
@@ -205,6 +232,8 @@ export default function ExifEditor() {
 
   function undo() {
     if (!photo) return;
+    latest.current += 1;
+    setBusy(false);
     setEdited(photo.info.fields);
     setRemoved(new Set());
     setRemoveAll(false);
@@ -214,6 +243,7 @@ export default function ExifEditor() {
 
   async function save() {
     if (!photo || !edited) return;
+    const turn = (latest.current += 1);
     setBusy(true);
     setProblem(null);
     setSaved(null);
@@ -226,6 +256,7 @@ export default function ExifEditor() {
           ? { mode: 'remove-all', keepOrientation: values.keepOrientation }
           : { mode: 'edit', changes },
       );
+      if (turn !== latest.current) return;
       const counts = countChanges(changes);
       const notes = [s.exifSizeChange(photo.info.exifBytes, out.exifBytes)];
       if (out.thumbnailDropped) notes.push(s.thumbnailDropped);
@@ -240,9 +271,10 @@ export default function ExifEditor() {
         notes,
       });
     } catch (error) {
+      if (turn !== latest.current) return;
       setProblem(error);
     } finally {
-      setBusy(false);
+      if (turn === latest.current) setBusy(false);
     }
   }
 

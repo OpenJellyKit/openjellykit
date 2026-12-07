@@ -18,8 +18,14 @@ function tableRows(table: Element): Element[] {
   const sections: Record<string, Element[]> = { THEAD: [], TBODY: [], TFOOT: [] };
   for (const child of childElements(table)) {
     if (child.tagName === 'TR') sections.TBODY?.push(child);
-    else if (child.tagName in sections)
-      sections[child.tagName]?.push(...childElements(child).filter((row) => row.tagName === 'TR'));
+    else if (child.tagName in sections) {
+      const target = sections[child.tagName];
+      if (target) {
+        for (const row of childElements(child)) {
+          if (row.tagName === 'TR') target.push(row);
+        }
+      }
+    }
   }
   return [...(sections.THEAD ?? []), ...(sections.TBODY ?? []), ...(sections.TFOOT ?? [])];
 }
@@ -44,7 +50,10 @@ function pipeTable(table: Element, cellToMarkdown: (html: string) => string): st
     }
     return cells;
   });
-  const width = Math.max(0, ...rows.map((row) => row.length));
+  let width = 0;
+  for (const row of rows) {
+    if (row.length > width) width = row.length;
+  }
   const [header, ...body] = rows;
   if (!header || width === 0) return '';
   const line = (cells: string[]) => `| ${cells.join(' | ')} |`;

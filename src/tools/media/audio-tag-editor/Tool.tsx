@@ -3,7 +3,7 @@
 import { FileAudio, ImageOff, RotateCcw, Save, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { downloadBlob } from '@/lib/download';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import {
   Button,
   Dropzone,
@@ -78,8 +78,9 @@ const TEXT_FIELDS: { key: Exclude<keyof TagFields, 'comment'>; label: string; hi
 
 /** A cover for the sample, drawn here so that no image file ships with the tool. */
 async function sampleCover(): Promise<Cover | null> {
+  let canvas: ReturnType<typeof createCanvas> | null = null;
   try {
-    const canvas = createCanvas(400, 400);
+    canvas = createCanvas(400, 400);
     const context = context2d(canvas);
     const sky = context.createLinearGradient(0, 0, 0, 400);
     sky.addColorStop(0, '#1d3557');
@@ -97,6 +98,8 @@ async function sampleCover(): Promise<Cover | null> {
   } catch {
     // The sample still shows every tag without its picture.
     return null;
+  } finally {
+    releaseCanvas(canvas);
   }
 }
 

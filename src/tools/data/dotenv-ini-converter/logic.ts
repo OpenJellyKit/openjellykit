@@ -212,12 +212,12 @@ export function parseIni(text: string, types: boolean): Parsed {
       }
       return;
     }
-    const match = /^([^=:]+?)\s*[=:]\s*(.*)$/.exec(line);
+    const sep = line.search(/[=:]/);
     let key: string;
     let value: Scalar;
-    if (match) {
-      key = (match[1] ?? '').trim();
-      const text = iniValue(match[2] ?? '');
+    if (sep > 0) {
+      key = line.slice(0, sep).trim();
+      const text = iniValue(line.slice(sep + 1).trimStart());
       value = types ? typeValue(text) : text;
     } else if (!/\s/.test(line)) {
       // A bare name, as MySQL writes skip-networking, switches something on.

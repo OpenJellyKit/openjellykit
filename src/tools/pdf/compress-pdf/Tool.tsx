@@ -103,6 +103,7 @@ async function drawPages(
   // pdf.js may hand its copy to its own worker, so give it one of its own.
   const pdf = await openPdf(data.slice());
   try {
+    signal.throwIfAborted();
     const pages: PageImage[] = [];
     for (let number = 1; number <= pdf.numPages; number += 1) {
       signal.throwIfAborted();
@@ -111,11 +112,13 @@ async function drawPages(
         label: s.drawingPage(number, pdf.numPages),
       });
       const page = await pdf.getPage(number);
-      const canvas = document.createElement('canvas');
+      let canvas: HTMLCanvasElement | null = null;
       try {
+        signal.throwIfAborted();
         const base = page.getViewport({ scale: 1 });
         const size = flattenPixels(number, base.width, base.height, plan.dpi);
         const viewport = page.getViewport({ scale: size.width / base.width });
+        canvas = document.createElement('canvas');
         canvas.width = size.width;
         canvas.height = size.height;
         const context = canvas.getContext('2d');
@@ -137,10 +140,12 @@ async function drawPages(
         signal.throwIfAborted();
         const blob = await canvasToBlob(canvas, 'image/jpeg', plan.quality);
         signal.throwIfAborted();
+        const jpeg = new Uint8Array(await blob.arrayBuffer());
+        signal.throwIfAborted();
         pages.push({
           width: base.width,
           height: base.height,
-          jpeg: new Uint8Array(await blob.arrayBuffer()),
+          jpeg,
         });
       } finally {
         page.cleanup();

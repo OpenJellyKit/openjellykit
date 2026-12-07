@@ -9,7 +9,7 @@ export type Unit = 'px' | 'rem' | 'em';
 /** Most values the list converts at once; the field's length cap keeps it near this anyway. */
 export const MAX_LIST = 500;
 
-const TOKEN = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|rem|em)?$/i;
+const TOKEN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(px|rem|em)?$/i;
 
 export type Converted = { px: number; rem: number; em: number };
 

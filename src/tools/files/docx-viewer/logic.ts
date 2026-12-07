@@ -407,10 +407,10 @@ export function absurdSize(value: string): boolean {
   const lengths = value
     .replace(/url\([^)]*\)|"[^"]*"|'[^']*'|#[0-9a-f]+/gi, ' ')
     .matchAll(
-      /(-?\d*\.?\d+(?:e[+-]?\d+)?)(?:px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)/gi,
+      /(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)?/gi,
     );
-  for (const [, number] of lengths) {
-    if (Math.abs(Number(number)) > ABSURD_LENGTH) return true;
+  for (const [, number, unit] of lengths) {
+    if (unit && Math.abs(Number(number)) > ABSURD_LENGTH) return true;
   }
   return false;
 }

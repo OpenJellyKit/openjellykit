@@ -29,7 +29,6 @@ import {
   type ReactNode,
 } from 'react';
 import { renderMarkdown } from '@/engines/markdown';
-import type { ToolError } from '@/lib/errors';
 import { readClipboardText } from '@/lib/clipboard';
 import { readText } from '@/lib/files';
 import { lineCount } from '@/lib/text';
@@ -88,10 +87,20 @@ export default function MarkdownEditor() {
   const runtime = useToolRuntime();
   const [text, setText] = useState('');
   const [saved, setSaved] = useState('');
-  const [refusal, setRefusal] = useState<ToolError | null>(null);
+  const [refusal, setRefusal] = useState<unknown>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pendingSelection = useRef<[number, number] | null>(null);
+  const inputTicket = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      inputTicket.current += 1;
+    };
+  }, []);
 
   const showEditor = values.view !== 'preview';
   const showPreview = values.view !== 'write';
@@ -127,6 +136,7 @@ export default function MarkdownEditor() {
   });
 
   function take(next: string): boolean {
+    inputTicket.current += 1;
     // Text is in: there will be something to save, so the bar is fetched now.
     if (next) preloadResultBar();
     const tooLarge = checkText(next);
@@ -157,15 +167,24 @@ export default function MarkdownEditor() {
   async function openFiles(files: readonly File[]) {
     const file = files[0];
     if (!file) return;
+    const ticket = (inputTicket.current += 1);
     const tooLarge = checkTextFile(file);
     setRefusal(tooLarge);
     if (tooLarge) return;
-    const content = await readText(file);
-    if (take(content)) setSaved(content);
+    try {
+      const content = await readText(file);
+      if (!mounted.current || inputTicket.current !== ticket) return;
+      if (take(content)) setSaved(content);
+    } catch (caught) {
+      if (!mounted.current || inputTicket.current !== ticket) return;
+      setRefusal(caught);
+    }
   }
 
   async function paste() {
+    const ticket = (inputTicket.current += 1);
     const content = await readClipboardText();
+    if (!mounted.current || inputTicket.current !== ticket) return;
     if (content === null) toast(s.pasteFailed, { tone: 'danger' });
     else take(content);
   }
@@ -230,6 +249,7 @@ export default function MarkdownEditor() {
             icon={<Eraser aria-hidden="true" />}
             disabled={!text}
             onClick={() => {
+              inputTicket.current += 1;
               setText('');
               setRefusal(null);
             }}

@@ -130,12 +130,15 @@ function tableRows(table: Element): Element[] {
   const ordered: Element[] = [];
   const sorted = [...sections].sort((a, b) => order(a) - order(b));
   for (const section of sorted) {
-    if (order(section) === 1 && rows.length > 0) ordered.push(...rows.splice(0));
+    if (order(section) === 1 && rows.length > 0) {
+      for (const row of rows) ordered.push(row);
+      rows.length = 0;
+    }
     for (const child of Array.from(section.children)) {
       if (child.tagName.toUpperCase() === 'TR') ordered.push(child);
     }
   }
-  ordered.push(...rows);
+  for (const row of rows) ordered.push(row);
   return ordered;
 }
 

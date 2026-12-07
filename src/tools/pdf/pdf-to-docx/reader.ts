@@ -10,11 +10,19 @@
  */
 import { toRuns } from '@/engines/pdf-text';
 import { ToolError } from '@/lib/errors';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import {
+  canvasToBlob,
+  context2d,
+  createCanvas,
+  MAX_CANVAS_SIDE,
+  maxCanvasPixels,
+  releaseCanvas,
+} from '@/lib/files';
 import { loadPdfJs, type PDFDocumentProxy, type PDFPageProxy } from '@/lib/vendor/pdfjs';
 import { absoluteVendorUrl, vendorUrls } from '@/lib/vendor/urls';
 import {
   checkPageCount,
+  downsampleRgba,
   findImageDraws,
   fontStyle,
   isOpaque,
@@ -49,13 +57,20 @@ export type ReadResult = {
 type ObjectStore = PDFPageProxy['objs'];
 
 /** An object from a pdf.js store, waiting for it to arrive, but not forever. */
-function resolveObject(store: ObjectStore, id: string): Promise<unknown> {
+function resolveObject(store: ObjectStore, id: string, signal: AbortSignal): Promise<unknown> {
+  if (signal.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), OBJECT_WAIT_MS);
+    let settled = false;
     const done = (value: unknown) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
       resolve(value);
     };
+    const onAbort = () => done(null);
+    const timer = setTimeout(() => done(null), OBJECT_WAIT_MS);
+    signal.addEventListener('abort', onAbort, { once: true });
     store.get(id, done, () => done(null));
   });
 }
@@ -95,10 +110,12 @@ async function styleOf(
   page: PDFPageProxy,
   fontName: string,
   cache: Map<string, Style>,
+  signal: AbortSignal,
 ): Promise<Style> {
   const known = cache.get(fontName);
   if (known) return known;
-  const font = await resolveObject(page.commonObjs, fontName);
+  const font = await resolveObject(page.commonObjs, fontName, signal);
+  signal.throwIfAborted();
   const record = font !== null && typeof font === 'object' ? (font as Record<string, unknown>) : {};
   const style = fontStyle(record.name, {
     bold: record.bold,
@@ -119,15 +136,32 @@ async function encodeImage(raw: RawImage): Promise<EncodedImage | null> {
       typeof ImageBitmap !== 'undefined' &&
       raw.bitmap instanceof ImageBitmap
     ) {
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
       context.drawImage(raw.bitmap, 0, 0, size.width, size.height);
     } else {
       const rgba = rawToRgba(raw);
       if (!rgba) return null;
-      const full = createCanvas(raw.width, raw.height);
-      context2d(full).putImageData(new ImageData(rgba, raw.width, raw.height), 0, 0);
-      context.drawImage(full, 0, 0, size.width, size.height);
-      full.width = 0;
-      full.height = 0;
+      const fitsFullCanvas =
+        raw.width <= MAX_CANVAS_SIDE &&
+        raw.height <= MAX_CANVAS_SIDE &&
+        raw.width * raw.height <= maxCanvasPixels();
+      if (raw.width === size.width && raw.height === size.height) {
+        context.putImageData(new ImageData(rgba, raw.width, raw.height), 0, 0);
+      } else if (fitsFullCanvas) {
+        const full = createCanvas(raw.width, raw.height);
+        try {
+          context2d(full).putImageData(new ImageData(rgba, raw.width, raw.height), 0, 0);
+          context.imageSmoothingEnabled = true;
+          context.imageSmoothingQuality = 'high';
+          context.drawImage(full, 0, 0, size.width, size.height);
+        } finally {
+          releaseCanvas(full);
+        }
+      } else {
+        const downsampled = downsampleRgba(rgba, raw.width, raw.height, size.width, size.height);
+        context.putImageData(new ImageData(downsampled, size.width, size.height), 0, 0);
+      }
     }
     const opaque = isOpaque(context.getImageData(0, 0, size.width, size.height).data);
     const blob = opaque
@@ -138,8 +172,7 @@ async function encodeImage(raw: RawImage): Promise<EncodedImage | null> {
     // An image the browser cannot draw is left out and counted, not fatal.
     return null;
   } finally {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
   }
 }
 
@@ -173,70 +206,80 @@ export async function readPdf(
       signal.throwIfAborted();
       options.onPage(number - 1, pdf.numPages);
       const page = await pdf.getPage(number);
-      // The operator list loads the page's fonts (and decodes its images).
-      const list = await page.getOperatorList();
-      const content = await page.getTextContent();
-      const items = content.items.filter(
-        (item): item is typeof item & { str: string; fontName: string } =>
-          typeof item === 'object' &&
-          item !== null &&
-          'str' in item &&
-          typeof item.str === 'string',
-      );
-      // A page whose text runs sideways or upside down is turned to read level.
-      const turns = textQuarterTurns(items);
-      const level = levelMatrix(turns);
-      const plain = toRuns(turns === 0 ? items : transformItems(items, level));
-      const runs: StyledRun[] = [];
-      for (let index = 0; index < plain.length; index += 1) {
-        const run = plain[index];
-        const item = items[index];
-        if (!run || !item) continue;
-        const style =
-          typeof item.fontName === 'string'
-            ? await styleOf(page, item.fontName, styles)
-            : { bold: false, italic: false };
-        runs.push({ ...run, ...style });
-      }
-      const [viewLeft = 0, viewBottom = 0, viewRight = 612, viewTop = 792] = page.view;
-      const turned = transformBox(level, {
-        x0: viewLeft,
-        y0: viewBottom,
-        x1: viewRight,
-        y1: viewTop,
-      });
-      const { x0: left, y0: bottom, x1: right, y1: top } = turned;
-      const placed: PlacedImage[] = [];
-      if (options.images) {
-        const hasText = runs.some((run) => run.text.trim() !== '');
-        const pageArea = Math.abs((right - left) * (top - bottom));
-        for (const draw of findImageDraws(list.fnArray, list.argsArray, OPS)) {
+      try {
+        signal.throwIfAborted();
+        // The operator list loads the page's fonts (and decodes its images).
+        const list = await page.getOperatorList();
+        signal.throwIfAborted();
+        const content = await page.getTextContent();
+        signal.throwIfAborted();
+        const items = content.items.filter(
+          (item): item is typeof item & { str: string; fontName: string } =>
+            typeof item === 'object' &&
+            item !== null &&
+            'str' in item &&
+            typeof item.str === 'string',
+        );
+        // A page whose text runs sideways or upside down is turned to read level.
+        const turns = textQuarterTurns(items);
+        const level = levelMatrix(turns);
+        const plain = toRuns(turns === 0 ? items : transformItems(items, level));
+        const runs: StyledRun[] = [];
+        for (let index = 0; index < plain.length; index += 1) {
           signal.throwIfAborted();
-          const box = transformBox(level, draw.box);
-          if (!keepImage(box, pageArea, hasText)) continue;
-          if (images.length >= MAX_IMAGES || imageBytes >= MAX_IMAGE_BYTES) {
-            skippedImages += 1;
-            continue;
-          }
-          const raw =
-            draw.kind === 'inline'
-              ? draw.image
-              : await resolveObject(
-                  draw.id.startsWith('g_') ? page.commonObjs : page.objs,
-                  draw.id,
-                );
-          const encoded = isRawImage(raw) ? await encodeImage(raw) : null;
-          if (!encoded) {
-            skippedImages += 1;
-            continue;
-          }
-          imageBytes += encoded.data.byteLength;
-          placed.push({ index: images.length, ...box });
-          images.push(encoded);
+          const run = plain[index];
+          const item = items[index];
+          if (!run || !item) continue;
+          const style =
+            typeof item.fontName === 'string'
+              ? await styleOf(page, item.fontName, styles, signal)
+              : { bold: false, italic: false };
+          runs.push({ ...run, ...style });
         }
+        const [viewLeft = 0, viewBottom = 0, viewRight = 612, viewTop = 792] = page.view;
+        const turned = transformBox(level, {
+          x0: viewLeft,
+          y0: viewBottom,
+          x1: viewRight,
+          y1: viewTop,
+        });
+        const { x0: left, y0: bottom, x1: right, y1: top } = turned;
+        const placed: PlacedImage[] = [];
+        if (options.images) {
+          const hasText = runs.some((run) => run.text.trim() !== '');
+          const pageArea = Math.abs((right - left) * (top - bottom));
+          for (const draw of findImageDraws(list.fnArray, list.argsArray, OPS)) {
+            signal.throwIfAborted();
+            const box = transformBox(level, draw.box);
+            if (!keepImage(box, pageArea, hasText)) continue;
+            if (images.length >= MAX_IMAGES || imageBytes >= MAX_IMAGE_BYTES) {
+              skippedImages += 1;
+              continue;
+            }
+            const raw =
+              draw.kind === 'inline'
+                ? draw.image
+                : await resolveObject(
+                    draw.id.startsWith('g_') ? page.commonObjs : page.objs,
+                    draw.id,
+                    signal,
+                  );
+            signal.throwIfAborted();
+            const encoded = isRawImage(raw) ? await encodeImage(raw) : null;
+            signal.throwIfAborted();
+            if (!encoded) {
+              skippedImages += 1;
+              continue;
+            }
+            imageBytes += encoded.data.byteLength;
+            placed.push({ index: images.length, ...box });
+            images.push(encoded);
+          }
+        }
+        pages.push({ number, view: [left, bottom, right, top], runs, images: placed });
+      } finally {
+        page.cleanup();
       }
-      pages.push({ number, view: [left, bottom, right, top], runs, images: placed });
-      page.cleanup();
     }
     signal.throwIfAborted();
     return { title, pages, images, skippedImages };

@@ -367,6 +367,14 @@ describe('numbers: hostile input', () => {
     expect(formatDecimal(dec(`-0.${'0'.repeat(1000)}`))).toBe('0');
     expect(performance.now() - started).toBeLessThan(2000);
   });
+
+  it('skips decimals whose fractional scale exceeds MAX_EXPONENT without hanging', () => {
+    const tiny = `0.${'0'.repeat(500_000)}1`;
+    const started = performance.now();
+    const result = extractNumbers(`1 ${tiny} 2`, { ...numberBase, order: 'ascending' });
+    expect(result.output).toBe('1\n2');
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
 });
 
 /*

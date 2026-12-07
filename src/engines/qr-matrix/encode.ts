@@ -1,4 +1,4 @@
-import { create } from 'qrcode';
+import { create } from 'qrcode/lib/core/qrcode';
 import { ToolError } from '@/lib/errors';
 import { formatNumber } from '@/lib/format';
 import { s } from './strings';

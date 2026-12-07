@@ -154,6 +154,7 @@ async function drawPage(
   pageNumber: number,
   signal: AbortSignal,
 ): Promise<{ png: Uint8Array; size: ImageSize; view: PageView }> {
+  signal.throwIfAborted();
   const base = page.getViewport({ scale: 1 });
   const plan = renderPlan(base.width, base.height, pageNumber);
   const viewport = page.getViewport({ scale: plan.scale });
@@ -177,7 +178,11 @@ async function drawPage(
     } finally {
       signal.removeEventListener('abort', cancel);
     }
-    const png = await readBytes(await canvasToBlob(canvas, 'image/png'));
+    signal.throwIfAborted();
+    const blob = await canvasToBlob(canvas, 'image/png');
+    signal.throwIfAborted();
+    const png = await readBytes(blob);
+    signal.throwIfAborted();
     return {
       png,
       size: { width: plan.width, height: plan.height },
@@ -220,7 +225,9 @@ async function makeSearchable(
       });
       const page = await pdf.getPage(number);
       try {
+        signal.throwIfAborted();
         const content = await page.getTextContent();
+        signal.throwIfAborted();
         characters.push(
           textLayerCharacters(content.items.map((item) => ('str' in item ? item.str : ''))),
         );
@@ -255,6 +262,7 @@ async function makeSearchable(
       });
       const page = await pdf.getPage(number);
       try {
+        signal.throwIfAborted();
         const drawn = await drawPage(page, number, signal);
         const reading = s.readingPage(number, done + 1, total);
         report({ fraction: overallProgress(done, total, 0), label: reading });

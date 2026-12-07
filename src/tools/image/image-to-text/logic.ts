@@ -105,6 +105,16 @@ export function createRecogniser<Image>(
   };
 }
 
+function trimTrailingHorizontalSpace(line: string): string {
+  let end = line.length;
+  while (end > 0) {
+    const ch = line.charCodeAt(end - 1);
+    if (ch !== 32 && ch !== 9) break;
+    end -= 1;
+  }
+  return end === line.length ? line : line.slice(0, end);
+}
+
 /**
  * Tidies raw recognised text: trims trailing spaces, collapses runs of blank
  * lines, and drops lines that are only stray marks. With `joinLines`, the
@@ -115,7 +125,7 @@ export function cleanText(raw: string, options: OcrOptions = { joinLines: false 
   const lines = raw
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((line) => line.replace(/[ \t]+$/g, '').replace(/[ \t]{2,}/g, ' '))
+    .map((line) => trimTrailingHorizontalSpace(line).replace(/[ \t]{2,}/g, ' '))
     // A line with no letter or digit is almost always noise from a border or smudge.
     .filter((line) => line === '' || /[\p{L}\p{N}]/u.test(line));
 

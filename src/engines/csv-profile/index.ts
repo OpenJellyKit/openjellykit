@@ -129,7 +129,7 @@ export type ColumnProfile = {
 };
 
 // Plain decimal and scientific notation, with an optional sign. "1,234" is not a number here.
-const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
+const NUMBER = /^[-+]?(\d+(?:\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
 const BOOLEAN = /^(true|false)$/i;
 const MISSING_TOKENS = new Set(['na', 'n/a', 'null', 'nan', 'none']);
 const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;

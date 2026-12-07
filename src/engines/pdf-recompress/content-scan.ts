@@ -59,7 +59,7 @@ function isRegular(byte: number | undefined): boolean {
   return byte !== undefined && !WHITESPACE[byte] && !DELIMITER[byte];
 }
 
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const NUMBER = /^[+-]?(\d+(?:\.\d*)?|\.\d+)$/;
 
 type Operand = number | { name: string } | null;
 

@@ -202,7 +202,7 @@ export function cleanCsv(input: string, options: Options): Cleaned {
     });
     output.push(names);
   }
-  output.push(...kept);
+  for (const row of kept) output.push(row);
 
   const columns = output[0]?.length ?? 0;
   const summary = [s.rowsWritten(kept.length, columns)];

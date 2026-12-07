@@ -1,4 +1,4 @@
-import { contrastRatio, parseCssColor } from '@/engines/css-color';
+import { contrastRatio, parseHexColor } from '@/engines/css-color';
 import { ToolError } from '@/lib/errors';
 import { code } from '@/lib/strings';
 import type { Options } from './options';
@@ -89,7 +89,7 @@ export function previewCss(options: Options): string {
 
 /** Contrast between thumb and track; WCAG 1.4.11 asks 3 : 1 of interface parts. */
 export function thumbContrast(options: Options): number {
-  return contrastRatio(parseCssColor(options.thumb), parseCssColor(options.track));
+  return contrastRatio(parseHexColor(options.thumb), parseHexColor(options.track));
 }
 
 /** Cuts a ratio to two decimals, as WCAG allows no rounding up: 2.999 shows as 2.99. */

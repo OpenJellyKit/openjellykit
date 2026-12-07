@@ -203,7 +203,7 @@ const QUOTED = [
   /„[^“”]{1,500}?[“”]/g,
 ];
 const SINGLE_QUOTED = /'[^']{1,500}?'(?![\p{L}\p{N}])/gu;
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const PATH = /(?:\b[A-Za-z]:)?(?:[\\/][^\s\\/'"`<>]+){2,}[\\/]?/g;
 const FILE_NAME = new RegExp(
   `[^\\s\\\\/:*?"'\`<>|()\\[\\]]+\\.(?:${FILE_EXTENSIONS.join('|')})(?![\\p{L}\\p{N}])`,

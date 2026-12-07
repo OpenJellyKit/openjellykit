@@ -8,7 +8,7 @@
 /** Significant digits kept in a result: every decimal with this many digits survives a round trip through a double. */
 export const PRECISION = 15;
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 /**
  * Reads one number as a person wrote it: digits with an optional sign, decimal point and

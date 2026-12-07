@@ -195,6 +195,8 @@ export class FramePainter {
       this.dispose();
       throw new ToolError(s.encodeFailed, { detail: s.encodeFailedDetail });
     }
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
     this.context = context;
   }
 

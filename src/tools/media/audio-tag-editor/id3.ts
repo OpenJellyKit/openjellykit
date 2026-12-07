@@ -393,15 +393,15 @@ function concat(parts: (Uint8Array | number[])[]): Uint8Array {
 }
 
 /** A run of strings in encoding 2 or 3 rewritten as encoding 1, terminators included. */
-function reencodeStrings(bytes: Uint8Array, from: number, count: number): number[] {
-  const out: number[] = [];
+function reencodeStrings(bytes: Uint8Array, from: number, count: number): Uint8Array {
+  const parts: (Uint8Array | number[])[] = [];
   let at = 0;
   for (let i = 0; i < count && at <= bytes.length; i++) {
     const { text, next } = readString(bytes, at, from);
-    out.push(...encodeUtf16(text), 0, 0);
+    parts.push(encodeUtf16(text), [0, 0]);
     at = next;
   }
-  return out;
+  return concat(parts);
 }
 
 /**
@@ -420,36 +420,30 @@ function convertBody24(id: string, data: Uint8Array): Converted {
     const values = readStrings(data.subarray(1), encoding);
     const joined =
       id === 'TXXX' ? [values[0] ?? '', values.slice(1).join('/')] : [values.join('/')];
-    const out: number[] = [1];
+    const parts: (Uint8Array | number[])[] = [[1]];
     joined.forEach((text, index) => {
-      if (index > 0) out.push(0, 0);
-      out.push(...encodeUtf16(text));
+      if (index > 0) parts.push([0, 0]);
+      parts.push(encodeUtf16(text));
     });
-    return { bytes: Uint8Array.from(out) };
+    return { bytes: concat(parts) };
   }
   if (id === 'COMM' || id === 'USLT' || id === 'USER') {
     const header = [1, data[1] ?? 0, data[2] ?? 0, data[3] ?? 0];
     if (id === 'USER') {
       return {
-        bytes: Uint8Array.from([...header, ...encodeUtf16(decodeText(data.subarray(4), encoding))]),
+        bytes: concat([header, encodeUtf16(decodeText(data.subarray(4), encoding))]),
       };
     }
     const description = readString(data, 4, encoding);
     const text = decodeText(data.subarray(description.next), encoding).replace(/\0+$/, '');
     return {
-      bytes: Uint8Array.from([
-        ...header,
-        ...encodeUtf16(description.text),
-        0,
-        0,
-        ...encodeUtf16(text),
-      ]),
+      bytes: concat([header, encodeUtf16(description.text), [0, 0], encodeUtf16(text)]),
     };
   }
   if (id === 'WXXX') {
     const description = readString(data, 1, encoding);
     return {
-      bytes: concat([[1, ...encodeUtf16(description.text), 0, 0], data.subarray(description.next)]),
+      bytes: concat([[1], encodeUtf16(description.text), [0, 0], data.subarray(description.next)]),
     };
   }
   if (id === 'APIC') {
@@ -460,7 +454,9 @@ function convertBody24(id: string, data: Uint8Array): Converted {
       bytes: concat([
         [1],
         data.subarray(1, mime.next),
-        [type, ...encodeUtf16(description.text), 0, 0],
+        [type],
+        encodeUtf16(description.text),
+        [0, 0],
         data.subarray(description.next),
       ]),
     };
@@ -499,7 +495,9 @@ function convertChapter(id: string, data: Uint8Array): Converted {
     const converted = convertFrame(frame, 4);
     if ('bytes' in converted) {
       parts.push(converted.bytes);
-      inside.push(...(converted.inside ?? []));
+      if (converted.inside) {
+        for (const item of converted.inside) inside.push(item);
+      }
     } else {
       inside.push({ id: frame.id, within, element: elementId, reason: converted.dropped });
     }
@@ -548,13 +546,18 @@ export function convertFrame(frame: RawFrame, version: Id3Version): Converted {
  * separated by terminators as IPLS keeps its pairs.
  */
 export function textFrame23(id: string, values: string[], encoding: 0 | 1): Uint8Array {
-  const body: number[] = [encoding];
+  const parts: (Uint8Array | number[])[] = [[encoding]];
   values.forEach((value, index) => {
-    if (index > 0) body.push(...(encoding === 1 ? [0, 0] : [0]));
-    if (encoding === 1) body.push(...encodeUtf16(value));
-    else for (let i = 0; i < value.length; i++) body.push(value.charCodeAt(i) & 0xff);
+    if (index > 0) parts.push(encoding === 1 ? [0, 0] : [0]);
+    if (encoding === 1) {
+      parts.push(encodeUtf16(value));
+    } else {
+      const bytes = new Uint8Array(value.length);
+      for (let i = 0; i < value.length; i++) bytes[i] = value.charCodeAt(i) & 0xff;
+      parts.push(bytes);
+    }
   });
-  return frameBytes(id, body);
+  return frameBytes(id, concat(parts));
 }
 
 /** The value a chapter's byte offset has when it is not used. */

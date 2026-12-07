@@ -283,6 +283,20 @@ describe('sharpen', () => {
       Array.from(sharpen(px(1, 1, [[9, 8, 7, 6]]), { amount: 500, radius: 50, threshold: 0 }).data),
     ).toEqual([9, 8, 7, 6]);
   });
+  it('produces zero halo along a sharp opaque-to-transparent edge', () => {
+    const cutout = px(
+      12,
+      1,
+      Array.from({ length: 12 }, (_, x) => (x < 6 ? [200, 100, 50, 255] : [0, 0, 0, 0])),
+    );
+    const out = sharpen(cutout, { amount: 200, radius: 2, threshold: 0 });
+    for (let x = 0; x < 6; x++) {
+      expect(rgbaAt(out, x, 0)).toEqual([200, 100, 50, 255]);
+    }
+    for (let x = 6; x < 12; x++) {
+      expect(rgbaAt(out, x, 0)).toEqual([0, 0, 0, 0]);
+    }
+  });
 });
 
 describe('sketch', () => {

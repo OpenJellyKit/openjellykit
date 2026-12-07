@@ -1,10 +1,10 @@
 'use client';
 
 import { Eraser, FileText, Sparkles } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { assertWritable, type LedgerDocument } from '@/engines/ledger-document';
 import type { Readout as ReadoutData } from '@/lib/readout';
-import type { ToolError } from '@/lib/errors';
+import { isAbortError, type ToolError } from '@/lib/errors';
 import { downloadBlob } from '@/lib/download';
 import { createWorkerClient } from '@/lib/worker';
 import {
@@ -63,6 +63,15 @@ export default function TimesheetToInvoice() {
   const [refusal, setRefusal] = useState<ToolError | null>(null);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState<unknown>(null);
+  const buildJob = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      buildJob.current?.abort();
+      buildJob.current = null;
+    },
+    [],
+  );
 
   const result = useMemo((): Outcome | null => {
     if (text.trim() === '') return null;
@@ -92,19 +101,28 @@ export default function TimesheetToInvoice() {
 
   async function downloadPdf() {
     if (!ready) return;
+    buildJob.current?.abort();
+    const controller = new AbortController();
+    buildJob.current = controller;
+    const { signal } = controller;
     setBuilding(true);
     setBuildError(null);
     try {
       const { doc, invoice } = ready;
-      const bytes = await worker.run((api) => api.build(doc));
+      const bytes = await worker.run((api) => api.build(doc), signal);
+      if (buildJob.current !== controller || signal.aborted) return;
       downloadBlob(
         new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }),
         `${fileStem(invoice, values)}.pdf`,
       );
     } catch (error) {
+      if (buildJob.current !== controller || signal.aborted || isAbortError(error)) return;
       setBuildError(error);
     } finally {
-      setBuilding(false);
+      if (buildJob.current === controller) {
+        buildJob.current = null;
+        setBuilding(false);
+      }
     }
   }
 

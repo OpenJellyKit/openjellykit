@@ -109,10 +109,15 @@ export default function ClipPathMaker() {
         draw: (context, values, { width, height, source }) => {
           // Computed first: a bad point list throws here and the shell shows the message.
           const shape = outline(values, width, height);
-          const paint = () =>
-            source
-              ? context.drawImage(source, 0, 0, width, height)
-              : drawSample(context, width, height);
+          const paint = () => {
+            if (source) {
+              context.imageSmoothingEnabled = true;
+              context.imageSmoothingQuality = 'high';
+              context.drawImage(source, 0, 0, width, height);
+            } else {
+              drawSample(context, width, height);
+            }
+          };
           if (values.outside === 'dimmed') {
             context.save();
             context.globalAlpha = 0.2;

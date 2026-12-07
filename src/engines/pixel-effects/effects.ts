@@ -1,4 +1,4 @@
-import { blurPlane } from './blur';
+import { blurPlane, blurPlaneFloat } from './blur';
 import { blankLike, clampNumber, LUMA, rowTicker, type Pixels, type Progress } from './pixels';
 import { createColorIndexLookup, medianCutRgba } from './quantize';
 
@@ -426,18 +426,62 @@ export function sharpen(
   const out = blankLike(pixels);
   const dst = out.data;
   const count = w * h;
-  const plane = new Uint8ClampedArray(count);
-  for (let c = 0; c < 3; c++) {
-    progress?.(c / 3);
-    for (let p = 0, i = c; p < count; p++, i += 4) plane[p] = src[i] ?? 0;
-    const blurred = blurPlane(plane, w, h, radius);
-    for (let p = 0, i = c; p < count; p++, i += 4) {
-      const v = plane[p] ?? 0;
-      const diff = v - (blurred[p] ?? 0);
-      dst[i] = Math.abs(diff) > limit ? v + amount * diff : v;
+  if (count === 0) return out;
+
+  let hasAlpha = false;
+  for (let i = 3; i < src.length; i += 4) {
+    if (src[i]! < 255) {
+      hasAlpha = true;
+      break;
     }
   }
-  for (let i = 3; i < src.length; i += 4) dst[i] = src[i] ?? 0;
+
+  const plane = new Float32Array(count);
+  const scratch = new Float32Array(count);
+
+  if (!hasAlpha) {
+    for (let c = 0; c < 3; c++) {
+      progress?.(c / 3);
+      for (let p = 0, i = c; p < count; p++, i += 4) plane[p] = src[i]!;
+      const blurred = blurPlaneFloat(plane, w, h, radius, scratch);
+      for (let p = 0, i = c; p < count; p++, i += 4) {
+        const v = plane[p]!;
+        const diff = v - blurred[p]!;
+        dst[i] = Math.abs(diff) > limit ? Math.round(v + amount * diff) : v;
+      }
+    }
+    for (let i = 3; i < src.length; i += 4) dst[i] = 255;
+    return out;
+  }
+
+  // Premultiply RGB by normalized alpha before blurring, then divide by blurred alpha so
+  // transparent pixels contribute zero colour weight and leave opaque edges halo-free.
+  const alphaPlane = new Float32Array(count);
+  for (let p = 0, i = 3; p < count; p++, i += 4) {
+    const a = src[i]!;
+    alphaPlane[p] = a * INV_255;
+    dst[i] = a;
+  }
+  const blurredAlpha = blurPlaneFloat(alphaPlane, w, h, radius, scratch);
+
+  for (let c = 0; c < 3; c++) {
+    progress?.(c / 3);
+    for (let p = 0, i = c; p < count; p++, i += 4) {
+      plane[p] = src[i]! * alphaPlane[p]!;
+    }
+    const blurredPremul = blurPlaneFloat(plane, w, h, radius, scratch);
+    for (let p = 0, i = c; p < count; p++, i += 4) {
+      const v = src[i]!;
+      if (alphaPlane[p]! === 0) {
+        dst[i] = v;
+        continue;
+      }
+      const ba = blurredAlpha[p]!;
+      const blurredVal = ba > 1e-6 ? blurredPremul[p]! / ba : v;
+      const diff = v - blurredVal;
+      dst[i] = Math.abs(diff) > limit ? Math.round(v + amount * diff) : v;
+    }
+  }
   return out;
 }
 

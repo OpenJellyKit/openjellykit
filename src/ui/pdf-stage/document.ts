@@ -41,33 +41,38 @@ function needsPassword(error: unknown): boolean {
 type Session = {
   /** False once the file changed or the component went away. */
   live: boolean;
+  /** Bumped on every open/unlock attempt and on teardown so stale attempts discard their reader. */
+  attempt: number;
   bytes: Uint8Array<ArrayBuffer> | null;
   pdf: PDFDocumentProxy | null;
 };
 
 /**
  * One attempt at opening `source` for a session: the state to show next, or
- * null when the session ended meanwhile (the reader is then destroyed, not
- * handed over).
+ * null when the session ended or a newer attempt superseded it meanwhile (the
+ * reader is then destroyed, not handed over).
  */
 async function attempt(
   run: Session,
   source: File,
+  turn: number,
   password?: string,
 ): Promise<PdfFileState | null> {
+  const stale = () => !run.live || run.attempt !== turn;
   let pdf: PDFDocumentProxy | undefined;
   try {
-    run.bytes ??= await readBytes(source);
-    if (!run.live) return null;
+    const bytes = run.bytes ?? (await readBytes(source));
+    if (stale()) return null;
+    run.bytes = bytes;
     try {
       // The reader takes over the buffer it is given, so it gets a copy.
-      pdf = await openPdf(run.bytes.slice(), { password });
+      pdf = await openPdf(bytes.slice(), { password });
     } catch (error) {
       if (needsPassword(error)) throw error;
       if (error instanceof ToolError && error.retry) throw error;
       throw new ToolError(s.unreadable(source.name), { detail: s.unreadableDetail, cause: error });
     }
-    if (!run.live) {
+    if (stale()) {
       void pdf.loadingTask.destroy();
       return null;
     }
@@ -77,23 +82,24 @@ async function attempt(
       (metadata) => metadata.info as { EncryptFilterName?: unknown },
       () => ({}) as { EncryptFilterName?: unknown },
     );
-    if (!run.live) {
+    if (stale()) {
       void pdf.loadingTask.destroy();
       return null;
     }
+    if (run.pdf && run.pdf !== pdf) void run.pdf.loadingTask.destroy();
     run.pdf = pdf;
     return {
       status: 'ready',
       file: source,
       pdf,
       pageCount: pdf.numPages,
-      bytes: run.bytes,
+      bytes,
       protection:
         password !== undefined ? 'password' : info.EncryptFilterName ? 'restricted' : 'none',
     };
   } catch (error) {
     void pdf?.loadingTask.destroy();
-    if (!run.live) return null;
+    if (stale()) return null;
     return needsPassword(error)
       ? { status: 'locked', wrongPassword: password !== undefined, trying: false }
       : { status: 'failed', error };
@@ -120,13 +126,15 @@ export function usePdfFile(file: File): PdfFile {
   const session = useRef<Session | null>(null);
 
   useEffect(() => {
-    const run: Session = { live: true, bytes: null, pdf: null };
+    const run: Session = { live: true, attempt: 0, bytes: null, pdf: null };
     session.current = run;
-    void attempt(run, file).then((next) => {
-      if (next && run.live) setState(next);
+    const turn = (run.attempt += 1);
+    void attempt(run, file, turn).then((next) => {
+      if (next && run.live && run.attempt === turn) setState(next);
     });
     return () => {
       run.live = false;
+      run.attempt += 1;
       void run.pdf?.loadingTask.destroy();
       run.pdf = null;
       run.bytes = null;
@@ -138,9 +146,10 @@ export function usePdfFile(file: File): PdfFile {
     (password: string) => {
       const run = session.current;
       if (!run?.live) return;
+      const turn = (run.attempt += 1);
       setState({ status: 'locked', wrongPassword: false, trying: true });
-      void attempt(run, file, password).then((next) => {
-        if (next && run.live) setState(next);
+      void attempt(run, file, turn, password).then((next) => {
+        if (next && run.live && run.attempt === turn) setState(next);
       });
     },
     [file],

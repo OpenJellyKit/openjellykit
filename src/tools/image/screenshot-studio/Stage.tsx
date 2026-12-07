@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { releaseCanvas, renderToCanvas } from '@/engines/image-canvas';
 import { ToolError } from '@/lib/errors';
+import { releaseCanvas, renderScaled, type CanvasLike } from '@/lib/files';
 import { clamp } from '@/lib/format';
 import { drawStudio, type MarksPainter, type RedactStyle, type ScreenImage } from './draw';
 import {
@@ -163,7 +163,7 @@ export function Stage({
   );
 }
 
-type Shrunk = { of: ImageBitmap; canvas: ReturnType<typeof renderToCanvas> };
+type Shrunk = { of: ImageBitmap; canvas: CanvasLike };
 
 /** The screenshot in a form quick to redraw on every frame of a drag: itself, or a smaller copy. */
 function previewOf(bitmap: ImageBitmap, kept: { current: Shrunk | null }): ScreenImage {
@@ -178,10 +178,11 @@ function previewOf(bitmap: ImageBitmap, kept: { current: Shrunk | null }): Scree
     const scale = PREVIEW_SIDE / longest;
     kept.current = {
       of: bitmap,
-      canvas: renderToCanvas(bitmap, {
-        width: Math.max(1, Math.round(bitmap.width * scale)),
-        height: Math.max(1, Math.round(bitmap.height * scale)),
-      }),
+      canvas: renderScaled(
+        bitmap,
+        Math.max(1, Math.round(bitmap.width * scale)),
+        Math.max(1, Math.round(bitmap.height * scale)),
+      ),
     };
   }
   const { canvas } = kept.current;

@@ -155,6 +155,7 @@ async function attemptConcat(
   const { signal } = options;
   type Reading = { next: () => Promise<PageFrame | null>; close: () => void };
   let reading: { clip: number; frames: Reading } | null = null;
+  let closed = false;
   const closeReading = () => {
     reading?.frames.close();
     reading = null;
@@ -162,12 +163,18 @@ async function attemptConcat(
   try {
     /** Opens one clip in a <video> and hands its frames over at the clip's fixed rate. */
     const open = async (index: number): Promise<Reading | null> => {
+      if (closed || signal?.aborted) return null;
       const file = files[index];
       const clip = plan.clips[index];
       const source = clips[index];
       if (!file || !clip || !source) return null;
       const { openVideo } = await import('@/engines/video-frames');
+      if (closed || signal?.aborted) return null;
       const opened = await openVideo(file, { signal });
+      if (closed || signal?.aborted) {
+        opened.close();
+        return null;
+      }
       const rate = Math.max(1, clip.rate);
       const times: number[] = [];
       // A last frame that would show for less than half its time is not taken.
@@ -177,9 +184,14 @@ async function attemptConcat(
       const frames = opened.frames(times, { ...clipShownSize(source), signal });
       return {
         async next() {
+          if (closed || signal?.aborted) return null;
           const next = await frames.next();
-          if (next.done) return null;
+          if (next.done || closed || signal?.aborted) return null;
           const bitmap = await createImageBitmap(next.value.canvas);
+          if (closed || signal?.aborted) {
+            bitmap.close();
+            return null;
+          }
           const frame: PageFrame = {
             bitmap,
             time: times[next.value.index] ?? next.value.time,
@@ -200,10 +212,15 @@ async function attemptConcat(
     const needsFrames =
       plan.video.mode === 'encode' && plan.clips.some((clip) => clip.source === 'element');
     const nextFrame = async (index: number): Promise<PageFrame | null> => {
+      if (closed || signal?.aborted) return null;
       if (reading?.clip !== index) {
         closeReading();
         const frames = await open(index);
         if (!frames) return null;
+        if (closed || signal?.aborted) {
+          frames.close();
+          return null;
+        }
         reading = { clip: index, frames };
       }
       const frame = await reading.frames.next();
@@ -245,6 +262,7 @@ async function attemptConcat(
   } catch (error) {
     throw withDetail(error);
   } finally {
+    closed = true;
     closeReading();
   }
 }

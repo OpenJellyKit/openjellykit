@@ -30,7 +30,7 @@ const Exact = Decimal.clone({
 
 type Big = InstanceType<typeof Exact>;
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 /** Reads a number as typed: sign, digits, point, exponent; spaces and underscores between digits. */
 export function parseBig(text: string, name: string): Big {

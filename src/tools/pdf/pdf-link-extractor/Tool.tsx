@@ -46,8 +46,18 @@ export default function PdfLinkExtractor() {
   const [error, setError] = useState<unknown>(null);
   const [found, setFound] = useState<Found | null>(null);
   const job = useRef<AbortController | null>(null);
+  const sampleTicket = useRef(0);
+  const mounted = useRef(true);
 
-  useEffect(() => () => job.current?.abort(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      sampleTicket.current += 1;
+      job.current?.abort();
+      job.current = null;
+    };
+  }, []);
 
   function cancel() {
     job.current?.abort();
@@ -69,13 +79,22 @@ export default function PdfLinkExtractor() {
       signal.throwIfAborted();
       const extracted = await extractLinks(data, {
         signal,
-        onLoading: () => setProgress({ fraction: null, label: s.loading }),
-        onPage: (page, pages) =>
-          setProgress({ fraction: (page - 1) / pages, label: s.pageOf(page, pages) }),
+        onLoading: () => {
+          if (job.current === controller && !signal.aborted) {
+            setProgress({ fraction: null, label: s.loading });
+          }
+        },
+        onPage: (page, pages) => {
+          if (job.current === controller && !signal.aborted) {
+            setProgress({ fraction: (page - 1) / pages, label: s.pageOf(page, pages) });
+          }
+        },
       });
-      if (!signal.aborted) setFound({ extracted, logic });
+      if (job.current === controller && !signal.aborted) setFound({ extracted, logic });
     } catch (caught) {
-      if (!signal.aborted && !isAbortError(caught)) setError(caught);
+      if (job.current === controller && !signal.aborted && !isAbortError(caught)) {
+        setError(caught);
+      }
     } finally {
       if (job.current === controller) {
         job.current = null;
@@ -85,6 +104,7 @@ export default function PdfLinkExtractor() {
   }
 
   function take(blob: Blob, name: string) {
+    sampleTicket.current += 1;
     cancel();
     setFound(null);
     const refusal = checkFile({ name, size: blob.size });
@@ -99,6 +119,7 @@ export default function PdfLinkExtractor() {
   }
 
   function clear() {
+    sampleTicket.current += 1;
     cancel();
     setSource(null);
     setFound(null);
@@ -106,11 +127,14 @@ export default function PdfLinkExtractor() {
   }
 
   async function loadSample() {
+    const ticket = (sampleTicket.current += 1);
     try {
       const { buildSamplePdf } = await import('./logic');
-      take(bytesToBlob(await buildSamplePdf(), 'application/pdf'), s.sampleName);
+      const bytes = await buildSamplePdf();
+      if (sampleTicket.current !== ticket || !mounted.current) return;
+      take(bytesToBlob(bytes, 'application/pdf'), s.sampleName);
     } catch (caught) {
-      setError(caught);
+      if (sampleTicket.current === ticket && mounted.current) setError(caught);
     }
   }
 

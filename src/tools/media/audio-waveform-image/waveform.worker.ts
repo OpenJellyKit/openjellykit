@@ -1,5 +1,5 @@
 import { exposeWorker } from '@/lib/worker';
-import { measureFile } from './logic';
+import { measureFile } from './geometry';
 
 const api = { measureFile };
 

@@ -66,20 +66,27 @@ export default function PdfTableExtractor() {
   const docRef = useRef<PDFDocumentProxy | null>(null);
   const openJob = useRef(0);
   const findJob = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      openJob.current += 1;
       findJob.current?.abort();
+      findJob.current = null;
       void docRef.current?.loadingTask.destroy();
-    },
-    [],
-  );
+      docRef.current = null;
+    };
+  }, []);
 
   function forget() {
+    openJob.current += 1;
     findJob.current?.abort();
     findJob.current = null;
     void docRef.current?.loadingTask.destroy();
     docRef.current = null;
+    setOpening(false);
     setOpened(null);
     setFound(null);
     setJob(null);
@@ -88,34 +95,40 @@ export default function PdfTableExtractor() {
   async function open(file: Blob, name: string) {
     const refusal = checkFile({ name, size: file.size });
     if (refusal) {
+      openJob.current += 1;
+      setOpening(false);
       setError(refusal);
       return;
     }
-    const ticket = ++openJob.current;
     forget();
+    const ticket = ++openJob.current;
     setError(null);
     setOpening(true);
     try {
       const doc = await openPdf(await readBytes(file));
-      if (ticket !== openJob.current) {
+      if (ticket !== openJob.current || !mounted.current) {
         void doc.loadingTask.destroy();
         return;
       }
       docRef.current = doc;
       setOpened({ name, doc, warning: warnFile({ name, size: file.size }) });
     } catch (caught) {
-      if (ticket === openJob.current) setError(caught);
+      if (ticket === openJob.current && mounted.current) setError(caught);
     } finally {
-      if (ticket === openJob.current) setOpening(false);
+      if (ticket === openJob.current && mounted.current) setOpening(false);
     }
   }
 
   async function loadSample() {
+    const ticket = ++openJob.current;
+    setOpening(false);
     setError(null);
     try {
-      await open(bytesToBlob(await buildSamplePdf(), 'application/pdf'), s.sampleName);
+      const sample = bytesToBlob(await buildSamplePdf(), 'application/pdf');
+      if (ticket !== openJob.current || !mounted.current) return;
+      await open(sample, s.sampleName);
     } catch (caught) {
-      setError(caught);
+      if (ticket === openJob.current && mounted.current) setError(caught);
     }
   }
 
@@ -132,13 +145,19 @@ export default function PdfTableExtractor() {
       const { findTables } = await import('./run');
       const result = await findTables(opened.doc, values.pages, {
         signal,
-        onPage: (done, total) =>
-          setJob({ fraction: done / total, label: s.readingPage(done + 1, total) }),
+        onPage: (done, total) => {
+          if (findJob.current === controller && !signal.aborted) {
+            setJob({ fraction: done / total, label: s.readingPage(done + 1, total) });
+          }
+        },
       });
+      if (findJob.current !== controller || signal.aborted) return;
       setFound(result);
       setSearches((count) => count + 1);
     } catch (caught) {
-      if (!signal.aborted && !isAbortError(caught)) setError(caught);
+      if (findJob.current === controller && !signal.aborted && !isAbortError(caught)) {
+        setError(caught);
+      }
     } finally {
       if (findJob.current === controller) {
         findJob.current = null;

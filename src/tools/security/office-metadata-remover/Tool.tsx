@@ -16,6 +16,21 @@ const reader = createWorkerClient<CleanWorkerApi>(
   () => new Worker(new URL('./clean.worker.ts', import.meta.url), { type: 'module' }),
 );
 
+// FileConverterShell describes up to two files at once on desktop; serialize calls on
+// `reader` so aborting one file's describe cannot terminate another file's in-flight read.
+let describeQueue: Promise<unknown> = Promise.resolve();
+
+function describeFile(file: File, { signal }: { signal: AbortSignal }): Promise<string> {
+  const run = async (): Promise<string> => {
+    signal.throwIfAborted();
+    const outcome = await reader.run((api) => api.describe(file), signal);
+    return outcome.failure ? outcome.failure.message : (outcome.text ?? '');
+  };
+  const next = describeQueue.then(run, run);
+  describeQueue = next.catch(() => undefined);
+  return next;
+}
+
 export default function OfficeMetadataRemover() {
   return (
     <FileConverterShell
@@ -24,10 +39,7 @@ export default function OfficeMetadataRemover() {
       zipName="documents-without-metadata.zip"
       dropTitle={s.dropTitle}
       dropHint={s.dropHint}
-      describe={async (file) => {
-        const outcome = await reader.run((api) => api.describe(file));
-        return outcome.failure ? outcome.failure.message : (outcome.text ?? '');
-      }}
+      describe={describeFile}
       convert={async (file, options, { signal, progress }) => {
         progress(null, s.cleaning);
         try {

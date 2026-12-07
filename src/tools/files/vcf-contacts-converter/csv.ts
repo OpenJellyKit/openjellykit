@@ -24,8 +24,14 @@ type AddressPart = Exclude<keyof Address, 'types'>;
 /* ---------- writing ---------- */
 
 export function contactsToCsv(contacts: readonly Contact[]): string {
-  const most = (pick: (c: Contact) => number, least: number) =>
-    Math.max(least, ...contacts.map(pick));
+  const most = (pick: (c: Contact) => number, least: number) => {
+    let max = least;
+    for (const contact of contacts) {
+      const count = pick(contact);
+      if (count > max) max = count;
+    }
+    return max;
+  };
   const emails = most((c) => c.emails.length, 1);
   const phones = most((c) => c.phones.length, 1);
   const addresses = most((c) => c.addresses.length, 0);
@@ -267,7 +273,7 @@ export function csvToContacts(text: string): CsvContacts {
         const key = `${role.kind}:${role.group}`;
         const group = typedGroups.get(key) ?? { kind: role.kind, values: [], types: role.types };
         if (role.isType) group.types = typeWords(cell);
-        else group.values.push(...values(cell));
+        else for (const value of values(cell)) group.values.push(value);
         typedGroups.set(key, group);
       }
     });

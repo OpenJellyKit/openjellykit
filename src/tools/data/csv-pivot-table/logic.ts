@@ -15,7 +15,7 @@ import { s } from './strings';
 /** Most distinct values the column grouping may have. */
 export const MAX_PIVOT_COLUMNS = 1000;
 
-const PLAIN = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
+const PLAIN = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i;
 const GROUPED = /^[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 
 /**

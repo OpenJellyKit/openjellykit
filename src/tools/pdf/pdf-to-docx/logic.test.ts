@@ -10,6 +10,7 @@ import {
   cleanText,
   compose,
   docxFileName,
+  downsampleRgba,
   findImageDraws,
   fontStyle,
   isOpaque,
@@ -941,5 +942,32 @@ describe('review: the written file', () => {
     const extent = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(document);
     expect(Number(extent?.[1]) / 12700).toBeCloseTo(200, 0);
     expect(Number(extent?.[2]) / 12700).toBeCloseTo(150, 0);
+  });
+});
+
+describe('downsampleRgba', () => {
+  it('averages opaque 2x2 blocks and preserves solid regions', () => {
+    const src = new Uint8ClampedArray([
+      255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+    ]);
+    const out = downsampleRgba(src, 2, 2, 1, 1);
+    expect([...out]).toEqual([128, 128, 128, 255]);
+  });
+
+  it('weights colors by alpha so transparent black pixels do not darken edges', () => {
+    const src = new Uint8ClampedArray([
+      255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0,
+    ]);
+    const out = downsampleRgba(src, 2, 2, 1, 1);
+    expect([...out]).toEqual([255, 255, 255, 128]);
+  });
+
+  it('handles fractional box ratios accurately', () => {
+    // 3x1 gradient [0, 120, 240] downsampled to 2x1:
+    // left output covers [0, 1.5] -> (1*0 + 0.5*120) / 1.5 = 40
+    // right output covers [1.5, 3] -> (0.5*120 + 1*240) / 1.5 = 200
+    const src = new Uint8ClampedArray([0, 0, 0, 255, 120, 120, 120, 255, 240, 240, 240, 255]);
+    const out = downsampleRgba(src, 3, 1, 2, 1);
+    expect([...out]).toEqual([40, 40, 40, 255, 200, 200, 200, 255]);
   });
 });

@@ -9,7 +9,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
 /** What a browser draws an SVG image at when it states no size of its own. */
 const DEFAULT_SIZE = { width: 300, height: 150 } as const;
-const ABSOLUTE = /^\s*([0-9]*\.?[0-9]+(?:e[+-]?\d+)?)\s*(px)?\s*$/i;
+const ABSOLUTE = /^\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(?:\s*px)?\s*$/i;
 const EXTERNAL = /^\s*(?:https?:)?\/\//i;
 const STYLE_URL = /url\(\s*['"]?\s*(?:https?:)?\/\//i;
 const PROLOG_OR_ROOT = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE(?:[^>[]|\[[\s\S]*?\])*>|<svg\b/g;

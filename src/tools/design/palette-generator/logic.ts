@@ -1,6 +1,6 @@
 import {
   fromOklch,
-  parseCssColor,
+  parseHexColor,
   readableOn,
   toHex,
   toOklchParts,
@@ -97,7 +97,7 @@ export function harmonyColors(base: Srgb, harmony: Harmony): Srgb[] {
 }
 
 export function buildPalette(options: Options): Palette {
-  const base = parseCssColor(options.base);
+  const base = parseHexColor(options.base);
   const opaque = { r: base.r, g: base.g, b: base.b };
   const prefix = slugName(options.name);
   const colors = harmonyColors(opaque, options.harmony).map((color, index) => ({

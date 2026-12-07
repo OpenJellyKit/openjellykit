@@ -99,7 +99,7 @@ function wrap(text: string, options: Options): WrapResult {
   for (const line of lines) {
     const wrapped = wrapLine(line, width, options);
     if (wrapped.split) changed += 1;
-    out.push(...wrapped.lines);
+    for (const wrappedLine of wrapped.lines) out.push(wrappedLine);
   }
   let longest = 0;
   let overflow = 0;

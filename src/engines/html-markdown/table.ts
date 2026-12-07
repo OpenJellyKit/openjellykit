@@ -20,10 +20,12 @@ function rowsOf(table: Element): Element[] {
   for (const child of Array.from(table.children)) {
     const tag = child.tagName.toLowerCase();
     if (tag === 'tr') body.push(child);
-    const rows = Array.from(child.children).filter((row) => row.tagName.toLowerCase() === 'tr');
-    if (tag === 'thead') head.push(...rows);
-    else if (tag === 'tbody') body.push(...rows);
-    else if (tag === 'tfoot') foot.push(...rows);
+    const target = tag === 'thead' ? head : tag === 'tbody' ? body : tag === 'tfoot' ? foot : null;
+    if (target) {
+      for (const row of Array.from(child.children)) {
+        if (row.tagName.toLowerCase() === 'tr') target.push(row);
+      }
+    }
   }
   return [...head, ...body, ...foot];
 }
@@ -69,7 +71,10 @@ export function pipeTable(table: Element, toMarkdown: (cell: Element) => string)
       column += across;
     }
   });
-  const width = Math.max(0, ...grid.map((line) => line.length));
+  let width = 0;
+  for (const line of grid) {
+    if (line.length > width) width = line.length;
+  }
   const [header, ...body] = grid;
   if (!header || width === 0) return '';
   const cells = (line: (Cell | undefined)[]) =>

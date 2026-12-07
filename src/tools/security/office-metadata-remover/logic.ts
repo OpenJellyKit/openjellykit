@@ -207,18 +207,23 @@ function anonymiseTags(
   });
 }
 
-const RSID_ATTRIBUTES = /\s+w:rsid[A-Za-z]*="[^"]*"/g;
+const RSID_ATTRIBUTES = /\s+(w:rsid[A-Za-z]*="[^"]*")?/g;
 const RSID_TABLE = /<w:rsids\s*\/>|<w:rsids\b[^>]*>[\s\S]*?<\/w:rsids>/g;
 const ATTACHED_TEMPLATE = /<w:attachedTemplate\b[^>]*\/>/g;
 const TEMPLATE_RELATIONSHIP = /<Relationship\b[^>]*Type="[^"]*\/attachedTemplate"[^>]*\/>/g;
 const PRESENCE = /<w15:presenceInfo\b[^>]*\/>/g;
-const WORD_DATES = /\s+(?:w:date|w16du:dateUtc|w16cex:dateUtc)="[^"]*"/g;
+const WORD_DATES = /\s+((?:w:date|w16du:dateUtc|w16cex:dateUtc)="[^"]*")?/g;
+const PERSON_IDS = /\s+((?:userId|providerId)="[^"]*")?/g;
 const ALTERNATE_CONTENT_BLOCK = /<mc:AlternateContent\b[^>]*>[\s\S]*?<\/mc:AlternateContent>/g;
 const ABS_PATH = /<x15ac:absPath\b[^>]*\/>/g;
 
+function stripAttributes(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (whole, attr: string | undefined) => (attr ? '' : whole));
+}
+
 /** Applies `pattern` inside start tags only, so text that looks like an attribute is kept. */
 function removeFromTags(xml: string, pattern: RegExp): string {
-  return xml.replace(/<[^>]+>/g, (tag) => tag.replace(pattern, ''));
+  return xml.replace(/<[^>]+>/g, (tag) => stripAttributes(tag, pattern));
 }
 
 export function cleanWordPart(name: string, xml: string, options: Options, aliases: Aliases) {
@@ -253,9 +258,7 @@ export function cleanExcelPart(name: string, xml: string, options: Options, alia
   }
   if (name === 'xl/revisions/userNames.xml') out = anonymiseTags(out, 'name', null, aliases);
   if (name.startsWith('xl/persons/')) {
-    out = anonymiseTags(out, 'displayName', null, aliases)
-      .replace(/\s+userId="[^"]*"/g, '')
-      .replace(/\s+providerId="[^"]*"/g, '');
+    out = stripAttributes(anonymiseTags(out, 'displayName', null, aliases), PERSON_IDS);
   }
   if (name === 'xl/workbook.xml' || name.startsWith('xl/revisions/')) {
     out = anonymiseTags(out, 'userName', null, aliases);

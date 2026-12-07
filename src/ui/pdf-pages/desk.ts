@@ -210,7 +210,13 @@ export function usePageDesk(): PageDesk {
         (metadata) => metadata.info as { EncryptFilterName?: unknown },
         () => ({}) as { EncryptFilterName?: unknown },
       );
-      const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
+      const firstPage = await pdf.getPage(1);
+      let first: { width: number; height: number };
+      try {
+        first = firstPage.getViewport({ scale: 1 });
+      } finally {
+        firstPage.cleanup();
+      }
       if (generation.current !== started || !files.current.has(id)) {
         void pdf.loadingTask.destroy();
         return;

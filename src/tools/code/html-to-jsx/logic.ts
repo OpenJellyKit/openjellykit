@@ -526,7 +526,7 @@ function printChildren(children: Node[], indent: string, context: Context): stri
       run += printInline(child, context, false);
     } else {
       flush();
-      lines.push(...printElement(child, indent, context));
+      for (const line of printElement(child, indent, context)) lines.push(line);
     }
   }
   flush();

@@ -34,6 +34,12 @@ export const EXPORT_BATCH_ROWS = 100_000;
 export const TABLE_ROWS = 500;
 /** Deepest nesting written out for one value. */
 const MAX_DEPTH = 256;
+/** Largest absolute decimal scale accepted from schema metadata or when formatting. */
+export const MAX_DECIMAL_SCALE = 1000;
+
+function validDecimalScale(scale: number): boolean {
+  return Number.isSafeInteger(scale) && Math.abs(scale) <= MAX_DECIMAL_SCALE;
+}
 
 /** Codecs the installed reader decodes. Snappy and none are built in; GZIP comes from fflate. */
 const READABLE_CODECS: ReadonlySet<CompressionCodec> = new Set(['UNCOMPRESSED', 'SNAPPY', 'GZIP']);
@@ -152,6 +158,15 @@ export async function openParquet(source: AsyncBuffer): Promise<ParquetFile> {
       groupTotal += count;
     }
     if (groupTotal !== rows) throw new ToolError(s.damaged, { detail: s.rowCountsDisagree });
+    for (const element of metadata.schema) {
+      const scale =
+        element.logical_type?.type === 'DECIMAL'
+          ? element.logical_type.scale
+          : element.converted_type === 'DECIMAL'
+            ? (element.scale ?? 0)
+            : null;
+      if (scale !== null && !validDecimalScale(scale)) throw new ToolError(s.damaged);
+    }
     const tree = parquetSchema(metadata);
     const blocked = new Map<string, Set<CompressionCodec>>();
     const external = new Set<string>();
@@ -253,6 +268,7 @@ export function signedBigInt(bytes: Uint8Array): bigint {
 
 /** An unscaled integer and a scale as exact decimal text: (1230n, 2) is 12.30. */
 export function formatDecimal(unscaled: bigint, scale: number): string {
+  if (!validDecimalScale(scale)) throw new ToolError(s.damaged);
   const negative = unscaled < 0n;
   let digits = (negative ? -unscaled : unscaled).toString();
   if (scale > 0) {

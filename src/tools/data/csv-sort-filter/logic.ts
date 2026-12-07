@@ -44,7 +44,7 @@ const OPERATORS: [string, Operator][] = [
   ['<', 'lt'],
 ];
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function asNumber(text: string): number | null {
   const trimmed = text.trim();

@@ -21,8 +21,12 @@ export function releaseCanvas(canvas: HTMLCanvasElement | null | undefined): voi
 /** The size one page is shown at, without drawing it. */
 export async function shownSize(pdf: PDFDocumentProxy, pageNumber: number): Promise<ShownSize> {
   const page = await pdf.getPage(pageNumber);
-  const base = page.getViewport({ scale: 1 });
-  return { width: base.width, height: base.height };
+  try {
+    const base = page.getViewport({ scale: 1 });
+    return { width: base.width, height: base.height };
+  } finally {
+    page.cleanup();
+  }
 }
 
 /**
@@ -40,14 +44,16 @@ export async function drawPage(
 ): Promise<DrawnPage> {
   signal?.throwIfAborted();
   const page = await pdf.getPage(pageNumber);
-  const base = page.getViewport({ scale: 1 });
-  const shown = { width: base.width, height: base.height };
-  const pixels = size(shown);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(pixels.width));
-  canvas.height = Math.max(1, Math.round(pixels.height));
+  let canvas: HTMLCanvasElement | null = null;
   let handedBack = false;
   try {
+    signal?.throwIfAborted();
+    const base = page.getViewport({ scale: 1 });
+    const shown = { width: base.width, height: base.height };
+    const pixels = size(shown);
+    canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(pixels.width));
+    canvas.height = Math.max(1, Math.round(pixels.height));
     const context = canvas.getContext('2d');
     if (!context) throw new ToolError(s.noCanvas, { detail: s.noCanvasDetail });
     context.fillStyle = '#ffffff';

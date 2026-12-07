@@ -56,7 +56,7 @@ function readMantissa(text: string): string | null {
   let m = text;
   if (/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(m)) m = m.replace(/,/g, '');
   else if (/^\d*,\d*$/.test(m)) m = m.replace(',', '.');
-  return /^(\d+\.?\d*|\.\d+)$/.test(m) ? m : null;
+  return /^(\d+(?:\.\d*)?|\.\d+)$/.test(m) ? m : null;
 }
 
 /**

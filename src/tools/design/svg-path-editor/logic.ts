@@ -252,7 +252,7 @@ function skipSeparators(input: string, index: number): number {
   return i;
 }
 
-const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
+const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
 
 function readNumber(input: string, index: number): { value: number; next: number } | null {
   const slice = input.slice(index);

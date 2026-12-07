@@ -22,6 +22,10 @@ export type ParsedInstant = {
 const ISO_DATE_ALONE = /^(?:[+-]\d{6}|\d{4})-\d{2}(?:-\d{2})?$/;
 const ISO_TIME_WITHOUT_OFFSET =
   /^(?:[+-]\d{6}|\d{4})(?:-\d{2}){0,2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+const ISO_SPACE_DATE_TIME =
+  /^(\d{4}-\d{2}-\d{2})(?:T|\s+)(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:\s*([Zz]|[+-]\d{2}:?\d{2}))?$/;
+/** A nanosecond timestamp within JavaScript's Date range has at most 22 digits. */
+const MAX_TIMESTAMP_DIGITS = 25;
 
 function dateSource(text: string): ParsedInstant['source'] {
   if (ISO_DATE_ALONE.test(text)) return 'date-utc';
@@ -37,6 +41,7 @@ export function parseInstant(input: string, nowMs: number = Date.now()): ParsedI
 
   if (/^[+-]?\d+(\.\d+)?$/.test(text)) {
     const digits = text.replace(/^[+-]/, '').split('.')[0]?.length ?? 0;
+    if (digits > MAX_TIMESTAMP_DIGITS) throw new ToolError(s.thatMomentIsOutside);
     const value = Number(text);
     let parsed: ParsedInstant;
     if (digits <= 11) parsed = { ms: value * 1000, source: 'seconds' };
@@ -50,13 +55,18 @@ export function parseInstant(input: string, nowMs: number = Date.now()): ParsedI
     return check(parsed);
   }
 
-  const ms = Date.parse(text);
+  const normalized = text.replace(
+    ISO_SPACE_DATE_TIME,
+    (_, date: string, time: string, offset?: string) =>
+      `${date}T${time}${offset ? offset.toUpperCase() : ''}`,
+  );
+  const ms = Date.parse(normalized);
   if (Number.isNaN(ms)) {
     throw new ToolError(s.thatCouldNotBe, {
       detail: s.tryANumberSuch,
     });
   }
-  return check({ ms, source: dateSource(text) });
+  return check({ ms, source: dateSource(normalized) });
 }
 
 /** The range a JavaScript Date can represent: ±100,000,000 days from the epoch. */

@@ -91,9 +91,13 @@ async function runEncoder(
     const total = frames + padFrames;
     const step = Math.round(rate * STEP_SECONDS);
     let reported = -1;
+    const isClosed = () => encoder.state === 'closed';
     for (let at = 0; at < total; at += step) {
-      if (failure) break;
-      while (encoder.encodeQueueSize > MAX_QUEUE) await waitForQueue(encoder);
+      if (failure || isClosed()) break;
+      while (!failure && !isClosed() && encoder.encodeQueueSize > MAX_QUEUE) {
+        await waitForQueue(encoder);
+      }
+      if (failure || isClosed()) break;
       const length = Math.min(step, total - at);
       const planar = new Float32Array(length * channels);
       const real = Math.max(0, Math.min(length, frames - at));

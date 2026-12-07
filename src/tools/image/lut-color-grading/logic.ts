@@ -32,7 +32,7 @@ export type Lut = {
 
 export type LookName = Options['look'];
 
-const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+const NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 function unitDomain(): Domain {
   return { min: [0, 0, 0], max: [1, 1, 1] };

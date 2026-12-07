@@ -285,9 +285,11 @@ export async function analyzeSvg(text: string): Promise<SvgReport> {
       if (local === 'foreignobject') add(findings, 'foreignObject', where, name);
       if (local === 'style') {
         const css = textOf(node[key]);
-        for (const target of cssImports(css)) add(findings, 'styleImport', where, target);
+        const importList = cssImports(css);
+        const imports = new Set(importList);
+        for (const target of importList) add(findings, 'styleImport', where, target);
         for (const target of externalCssUrls(css)) {
-          if (!cssImports(css).includes(target)) add(findings, 'styleUrl', where, target);
+          if (!imports.has(target)) add(findings, 'styleUrl', where, target);
         }
       }
 

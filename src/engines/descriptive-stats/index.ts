@@ -22,7 +22,7 @@ export const MAX_VALUES = 100_000;
  */
 export type QuantileMethod = 'inclusive' | 'exclusive' | 'nearest';
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /**
  * Reads numbers separated by spaces, commas, semicolons or line breaks. A Unicode minus sign is

@@ -49,7 +49,8 @@ export function newMarks(
   const here = boxes.filter((box) => box.page === page).map((box) => box.mark);
   const fresh: Mark[] = [];
   for (const mark of found) {
-    if ([...here, ...fresh].some((other) => sameMark(mark, other))) continue;
+    if (here.some((other) => sameMark(mark, other)) || fresh.some((other) => sameMark(mark, other)))
+      continue;
     fresh.push(mark);
   }
   return fresh;
@@ -91,7 +92,7 @@ export function searchFor(
 ): Search {
   switch (kind) {
     case 'email':
-      return { pattern: /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu };
+      return { pattern: /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu };
     case 'ssn':
       return {
         // 123-45-6789, with a hyphen, a dash or a space between the groups.

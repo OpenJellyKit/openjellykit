@@ -90,10 +90,13 @@ export function GeneratorShell<F extends Fields = NoFields>({
   const job = useMemo(() => ({ values, amount, round }), [values, amount, round]);
   const { outcome } = useLiveResult(
     job,
-    async (current) => {
+    async (current, signal) => {
       const results: string[] = [];
       for (let index = 0; index < current.amount; index += 1) {
-        results.push(await generate(current.values, index));
+        signal.throwIfAborted();
+        const value = await generate(current.values, index);
+        signal.throwIfAborted();
+        results.push(value);
       }
       return results;
     },

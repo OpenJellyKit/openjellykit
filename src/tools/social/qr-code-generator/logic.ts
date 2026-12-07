@@ -1,24 +1,14 @@
-import { create } from 'qrcode';
+import {
+  encodeQr,
+  MAX_QR_CHARACTERS,
+  type ErrorCorrection,
+  type QrMatrix,
+} from '@/engines/qr-matrix';
 import { ToolError } from '@/lib/errors';
 import { formatNumber } from '@/lib/format';
 import { s } from './strings';
 
-export type ErrorCorrection = 'L' | 'M' | 'Q' | 'H';
-
-export type QrMatrix = {
-  /** Modules per side. */
-  size: number;
-  /** QR version, 1 to 40. */
-  version: number;
-  isDark: (row: number, column: number) => boolean;
-};
-
-/**
- * The most characters any QR code can hold: 7,089 digits in the largest code
- * (version 40) at the lowest error correction. Every other kind of character
- * takes more room than a digit, so longer text never fits.
- */
-export const MAX_QR_CHARACTERS = 7089;
+export { MAX_QR_CHARACTERS, type ErrorCorrection, type QrMatrix };
 
 /** Encodes text as a QR code. Throws a ToolError if it is empty or too long. */
 export function buildMatrix(text: string, errorCorrection: ErrorCorrection): QrMatrix {
@@ -31,24 +21,19 @@ export function buildMatrix(text: string, errorCorrection: ErrorCorrection): QrM
     });
   }
   try {
-    const code = create(text, { errorCorrectionLevel: errorCorrection });
-    const { size, data } = code.modules;
-    return {
-      size,
-      version: code.version,
-      isDark: (row, column) => data[row * size + column] === 1,
-    };
+    return encodeQr(text, errorCorrection);
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : '';
+    const root = cause instanceof ToolError && cause.cause ? cause.cause : cause;
+    const message = root instanceof Error ? root.message : '';
     if (/too big/i.test(message)) {
       throw new ToolError(s.thatIsTooMuch, {
         detail: errorCorrection === 'L' ? s.shortenTheContent : s.shortenTheContentOr,
-        cause,
+        cause: root,
       });
     }
     throw new ToolError(s.theQrCodeCould, {
       detail: message || undefined,
-      cause,
+      cause: root,
     });
   }
 }
