@@ -7,12 +7,8 @@ import { Button } from '@/ui/Button';
 import { Segmented, Toggle } from '@/ui/controls';
 import { useMounted, useStore } from '@/ui/store-hooks';
 import { toast } from '@/ui/toast';
-import {
-  forgetSavedPages,
-  listSavedPages,
-  offlineSupported,
-  useOfflineState,
-} from './offline-client';
+import { offlineSupported, useOfflineState } from './offline-client';
+import { forgetSavedPages, listSavedPages } from './offline-manage';
 import { ErrorReportSettings } from './ErrorReportSettings';
 import { favoritesStore, recentsStore, settingsStore, type ThemeChoice } from './user-data';
 import { s } from '@/strings/site/settings';

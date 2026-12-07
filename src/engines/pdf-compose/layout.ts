@@ -666,26 +666,32 @@ function layoutTable(flow: Flow, block: Extract<Block, { type: 'table' }>, ctx: 
       return;
     }
     // Taller than a page: split between lines, never through one.
-    const remaining = cells.map((lines) => [...lines]);
-    while (remaining.some((lines) => lines.length > 0)) {
+    const heads = new Int32Array(cells.length);
+    const hasRemaining = () => cells.some((lines, col) => heads[col]! < lines.length);
+    while (hasRemaining()) {
       const room = flow.bottom - flow.y - pad * 2;
-      const slice = remaining.map((lines) => {
+      const slice = cells.map((lines, col) => {
         const taken: Line[] = [];
         let used = 0;
-        while (lines.length > 0 && used + (lines[0] as Line).height <= room) {
-          const line = lines.shift() as Line;
+        let head = heads[col]!;
+        while (head < lines.length && used + (lines[head] as Line).height <= room) {
+          const line = lines[head++] as Line;
           used += line.height;
           taken.push(line);
         }
+        heads[col] = head;
         return taken;
       });
       if (slice.every((lines) => lines.length === 0)) {
         if (!flow.hasContent || flow.y <= flow.top + headerHeight + 0.01) {
           // Not even one line fits on an empty page: draw one anyway rather than loop.
-          for (let column = 0; column < remaining.length; column += 1) {
-            const lines = remaining[column] as Line[];
-            const line = lines.shift();
-            if (line) (slice[column] as Line[]).push(line);
+          for (let column = 0; column < cells.length; column += 1) {
+            const lines = cells[column] as Line[];
+            const head = heads[column]!;
+            if (head < lines.length) {
+              (slice[column] as Line[]).push(lines[head] as Line);
+              heads[column] = head + 1;
+            }
           }
         } else {
           flow.newPage();
@@ -695,7 +701,7 @@ function layoutTable(flow: Flow, block: Extract<Block, { type: 'table' }>, ctx: 
         }
       }
       drawRow(slice, rowHeight(slice), false);
-      if (remaining.some((lines) => lines.length > 0)) {
+      if (hasRemaining()) {
         flow.newPage();
         flow.hasContent = true;
         drawHeader();

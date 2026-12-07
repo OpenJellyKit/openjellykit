@@ -51,4 +51,6 @@ export const s = defineStrings('design/contrast-checker', {
     'Body text at 16 px. The quick brown fox jumps over the lazy dog, and the readers who need contrast most can still follow along.',
   previewOf: (text: string, background: string) =>
     `Preview of ${text} text on a ${background} background`,
+  parserLoadFailed: 'The extended color parser could not be loaded.',
+  parserLoadFailedDetail: 'Check your connection, then try again.',
 });

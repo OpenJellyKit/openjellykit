@@ -31,11 +31,19 @@ export function archiveFileName(input: string): string {
 }
 
 /**
- * Avoids storing an entry literally named "__proto__", which can break object-keyed
- * consumers (including unzipSync callers) or prototype-sensitive tools.
+ * Sanitises a ZIP entry path so it cannot traverse outside the extraction
+ * directory, carry drive prefixes or control characters, or use "__proto__"
+ * as an entry or segment name.
  */
-function storableName(name: string): string {
-  return name === '__proto__' ? '__proto__ (renamed)' : name;
+export function sanitizeEntryName(name: string): string {
+  const normalized = name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').replace(/\\/g, '/');
+  const segments: string[] = [];
+  for (let part of normalized.split('/')) {
+    if (segments.length === 0) part = part.replace(/^[a-zA-Z]:+/, '');
+    if (!part || part === '.' || part === '..') continue;
+    segments.push(part === '__proto__' ? '__proto__ (renamed)' : part);
+  }
+  return segments.length > 0 ? segments.join('/') : 'file';
 }
 
 function yieldTurn(): Promise<void> {
@@ -88,7 +96,7 @@ export async function createZip(
   // The signal may have fired while the library was loading.
   throwIfAborted(signal);
 
-  const names = uniqueNames(entries.map((entry) => storableName(entry.name)));
+  const names = uniqueNames(entries.map((entry) => sanitizeEntryName(entry.name)));
   const chunks: Uint8Array[] = [];
   let totalLength = 0;
   let failure: Error | null = null;
@@ -113,7 +121,7 @@ export async function createZip(
       await yieldTurn();
       throwIfAborted(signal);
     }
-    const name = names[index] ?? entry.name;
+    const name = names[index] ?? sanitizeEntryName(entry.name);
     const store = level === 'store' || isAlreadyCompressed(name);
     const zipEntry = store
       ? new ZipPassThrough(name)
@@ -156,7 +164,7 @@ export async function createZipFromFiles(
   const { Zip, ZipDeflate, ZipPassThrough } = await import('fflate');
   throwIfAborted(signal);
 
-  const names = uniqueNames(files.map((file) => storableName(file.name)));
+  const names = uniqueNames(files.map((file) => sanitizeEntryName(file.name)));
   const chunks: BlobPart[] = [];
   let failure: Error | null = null;
   const checkFailure = () => {
@@ -179,7 +187,7 @@ export async function createZipFromFiles(
     }
     onProgress?.(index / (files.length + 1), s.reading(file.name));
 
-    const name = names[index] ?? file.name;
+    const name = names[index] ?? sanitizeEntryName(file.name);
     const store = level === 'store' || isAlreadyCompressed(name);
     const zipEntry = store
       ? new ZipPassThrough(name)

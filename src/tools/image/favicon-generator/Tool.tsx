@@ -2,15 +2,11 @@
 
 import { ImageUp, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import {
-  decodeImage,
-  encodeCanvas,
-  prepareSvgBlob,
-  renderToCanvas,
-  type DecodedImage,
+import type {
+  DecodedImage,
+  prepareSvgBlob as PrepareSvgBlob,
+  renderToCanvas as RenderToCanvas,
 } from '@/engines/image-canvas';
-import { writeIco } from '@/engines/ico-file';
-import { zipFiles } from '@/lib/download';
 import { ToolError } from '@/lib/errors';
 import {
   context2d,
@@ -77,7 +73,11 @@ function shrink(
       temporary = null;
       let next: CanvasLike;
       try {
-        next = renderToCanvas(picture, { width, height });
+        next = createCanvas(width, height);
+        const ctx = context2d(next);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(picture, 0, 0, width, height);
       } finally {
         releaseCanvas(previous);
       }
@@ -149,6 +149,7 @@ async function renderPng(
   source: ImageBitmap | null,
   opaque = false,
 ): Promise<Blob> {
+  const { encodeCanvas } = await import('@/engines/image-canvas');
   const canvas = createCanvas(size, size);
   try {
     paintIcon(context2d(canvas), size, values, source, opaque);
@@ -159,6 +160,7 @@ async function renderPng(
 }
 
 async function buildIco(values: Options, source: ImageBitmap | null): Promise<Blob> {
+  const { writeIco } = await import('@/engines/ico-file');
   const images = [];
   for (const size of ICO_SIZES) {
     const blob = await renderPng(size, values, source);
@@ -168,6 +170,7 @@ async function buildIco(values: Options, source: ImageBitmap | null): Promise<Bl
 }
 
 async function buildPackage(values: Options, source: ImageBitmap | null): Promise<Blob> {
+  const { zipFiles } = await import('@/lib/download');
   const files: OutputFile[] = [{ name: 'favicon.ico', blob: await buildIco(values, source) }];
   for (const file of PNG_FILES) {
     files.push({ name: file.name, blob: await renderPng(file.size, values, source, file.opaque) });
@@ -195,13 +198,19 @@ type Logo = { bitmap: ImageBitmap; name: string; width: number; height: number }
  * Android) still has more than enough pixels: such a decode is accepted, and the real size shown.
  */
 async function loadLogo(file: File): Promise<Logo> {
+  const { decodeImage, prepareSvgBlob, renderToCanvas } = await import('@/engines/image-canvas');
   const decoded = await decodeImage(file, { allowReduced: true });
-  const bitmap = await drawableLogo(file, decoded);
+  const bitmap = await drawableLogo(file, decoded, prepareSvgBlob, renderToCanvas);
   const { width, height } = decoded.reducedFrom ?? bitmap;
   return { bitmap, name: file.name, width, height };
 }
 
-async function drawableLogo(file: File, decoded: DecodedImage): Promise<ImageBitmap> {
+async function drawableLogo(
+  file: File,
+  decoded: DecodedImage,
+  prepareSvgBlob: typeof PrepareSvgBlob,
+  renderToCanvas: typeof RenderToCanvas,
+): Promise<ImageBitmap> {
   const longest = Math.max(decoded.width, decoded.height);
   if (decoded.format !== 'svg' || longest >= VECTOR_SIDE) return decoded.bitmap;
   // A vector drawn from an <img> is rasterised at the size it is drawn, not its own size.

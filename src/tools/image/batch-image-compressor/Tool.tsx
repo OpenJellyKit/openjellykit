@@ -1,26 +1,28 @@
 'use client';
 
-import {
-  decodeImage,
-  encodeCanvas,
-  oneAtATime,
-  releaseCanvas,
-  renderToCanvas,
-  supportedEncodeTypes,
-} from '@/engines/image-canvas';
-import { searchQualityForBytes } from '@/engines/image-output';
+import type { CanvasLike } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
-import { compressedName, describeSource, planCompression, sameFormatNote } from './logic';
 import { fields as allFields } from './options';
 import { s } from './strings';
 
-const describe = oneAtATime(async (file: File): Promise<string> => {
-  const image = await decodeImage(file);
-  image.close();
-  const note = sameFormatNote(image.format, await supportedEncodeTypes());
-  return describeSource(image, image.animated, note);
-});
+let describeChain: Promise<unknown> = Promise.resolve();
+
+function describe(file: File, { signal }: { signal: AbortSignal }): Promise<string | undefined> {
+  const next = describeChain.then(async () => {
+    if (signal.aborted) return undefined;
+    const [{ decodeImage, supportedEncodeTypes }, { describeSource, sameFormatNote }] =
+      await Promise.all([import('@/engines/image-canvas'), import('./logic')]);
+    if (signal.aborted) return undefined;
+    const image = await decodeImage(file, { signal });
+    image.close();
+    if (signal.aborted) return undefined;
+    const note = sameFormatNote(image.format, await supportedEncodeTypes());
+    return describeSource(image, image.animated, note);
+  });
+  describeChain = next.catch(() => undefined);
+  return next;
+}
 
 /** The format each choice writes ("Same as original" is not one), for offering only those. */
 const TYPE_OF = { same: null, jpeg: 'image/jpeg', webp: 'image/webp', png: 'image/png' } as const;
@@ -50,9 +52,18 @@ function Compressor({ fields }: { fields: typeof allFields }) {
       dropHint={s.dropHint}
       describe={describe}
       convert={async (file, options, { signal, progress }) => {
+        const [
+          { decodeImage, encodeCanvas, releaseCanvas, renderToCanvas, supportedEncodeTypes },
+          { searchQualityForBytes },
+          { compressedName, planCompression },
+        ] = await Promise.all([
+          import('@/engines/image-canvas'),
+          import('@/engines/image-output'),
+          import('./logic'),
+        ]);
         const writable = await supportedEncodeTypes();
         const image = await decodeImage(file, { signal });
-        let canvas: ReturnType<typeof renderToCanvas> | null = null;
+        let canvas: CanvasLike | null = null;
         try {
           const plan = planCompression(image, options, writable);
           canvas = renderToCanvas(image.bitmap, {

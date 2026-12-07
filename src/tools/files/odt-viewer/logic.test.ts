@@ -1,6 +1,15 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { baseName, formatOdfDate, htmlFile, MAX_PART_BYTES, odtReadout, readOdt } from './logic';
+import {
+  baseName,
+  formatOdfDate,
+  htmlFile,
+  MAX_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_TOTAL_BYTES,
+  odtReadout,
+  readOdt,
+} from './logic';
 import { buildOdt, buildSampleOdt } from './sample';
 import { s } from './strings';
 
@@ -232,6 +241,61 @@ describe('hostile and large input', () => {
     await expect(open(big)).rejects.toThrow(s.partTooLarge);
   });
 
+  it('refuses a STORED entry whose compressed size exceeds the limit despite a tiny originalSize', async () => {
+    const zip = buildRawZip([
+      {
+        name: 'content.xml',
+        data: strToU8(content('<text:p>ok</text:p>')),
+        compressedSize: MAX_PART_BYTES + 1,
+        uncompressedSize: 10,
+      },
+    ]);
+    await expect(readOdt(zip)).rejects.toThrow(s.partTooLarge);
+  });
+
+  it('uses only the first matching XML part when duplicate entry names appear', async () => {
+    const zip = buildRawZip([
+      { name: 'content.xml', data: strToU8(content('<text:p>First</text:p>')) },
+      {
+        name: 'content.xml',
+        data: strToU8(content('<text:p>Second</text:p>')),
+        compressedSize: MAX_PART_BYTES + 1,
+        uncompressedSize: MAX_PART_BYTES + 1,
+      },
+    ]);
+    const document = await readOdt(zip);
+    expect(document.text).toBe('First\n');
+  });
+
+  it('refuses archives whose extracted parts combined exceed MAX_TOTAL_BYTES', async () => {
+    const halfPlus = Math.floor(MAX_TOTAL_BYTES / 2) + 1024;
+    const zip = buildRawZip([
+      {
+        name: 'content.xml',
+        data: strToU8(content('<text:p>ok</text:p>')),
+        compressedSize: halfPlus,
+        uncompressedSize: halfPlus,
+      },
+      {
+        name: 'styles.xml',
+        data: strToU8('<styles/>'),
+        compressedSize: halfPlus,
+        uncompressedSize: halfPlus,
+      },
+    ]);
+    await expect(readOdt(zip)).rejects.toThrow(s.partTooLarge);
+  });
+
+  it('refuses archives with more than MAX_ENTRIES entries', async () => {
+    const entries: RawZipEntry[] = [];
+    const empty = new Uint8Array(0);
+    for (let i = 0; i <= MAX_ENTRIES; i += 1) {
+      entries.push({ name: `f${i}`, data: empty });
+    }
+    const zip = buildRawZip(entries);
+    await expect(readOdt(zip)).rejects.toThrow(s.damaged);
+  });
+
   it('shows an empty document as empty', async () => {
     const document = await open('');
     expect(document.html).toBe('');
@@ -239,6 +303,69 @@ describe('hostile and large input', () => {
     expect(document.words).toBe(0);
   });
 });
+
+type RawZipEntry = {
+  name: string;
+  data: Uint8Array;
+  compressedSize?: number;
+  uncompressedSize?: number;
+};
+
+/** Builds a minimal STORED ZIP allowing duplicate names and custom central-directory sizes. */
+function buildRawZip(entries: RawZipEntry[]): Uint8Array {
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+  let centralSize = 0;
+  for (const entry of entries) {
+    const nameBytes = strToU8(entry.name);
+    const local = new Uint8Array(30 + nameBytes.length + entry.data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint32(18, entry.data.length, true);
+    lv.setUint32(22, entry.data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(entry.data, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint32(20, entry.compressedSize ?? entry.data.length, true);
+    cv.setUint32(24, entry.uncompressedSize ?? entry.data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    centralParts.push(central);
+
+    offset += local.length;
+    centralSize += central.length;
+  }
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+
+  const out = new Uint8Array(offset + centralSize + 22);
+  let cursor = 0;
+  for (const part of localParts) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  for (const part of centralParts) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  out.set(eocd, cursor);
+  return out;
+}
 
 describe('errors', () => {
   it('explains every refusal', async () => {

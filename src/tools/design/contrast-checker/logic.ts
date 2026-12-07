@@ -1,8 +1,12 @@
 import {
+  colorStrings,
   composite,
   contrastRatio,
-  fromOklch,
-  parseCssColor,
+  couldBeExtendedCssColor,
+  fromOklchUnit,
+  parseBasicCssColor,
+  parseOklchCssColor,
+  relativeLuminance,
   toHex,
   toOklchParts,
   type Srgb,
@@ -12,6 +16,8 @@ import { isToolError, ToolError } from '@/lib/errors';
 import type { Readout, ReadoutRow, Tone } from '@/lib/readout';
 import type { Inputs } from './options';
 import { s } from './strings';
+
+export type ColorParser = (input: string) => Srgba;
 
 const WHITE: Srgb = { r: 1, g: 1, b: 1 };
 
@@ -32,10 +38,36 @@ export function formatRatio(ratio: number): string {
   return (Math.floor(ratio * 100 + 1e-9) / 100).toFixed(2);
 }
 
-function read(input: string, empty: string, wrap: (message: string) => string): Srgba {
+function colorNeedsFullParser(input: string): boolean {
+  if (!input.trim()) return false;
+  try {
+    const basic = parseBasicCssColor(input) ?? parseOklchCssColor(input);
+    return basic === null && couldBeExtendedCssColor(input);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when either input needs the lazily loaded full CSS color parser
+ * (extended named colors such as `rebeccapurple`, or CSS Color 4 functions beyond `oklch`).
+ */
+export function inputsNeedFullParser(inputs: Inputs): boolean {
+  return colorNeedsFullParser(inputs.text) || colorNeedsFullParser(inputs.background);
+}
+
+function read(
+  input: string,
+  empty: string,
+  wrap: (message: string) => string,
+  fallbackParser?: ColorParser,
+): Srgba {
   if (!input.trim()) throw new ToolError(empty);
   try {
-    return parseCssColor(input);
+    const basic = parseBasicCssColor(input) ?? parseOklchCssColor(input);
+    if (basic) return basic;
+    if (fallbackParser) return fallbackParser(input);
+    throw new ToolError(colorStrings.notAColor(input.trim()), { detail: colorStrings.examples });
   } catch (error) {
     if (isToolError(error)) throw new ToolError(wrap(error.message), { detail: error.detail });
     throw error;
@@ -52,9 +84,9 @@ export type Pair = {
   backgroundAlpha: number;
 };
 
-export function measure(inputs: Inputs): Pair {
-  const rawText = read(inputs.text, s.enterText, s.inText);
-  const rawBackground = read(inputs.background, s.enterBackground, s.inBackground);
+export function measure(inputs: Inputs, fallbackParser?: ColorParser): Pair {
+  const rawText = read(inputs.text, s.enterText, s.inText, fallbackParser);
+  const rawBackground = read(inputs.background, s.enterBackground, s.inBackground, fallbackParser);
   const background = composite(rawBackground, WHITE);
   const text = composite(rawText, background);
   return {
@@ -66,36 +98,77 @@ export function measure(inputs: Inputs): Pair {
   };
 }
 
+function ratioFromLuminance(a: number, b: number): number {
+  return a >= b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05);
+}
+
+const CONTRAST_STEPS = 16;
+
 /**
  * The color nearest to `start` in OKLCH lightness, keeping its hue and as much
  * chroma as sRGB allows, whose contrast with `against` is at least `target`.
  * Returns null when neither black nor white of that hue gets there.
  */
 export function nearestPassing(start: Srgb, against: Srgb, target: number): Srgb | null {
-  if (contrastRatio(start, against) >= target) return start;
+  const againstLum = relativeLuminance(against);
+  if (ratioFromLuminance(relativeLuminance(start), againstLum) >= target) return start;
   const { l, c, h } = toOklchParts(start);
+  const H = Number.isFinite(h) ? ((h % 360) + 360) % 360 : 0;
+  const rad = (H * Math.PI) / 180;
+  const cosH = Math.cos(rad);
+  const sinH = Math.sin(rad);
+  const at = (lightness: number) => fromOklchUnit(lightness, c, cosH, sinH);
+  const ratioOf = (color: Srgb) => ratioFromLuminance(relativeLuminance(color), againstLum);
+
   let best: { color: Srgb; distance: number } | null = null;
   for (const end of [0, 1]) {
-    const at = (lightness: number) => fromOklch(lightness, c, h);
-    if (contrastRatio(at(end), against) < target) continue;
+    if (ratioOf(at(end)) < target) continue;
     // Contrast grows steadily as lightness moves away from the other color, so
     // the first lightness that reaches the target is found by bisection.
     let near = l;
     let far = end;
-    for (let step = 0; step < 40; step += 1) {
-      const middle = (near + far) / 2;
-      if (contrastRatio(at(middle), against) >= target) far = middle;
+    for (let step = 0; step < CONTRAST_STEPS; step += 1) {
+      const middle = (near + far) * 0.5;
+      if (ratioOf(at(middle)) >= target) far = middle;
       else near = middle;
     }
-    // Rounding to 8-bit hex can land just short; walk on until it really passes.
+    // Rounding to 8-bit hex can land just short; bracket exponentially and refine.
     let lightness = far;
     let color = hexRound(at(lightness));
-    const direction = end === 0 ? -1 : 1;
-    while (contrastRatio(color, against) < target && lightness !== end) {
-      lightness = direction < 0 ? Math.max(0, lightness - 0.001) : Math.min(1, lightness + 0.001);
-      color = hexRound(at(lightness));
+    let ratio = ratioOf(color);
+    const lighter = end === 1;
+    if (ratio < target && lightness !== end) {
+      let step = 0.001;
+      let lo = far;
+      let hi = far;
+      let hiColor = color;
+      let hiRatio = ratio;
+      while (hiRatio < target && hi !== end) {
+        lo = hi;
+        hi = lighter ? Math.min(1, far + step) : Math.max(0, far - step);
+        hiColor = hexRound(at(hi));
+        hiRatio = ratioOf(hiColor);
+        step *= 2;
+      }
+      if (Math.abs(hi - lo) > 0.001) {
+        for (let i = 0; i < 10 && Math.abs(hi - lo) > 0.001; i += 1) {
+          const mid = (lo + hi) * 0.5;
+          const midColor = hexRound(at(mid));
+          const midRatio = ratioOf(midColor);
+          if (midRatio >= target) {
+            hi = mid;
+            hiColor = midColor;
+            hiRatio = midRatio;
+          } else {
+            lo = mid;
+          }
+        }
+      }
+      lightness = hi;
+      color = hiColor;
+      ratio = hiRatio;
     }
-    if (contrastRatio(color, against) < target) continue;
+    if (ratio < target) continue;
     const distance = Math.abs(lightness - l);
     if (!best || distance < best.distance) best = { color, distance };
   }
@@ -127,8 +200,8 @@ function verdict(ratio: number): { tone: Tone; text: string } {
   return { tone: 'danger', text: s.verdictFail };
 }
 
-export function contrastReadout(inputs: Inputs): Readout {
-  const pair = measure(inputs);
+export function contrastReadout(inputs: Inputs, fallbackParser?: ColorParser): Readout {
+  const pair = measure(inputs, fallbackParser);
   const { ratio } = pair;
   const shown = formatRatio(ratio);
   const v = verdict(ratio);
@@ -194,9 +267,12 @@ export function contrastReadout(inputs: Inputs): Readout {
 }
 
 /** The two painted colors as hex, for the preview; null while either is invalid. */
-export function previewColors(inputs: Inputs): { text: string; background: string } | null {
+export function previewColors(
+  inputs: Inputs,
+  fallbackParser?: ColorParser,
+): { text: string; background: string } | null {
   try {
-    const pair = measure(inputs);
+    const pair = measure(inputs, fallbackParser);
     return { text: toHex(pair.text), background: toHex(pair.background) };
   } catch {
     return null;

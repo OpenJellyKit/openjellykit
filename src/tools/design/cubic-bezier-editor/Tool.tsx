@@ -112,8 +112,13 @@ export default function CubicBezierEditor() {
   }
 
   function grab(handle: 1 | 2, event: ReactPointerEvent<SVGElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer the browser does not track cannot be captured; dragging still works.
+    }
     setDragging({ handle, range: rangeFor(curve) });
   }
 
@@ -219,6 +224,7 @@ export default function CubicBezierEditor() {
               onPointerMove={move}
               onPointerUp={() => setDragging(null)}
               onPointerCancel={() => setDragging(null)}
+              onLostPointerCapture={() => setDragging(null)}
             >
               <rect
                 x={toX(0)}

@@ -260,7 +260,7 @@ export function Annotator({
     const active = drag.current;
     if (!active || active.pointer !== event.pointerId) return;
     drag.current = null;
-    if (active.kind !== 'draw' || active.recorded || event.type === 'pointercancel') return;
+    if (active.kind !== 'draw' || active.recorded || event.type !== 'pointerup') return;
     // A tap, not a drag: leave a mark of a sensible size where it landed.
     const mark: Mark =
       active.tool === 'arrow'
@@ -318,6 +318,7 @@ export function Annotator({
         onPointerMove={move}
         onPointerUp={finish}
         onPointerCancel={finish}
+        onLostPointerCapture={finish}
       >
         {marks.map((mark) => {
           const box = toStagePercent(markBounds(mark, metrics), layout);

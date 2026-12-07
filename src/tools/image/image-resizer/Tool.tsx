@@ -1,44 +1,37 @@
 'use client';
 
 import { useMemo } from 'react';
-import {
-  assertDecodedCovers,
-  checkOutputSize,
-  decodeImage,
-  ENCODE_INFO,
-  encodeCanvas,
-  hasTransparency,
-  LARGE_CANVAS_PIXELS,
-  maxCanvasPixels,
-  releaseCanvas,
-  renderToCanvas,
-  supportedEncodeTypes,
+import type {
+  checkOutputSize as CheckOutputSize,
+  maxCanvasPixels as MaxCanvasPixels,
 } from '@/engines/image-canvas';
-import { context2d, createCanvas, type CanvasLike } from '@/lib/files';
+import type {
+  CanvasImageType as EncodeType,
+  CanvasLike,
+  context2d as Context2d,
+  createCanvas as CreateCanvas,
+} from '@/lib/files';
 import { FileConverterShell } from '@/shells';
-import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
-import {
-  background,
-  outputFormat,
-  outputName,
-  placement,
-  PREFERRED,
-  targetSize,
-  TYPE_OF,
-  type ResizeOptions,
-  type ShapeFit,
-  type Size,
+import { formatLabel, useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
+import type {
+  background as BackgroundFn,
+  OutputFormat,
+  placement as PlacementFn,
+  ResizeOptions,
+  ShapeFit,
+  Size,
 } from './logic';
-import { s } from './strings';
 import { fields } from './options';
+import { s } from './strings';
 
-/*
- * The decode is bounded by memory, not by this browser's canvas: a large photo can still be made
- * smaller here. The canvas limit is checked when the result is drawn. A phone may open a very
- * large photo at a reduced size; the real size is what the list shows and what sizes are
- * worked out from.
- */
-const DECODE = { allowReduced: true, maxPixels: LARGE_CANVAS_PIXELS } as const;
+const TYPE_OF: Readonly<Record<OutputFormat, EncodeType | null>> = {
+  same: null,
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+const PREFERRED: readonly OutputFormat[] = ['same'];
 
 export default function ImageResizer() {
   const format = useWritableFormat(fields, 'format', TYPE_OF, PREFERRED);
@@ -46,7 +39,7 @@ export default function ImageResizer() {
   const shown = useMemo(() => {
     if (!narrowed || !format.unwritable.includes('image/webp')) return narrowed;
     // "Same as original" cannot keep WebP here; say what it writes instead, under the choice.
-    const help = s.sameFallback(ENCODE_INFO['image/webp'].label);
+    const help = s.sameFallback(formatLabel('image/webp'));
     return { ...narrowed, format: { ...narrowed.format, help } };
   }, [narrowed, format.unwritable]);
   // A moment on a first visit, while the browser is asked which formats it writes.
@@ -61,15 +54,43 @@ export default function ImageResizer() {
         zipName="resized-images.zip"
         dropTitle={s.dropImagesHere}
         describe={async (file) => {
-          const image = await decodeImage(file, DECODE);
+          const { decodeImage, LARGE_CANVAS_PIXELS } = await import('@/engines/image-canvas');
+          const image = await decodeImage(file, {
+            allowReduced: true,
+            maxPixels: LARGE_CANVAS_PIXELS,
+          });
           image.close();
           const real = image.reducedFrom ?? image;
           const text = s.dimensions(real.width, real.height);
           return image.reducedFrom ? s.openedAt(text, image.width, image.height) : text;
         }}
         convert={async (file, options, { signal }) => {
+          const [
+            {
+              assertDecodedCovers,
+              checkOutputSize,
+              decodeImage,
+              encodeCanvas,
+              hasTransparency,
+              LARGE_CANVAS_PIXELS,
+              maxCanvasPixels,
+              releaseCanvas,
+              renderToCanvas,
+              supportedEncodeTypes,
+            },
+            { context2d, createCanvas },
+            { background, outputFormat, outputName, placement, targetSize },
+          ] = await Promise.all([
+            import('@/engines/image-canvas'),
+            import('@/lib/files'),
+            import('./logic'),
+          ]);
           const writable = await supportedEncodeTypes();
-          const image = await decodeImage(file, { ...DECODE, signal });
+          const image = await decodeImage(file, {
+            allowReduced: true,
+            maxPixels: LARGE_CANVAS_PIXELS,
+            signal,
+          });
           let canvas: CanvasLike | null = null;
           try {
             const size = targetSize(image.reducedFrom ?? image, options);
@@ -80,7 +101,14 @@ export default function ImageResizer() {
             const fallback = asked.mime !== outputFormat(file.type, options.format).mime;
             canvas =
               options.mode === 'exact' && options.fit !== 'stretch'
-                ? drawPlaced(image.bitmap, size, fallback ? 'image/png' : asked.mime, options)
+                ? drawPlaced(image.bitmap, size, fallback ? 'image/png' : asked.mime, options, {
+                    checkOutputSize,
+                    maxCanvasPixels,
+                    createCanvas,
+                    context2d,
+                    placement,
+                    background,
+                  })
                 : renderToCanvas(image.bitmap, {
                     width: size.width,
                     height: size.height,
@@ -112,12 +140,20 @@ function drawPlaced(
   size: Size,
   mime: string,
   options: ResizeOptions & { fit: ShapeFit; padColor: string; transparentPad: boolean },
+  deps: {
+    checkOutputSize: typeof CheckOutputSize;
+    maxCanvasPixels: typeof MaxCanvasPixels;
+    createCanvas: typeof CreateCanvas;
+    context2d: typeof Context2d;
+    placement: typeof PlacementFn;
+    background: typeof BackgroundFn;
+  },
 ): CanvasLike {
-  checkOutputSize(size, maxCanvasPixels());
-  const { from, to } = placement(bitmap, size, options.fit);
-  const canvas = createCanvas(size.width, size.height);
-  const context = context2d(canvas);
-  const fill = background(mime, size, to, options);
+  deps.checkOutputSize(size, deps.maxCanvasPixels());
+  const { from, to } = deps.placement(bitmap, size, options.fit);
+  const canvas = deps.createCanvas(size.width, size.height);
+  const context = deps.context2d(canvas);
+  const fill = deps.background(mime, size, to, options);
   if (fill) {
     context.fillStyle = fill.color;
     for (const r of fill.rects) context.fillRect(r.x, r.y, r.width, r.height);

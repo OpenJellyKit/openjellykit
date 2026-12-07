@@ -182,14 +182,23 @@ export class Chime {
   unlock(): void {
     const Context = audioContextClass();
     if (!Context) throw new ToolError(s.noAudio, { detail: s.noAudioHint });
-    this.context ??= new Context();
-    if (this.context.state === 'suspended') void this.context.resume();
+    if (!this.context || this.context.state === 'closed') {
+      try {
+        this.context = new Context();
+      } catch (cause) {
+        throw new ToolError(s.noAudio, { detail: s.noAudioHint, cause });
+      }
+    }
+    // Resume both 'suspended' and Safari iOS 'interrupted' contexts.
+    if (this.context.state !== 'running') {
+      void Promise.resolve(this.context.resume()).catch(() => undefined);
+    }
   }
 
   /** Plays the alarm `delayMs` from now. Returns a function that cancels it. */
   schedule(delayMs: number, volume = 0.25): () => void {
     const context = this.context;
-    if (!context) return () => {};
+    if (!context || context.state === 'closed') return () => {};
     const start = context.currentTime + Math.max(0, delayMs) / SECOND;
     const output = context.createGain();
     output.gain.value = volume;
@@ -222,7 +231,8 @@ export class Chime {
   }
 
   close(): void {
-    void this.context?.close();
+    const context = this.context;
     this.context = undefined;
+    if (context) void Promise.resolve(context.close()).catch(() => undefined);
   }
 }

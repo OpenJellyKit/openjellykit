@@ -43,12 +43,17 @@ export function playSynth(
 ): Playback {
   const Context = audioContextConstructor();
   if (!Context) throw new ToolError(s.noPlayback);
-  const context = new Context();
+  let context: AudioContext;
+  try {
+    context = new Context();
+  } catch (cause) {
+    throw new ToolError(s.noPlayback, { cause });
+  }
   let synth;
   try {
     synth = createSynth({ ...spec, sampleRate: context.sampleRate });
   } catch (error) {
-    void context.close();
+    void Promise.resolve(context.close()).catch(() => undefined);
     throw error;
   }
   // A context closed before it starts (a stop at once, or Firefox with no sound device, where it
@@ -73,9 +78,14 @@ export function playSynth(
       } catch {
         // A source that never started cannot be stopped; it is dropped anyway.
       }
+      try {
+        source.disconnect();
+      } catch {
+        // Already disconnected.
+      }
     }
     sources.clear();
-    void context.close();
+    void Promise.resolve(context.close()).catch(() => undefined);
     onEnd?.();
   };
 

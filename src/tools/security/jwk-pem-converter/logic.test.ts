@@ -328,4 +328,16 @@ describe('errors', () => {
     }
     expect(derNull()).toEqual(Uint8Array.of(5, 0));
   });
+
+  it('scans repeated unclosed BEGIN markers in linear time and enforces MAX_BLOCKS', async () => {
+    const { MAX_BLOCKS, readPemBlocks } = await import('./logic');
+    const hostile = `${'-----BEGIN PUBLIC KEY-----\n'.repeat(20_000)}-----END OTHER-----`;
+    const started = performance.now();
+    expect(() => readPemBlocks(hostile)).toThrow(new ToolError(s.noPem));
+    expect(performance.now() - started).toBeLessThan(1000);
+
+    const one = pem(KEYS.ed25519!.publicKey, 'spki');
+    const tooMany = Array.from({ length: MAX_BLOCKS + 1 }, () => one).join('\n');
+    await fails(tooMany, s.tooManyBlocks(MAX_BLOCKS));
+  });
 });

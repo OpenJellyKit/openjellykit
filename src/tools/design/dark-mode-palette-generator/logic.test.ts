@@ -192,6 +192,15 @@ describe('buildDarkPalette', () => {
     expect(Date.now() - started).toBeLessThan(3000);
     expect(palette.tokens).toHaveLength(MAX_TOKENS);
   });
+
+  it('supports extended named colors and CSS Color 4 syntax when the fallback parser is supplied', () => {
+    const palette = buildDarkPalette(
+      { ...base, palette: 'background: #ffffff\nbrand: rebeccapurple\naccent: coral' },
+      parseCssColor,
+    );
+    expect(palette.tokens.find((t) => t.name === 'brand')!.light).toBe('#663399');
+    expect(palette.tokens.find((t) => t.name === 'accent')!.light).toBe('#ff7f50');
+  });
 });
 
 describe('exports', () => {

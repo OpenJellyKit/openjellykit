@@ -179,14 +179,18 @@ const PROBE_TIMEOUT_MS = 5000;
 
 /**
  * Asks the browser for the length of a media file without decoding it.
- * Resolves undefined when the browser cannot tell.
+ * Resolves undefined when the browser cannot tell or the signal aborts.
  */
-export function probeDuration(file: Blob & { type: string }): Promise<number | undefined> {
-  if (typeof document === 'undefined') return Promise.resolve(undefined);
+export function probeDuration(
+  file: Blob & { type: string },
+  signal?: AbortSignal,
+): Promise<number | undefined> {
+  if (typeof document === 'undefined' || signal?.aborted) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const media = document.createElement(file.type.startsWith('video/') ? 'video' : 'audio');
     let settled = false;
+    const onAbort = () => finish(undefined);
     // Some browsers (notably on iOS) may never load metadata for a detached
     // element; the duration is only a hint, so do not wait for it forever.
     const timer = setTimeout(() => finish(undefined), PROBE_TIMEOUT_MS);
@@ -194,12 +198,19 @@ export function probeDuration(file: Blob & { type: string }): Promise<number | u
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       media.onloadedmetadata = null;
       media.onerror = null;
       media.removeAttribute('src');
+      try {
+        if (typeof media.load === 'function') media.load();
+      } catch {
+        // Synthetic media mocks may omit load().
+      }
       URL.revokeObjectURL(url);
       resolve(value);
     };
+    signal?.addEventListener('abort', onAbort, { once: true });
     media.preload = 'metadata';
     media.onloadedmetadata = () =>
       finish(Number.isFinite(media.duration) && media.duration > 0 ? media.duration : undefined);

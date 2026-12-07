@@ -18,6 +18,7 @@ export type VideoLike = {
   readonly videoWidth: number;
   readonly videoHeight: number;
   readonly readyState: number;
+  readonly seeking?: boolean;
   readonly error: { code: number } | null;
   muted: boolean;
   playsInline: boolean;
@@ -228,10 +229,13 @@ export async function openVideoWith(
           presented = true;
         });
       }
-      const sought = waitFor(env, video, ['seeked'], timeoutMs, failure, seekSignal);
-      video.currentTime = target;
+      const alreadyThere = Math.abs(video.currentTime - target) < 1e-6 && !video.seeking;
+      const sought = alreadyThere
+        ? null
+        : waitFor(env, video, ['seeked'], timeoutMs, failure, seekSignal);
+      if (!alreadyThere) video.currentTime = target;
       try {
-        await sought;
+        if (sought) await sought;
         if (video.readyState < HAVE_CURRENT_DATA) {
           await waitFor(
             env,

@@ -54,23 +54,24 @@ describe('levels', () => {
     expect(gainToDb(0)).toBe(-Infinity);
   });
 
-  it('finds the peak across channels, ignoring NaN', () => {
-    expect(peak(audio(8000, [0.1, -0.7], [0.3, NaN]))).toBeCloseTo(0.7, 6);
+  it('finds the peak across channels, ignoring NaN and Infinity', () => {
+    expect(peak(audio(8000, [0.1, -0.7, Infinity], [0.3, NaN, -Infinity]))).toBeCloseTo(0.7, 6);
     expect(peak(audio(8000, []))).toBe(0);
     expect(peak({ sampleRate: 8000, channels: [] })).toBe(0);
   });
 
-  it('measures RMS: a full-scale sine is 1/√2', () => {
+  it('measures RMS: a full-scale sine is 1/√2 and non-finite samples count as silence', () => {
     expect(rms({ sampleRate: 48_000, channels: [sine(1000, 48_000, 1, 1)] })).toBeCloseTo(
       Math.SQRT1_2,
       4,
     );
     expect(rms(audio(8000, [1, -1, 1, -1]))).toBe(1);
+    expect(rms(audio(8000, [1, Infinity, -Infinity, NaN]))).toBeCloseTo(0.5, 6);
     expect(rms(audio(8000, []))).toBe(0);
   });
 
-  it('counts samples beyond full scale', () => {
-    expect(countClipped(audio(8000, [1, 1.0001, -2], [0.5, -1]))).toBe(2);
+  it('counts finite samples beyond full scale', () => {
+    expect(countClipped(audio(8000, [1, 1.0001, -2, Infinity, -Infinity, NaN], [0.5, -1]))).toBe(2);
   });
 });
 
@@ -545,6 +546,36 @@ describe('decodeWav', () => {
     expect(() => checkBudget(100_000_000)).not.toThrow();
     expect(decodeWav(wav)).not.toBeNull();
   });
+
+  it('sanitizes NaN and ±Infinity float samples to silence in encodeWav and decodeWav', () => {
+    const dirty = Float32Array.from([
+      0.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -0.25,
+    ]);
+    const wav32 = encodeWav([dirty], 8000, { bitDepth: '32f' });
+    const decoded32 = decodeWav(wav32);
+    expect(values(decoded32?.channels[0])).toEqual([0.5, 0, 0, 0, -0.25]);
+
+    const wav16 = encodeWav([dirty], 8000, { bitDepth: '16' });
+    const decoded16 = decodeWav(wav16);
+    expect(values(decoded16?.channels[0])).toEqual([
+      expect.closeTo(0.5, 4),
+      0,
+      0,
+      0,
+      expect.closeTo(-0.25, 4),
+    ]);
+
+    // Raw float32 WAV containing literal NaN and ±Infinity bytes must also decode cleanly.
+    const rawView = new DataView(wav32.buffer, wav32.byteOffset, wav32.byteLength);
+    rawView.setFloat32(44 + 4, Number.NaN, true);
+    rawView.setFloat32(44 + 8, Number.POSITIVE_INFINITY, true);
+    rawView.setFloat32(44 + 12, Number.NEGATIVE_INFINITY, true);
+    expect(values(decodeWav(wav32)?.channels[0])).toEqual([0.5, 0, 0, 0, -0.25]);
+  });
 });
 
 describe('budget', () => {
@@ -991,5 +1022,33 @@ describe('probeDuration', () => {
     expect(revoke).toHaveBeenCalledTimes(1);
     expect(media.onloadedmetadata).toBeNull();
     expect(media.onerror).toBeNull();
+  });
+
+  it('calls media.load() on cleanup and resolves undefined immediately when aborted', async () => {
+    const controller = new AbortController();
+    const media: {
+      removeAttribute: ReturnType<typeof vi.fn>;
+      load: ReturnType<typeof vi.fn>;
+      onloadedmetadata?: (() => void) | null;
+      onerror?: (() => void) | null;
+      src?: string;
+    } = { removeAttribute: vi.fn(), load: vi.fn() };
+    vi.stubGlobal('document', { createElement: () => media });
+    const createUrl = vi.fn(() => 'blob:abort');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: createUrl, revokeObjectURL: revoke });
+
+    const pending = probeDuration(new File([], 'a.mp3', { type: 'audio/mpeg' }), controller.signal);
+    controller.abort();
+    await expect(pending).resolves.toBeUndefined();
+    expect(media.removeAttribute).toHaveBeenCalledWith('src');
+    expect(media.load).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith('blob:abort');
+
+    // Already-aborted signal skips allocating an object URL or media element.
+    await expect(
+      probeDuration(new File([], 'b.mp3', { type: 'audio/mpeg' }), controller.signal),
+    ).resolves.toBeUndefined();
+    expect(createUrl).toHaveBeenCalledTimes(1);
   });
 });

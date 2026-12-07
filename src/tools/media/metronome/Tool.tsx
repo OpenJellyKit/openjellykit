@@ -167,29 +167,43 @@ export default function Metronome() {
       return;
     }
     // Created inside the click: browsers only let a page start sound after a gesture.
-    const context = new Context();
-    void context.resume().catch(() => undefined);
-    const master = context.createGain();
-    master.gain.value = values.volume / 100;
-    master.connect(context.destination);
-    // With no audio output the context's clock may never move; the beat then keeps real time.
-    const clock = contextClock(context, setSilent);
-    const next: Engine = {
-      context,
-      clock,
-      master,
-      normal: toBuffer(context, clickWave(context.sampleRate, false)),
-      strong: toBuffer(context, clickWave(context.sampleRate, true)),
-      cursor: startCursor(clock.now() + START_DELAY_SECONDS),
-      bpm: values.bpm,
-      beats: signature.beats,
-      accent: values.accent,
-      queue: [],
-      timer: setInterval(() => {
-        if (engine.current === next) book(next);
-      }, TICK_MS),
-      frame: 0,
-    };
+    let context: AudioContext;
+    try {
+      context = new Context();
+    } catch (cause) {
+      setError(new ToolError(s.noAudio, { cause }));
+      return;
+    }
+    let next: Engine;
+    let clock: AudioClock;
+    try {
+      void Promise.resolve(context.resume()).catch(() => undefined);
+      const master = context.createGain();
+      master.gain.value = values.volume / 100;
+      master.connect(context.destination);
+      // With no audio output the context's clock may never move; the beat then keeps real time.
+      clock = contextClock(context, setSilent);
+      next = {
+        context,
+        clock,
+        master,
+        normal: toBuffer(context, clickWave(context.sampleRate, false)),
+        strong: toBuffer(context, clickWave(context.sampleRate, true)),
+        cursor: startCursor(clock.now() + START_DELAY_SECONDS),
+        bpm: values.bpm,
+        beats: signature.beats,
+        accent: values.accent,
+        queue: [],
+        timer: setInterval(() => {
+          if (engine.current === next) book(next);
+        }, TICK_MS),
+        frame: 0,
+      };
+    } catch (cause) {
+      void Promise.resolve(context.close()).catch(() => undefined);
+      setError(new ToolError(s.noAudio, { cause }));
+      return;
+    }
     const draw = () => {
       if (engine.current !== next) return;
       const now = clock.now();

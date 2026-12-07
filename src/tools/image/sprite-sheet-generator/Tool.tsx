@@ -1,29 +1,36 @@
 'use client';
 
-import {
-  decodeImage,
-  encodeCanvas,
-  oneAtATime,
-  releaseCanvas,
-  type DecodedImage,
-} from '@/engines/image-canvas';
-import { context2d, createCanvas } from '@/lib/files';
-import { createWorkerClient } from '@/lib/worker';
+import type { DecodedImage } from '@/engines/image-canvas';
+import type { WorkerClient } from '@/lib/worker';
 import { FileConverterShell } from '@/shells';
 import type { LayoutWorkerApi } from './layout.worker';
-import { checkArea, classNames, sheetPrefix, spriteCss, spriteJson } from './logic';
 import { fields } from './options';
 import { s } from './strings';
 
-const worker = createWorkerClient<LayoutWorkerApi>(
-  () => new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module' }),
-);
+let workerClient: WorkerClient<LayoutWorkerApi> | null = null;
 
-const describe = oneAtATime(async (file: File): Promise<string> => {
-  const image = await decodeImage(file);
-  image.close();
-  return s.dimensions(image.width, image.height);
-});
+async function getWorker() {
+  const { createWorkerClient } = await import('@/lib/worker');
+  workerClient ??= createWorkerClient<LayoutWorkerApi>(
+    () => new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module' }),
+  );
+  return workerClient;
+}
+
+let describeChain: Promise<unknown> = Promise.resolve();
+
+function describe(file: File, { signal }: { signal: AbortSignal }): Promise<string | undefined> {
+  const next = describeChain.then(async () => {
+    if (signal.aborted) return undefined;
+    const { decodeImage } = await import('@/engines/image-canvas');
+    if (signal.aborted) return undefined;
+    const image = await decodeImage(file, { signal });
+    image.close();
+    return s.dimensions(image.width, image.height);
+  });
+  describeChain = next.catch(() => undefined);
+  return next;
+}
 
 export default function SpriteSheetGenerator() {
   return (
@@ -36,6 +43,17 @@ export default function SpriteSheetGenerator() {
       dropHint={s.dropHint}
       describe={describe}
       combine={async (files, options, { signal, progress }) => {
+        const [
+          { decodeImage, encodeCanvas, releaseCanvas },
+          { context2d, createCanvas },
+          { checkArea, classNames, sheetPrefix, spriteCss, spriteJson },
+          worker,
+        ] = await Promise.all([
+          import('@/engines/image-canvas'),
+          import('@/lib/files'),
+          import('./logic'),
+          getWorker(),
+        ]);
         const images: DecodedImage[] = [];
         try {
           for (const [index, file] of files.entries()) {

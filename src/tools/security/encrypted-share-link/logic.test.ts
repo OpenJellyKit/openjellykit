@@ -83,6 +83,18 @@ describe('sealNote and openNote', () => {
     );
     await expect(sealNote('note', '')).rejects.toThrow(new ToolError(s.noPassword));
   });
+
+  it('reports s.noWebCrypto instead of s.changedLink when crypto.subtle is unavailable', async () => {
+    const { vi } = await import('vitest');
+    const fragment = await sealNote('secret note', null, FAST);
+    const link = parseFragment(`#${fragment}`)!;
+    vi.stubGlobal('crypto', {});
+    try {
+      await expect(openNote(link, null)).rejects.toThrow(new ToolError(s.noWebCrypto));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('parseFragment', () => {

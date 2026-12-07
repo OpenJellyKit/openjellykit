@@ -53,6 +53,8 @@ export type DropzoneProps = {
    * outside this area. Default true.
    */
   paste?: boolean;
+  /** Called when files are dragged over the zone, for preloading post-drop UI. */
+  onDragEnter?: () => void;
   className?: string;
 };
 
@@ -74,6 +76,7 @@ export function Dropzone({
   compact,
   disabled,
   paste = true,
+  onDragEnter: onDragEnterProp,
   className,
 }: DropzoneProps) {
   const runtime = useToolRuntime();
@@ -147,6 +150,7 @@ export function Dropzone({
     if (disabled) return;
     depth.current += 1;
     setDragging(true);
+    onDragEnterProp?.();
   }
 
   function onDragLeave() {

@@ -166,13 +166,16 @@ export default function DrumMachine() {
   }, [pattern, values.bpm, values.swing]);
 
   function ensureOutput(): Output | null {
+    if (output.current?.context.state === 'closed') {
+      output.current = null;
+    }
     if (output.current) {
       if (output.current.kit !== values.kit) {
         output.current.buffers = buffersFor(output.current.context, values.kit);
         output.current.kit = values.kit;
       }
       if (output.current.context.state !== 'running') {
-        void output.current.context.resume().catch(() => undefined);
+        void Promise.resolve(output.current.context.resume()).catch(() => undefined);
       }
       return output.current;
     }
@@ -182,19 +185,31 @@ export default function DrumMachine() {
       return null;
     }
     // Created inside a click: browsers only let a page start sound after a gesture.
-    const context = new Context();
-    void context.resume().catch(() => undefined);
-    const master = context.createGain();
-    master.gain.value = values.volume / 100;
-    master.connect(context.destination);
-    output.current = {
-      context,
-      master,
-      kit: values.kit,
-      buffers: buffersFor(context, values.kit),
-      openHat: null,
-    };
-    return output.current;
+    let context: AudioContext;
+    try {
+      context = new Context();
+    } catch (cause) {
+      setError(new ToolError(s.noAudio, { cause }));
+      return null;
+    }
+    try {
+      void Promise.resolve(context.resume()).catch(() => undefined);
+      const master = context.createGain();
+      master.gain.value = values.volume / 100;
+      master.connect(context.destination);
+      output.current = {
+        context,
+        master,
+        kit: values.kit,
+        buffers: buffersFor(context, values.kit),
+        openHat: null,
+      };
+      return output.current;
+    } catch (cause) {
+      void Promise.resolve(context.close()).catch(() => undefined);
+      setError(new ToolError(s.noAudio, { cause }));
+      return null;
+    }
   }
 
   function book() {

@@ -119,10 +119,11 @@ export async function openNote(link: ParsedLink, password: string | null): Promi
     data = (await decryptBytes(data, password)).bytes;
   }
   if (data.length < IV_BYTES + TAG_BYTES) throw new ToolError(s.damagedLink);
+  const api = subtle();
   const prefix = link.needsPassword ? PASSWORD_PREFIX : KEY_PREFIX;
   let plain: ArrayBuffer;
   try {
-    plain = await subtle().decrypt(
+    plain = await api.decrypt(
       {
         name: 'AES-GCM',
         iv: data.subarray(0, IV_BYTES),
@@ -131,7 +132,8 @@ export async function openNote(link: ParsedLink, password: string | null): Promi
       await aesKey(link.key, 'decrypt'),
       data.subarray(IV_BYTES),
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof ToolError) throw error;
     throw new ToolError(s.changedLink);
   }
   return new TextDecoder().decode(plain);

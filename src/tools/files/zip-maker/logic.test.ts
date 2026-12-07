@@ -1,7 +1,13 @@
 import { unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import { ToolError } from '@/lib/errors';
-import { archiveFileName, createZip, createZipFromFiles, isAlreadyCompressed } from './logic';
+import {
+  archiveFileName,
+  createZip,
+  createZipFromFiles,
+  isAlreadyCompressed,
+  sanitizeEntryName,
+} from './logic';
 
 const text = (value: string) => new TextEncoder().encode(value);
 const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
@@ -155,5 +161,33 @@ describe('isAlreadyCompressed', () => {
     expect(isAlreadyCompressed('scan.pdf')).toBe(true);
     expect(isAlreadyCompressed('notes.txt')).toBe(false);
     expect(isAlreadyCompressed('mp4')).toBe(false);
+  });
+});
+
+describe('sanitizeEntryName', () => {
+  it('strips traversal segments, absolute roots, Windows drive prefixes, and control characters', () => {
+    expect(sanitizeEntryName('../../etc/passwd')).toBe('etc/passwd');
+    expect(sanitizeEntryName('/abs/path/file.txt')).toBe('abs/path/file.txt');
+    expect(sanitizeEntryName('C:\\Windows\\System32\\cmd.exe')).toBe('Windows/System32/cmd.exe');
+    expect(sanitizeEntryName('../C:/../secret.txt')).toBe('secret.txt');
+    expect(sanitizeEntryName('C:relative.txt')).toBe('relative.txt');
+    expect(sanitizeEntryName('a/./b/../c.txt')).toBe('a/b/c.txt');
+    expect(sanitizeEntryName('bad\x00name\nline.txt')).toBe('badnameline.txt');
+    expect(sanitizeEntryName('dir/__proto__/x.txt')).toBe('dir/__proto__ (renamed)/x.txt');
+    expect(sanitizeEntryName('../../')).toBe('file');
+    expect(sanitizeEntryName('C:\\..')).toBe('file');
+  });
+
+  it('prevents Zip Slip entries when creating archives and still deduplicates', async () => {
+    const zip = await createZip([
+      { name: '../evil.txt', data: text('one') },
+      { name: '/evil.txt', data: text('two') },
+      { name: 'C:\\sub\\..\\evil.txt', data: text('three') },
+    ]);
+    const files = unzipSync(zip);
+    expect(Object.keys(files)).toEqual(['evil.txt', 'evil (2).txt', 'sub/evil.txt']);
+    expect(decode(files['evil.txt'])).toBe('one');
+    expect(decode(files['evil (2).txt'])).toBe('two');
+    expect(decode(files['sub/evil.txt'])).toBe('three');
   });
 });

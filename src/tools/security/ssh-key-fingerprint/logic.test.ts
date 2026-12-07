@@ -173,6 +173,20 @@ describe('parseKeys', () => {
     expect(result.keys[MAX_KEYS - 1]?.line).toBe(3 * MAX_KEYS - 2);
   });
 
+  it('handles thousands of unclosed RFC 4716 BEGIN markers in linear time', () => {
+    const unclosed = '---- BEGIN SSH2 PUBLIC KEY ----\n'.repeat(20_000);
+    const started = performance.now();
+    expect(() => parseKeys(unclosed)).toThrow(s.nothingFound);
+    expect(performance.now() - started).toBeLessThan(1000);
+
+    const withTrailingEnd = `${unclosed}${ED25519.split(' ')[1]}\n---- END SSH2 PUBLIC KEY ----\n`;
+    const started2 = performance.now();
+    const parsed = parseKeys(withTrailingEnd);
+    expect(performance.now() - started2).toBeLessThan(1000);
+    expect(parsed.keys).toHaveLength(1);
+    expect(parsed.keys[0]?.line).toBe(20_000);
+  });
+
   it('refuses a certificate signed by another certificate, as OpenSSH does', () => {
     const raw = (...parts: Uint8Array[]) => {
       const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));

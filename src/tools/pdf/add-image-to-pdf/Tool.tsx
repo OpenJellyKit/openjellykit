@@ -1,10 +1,6 @@
 'use client';
 
-import { sniffBlob } from '@/engines/image-canvas';
-import { describeError, isAbortError, ToolError } from '@/lib/errors';
-import { bytesToBlob, readBytes } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
-import { checkImageSize, countPages, isPdf, placeImage } from './logic';
 import { fields } from './options';
 import { s } from './strings';
 
@@ -17,8 +13,13 @@ export default function AddImageToPdf() {
       dropTitle={s.dropTitle}
       dropHint={s.dropHint}
       describe={async (file) => {
+        const [{ readBytes }, { countPages, isPdf }] = await Promise.all([
+          import('@/lib/files'),
+          import('./logic'),
+        ]);
         const head = await readBytes(file.slice(0, 1024));
         if (isPdf(head)) return s.pageCount(await countPages(await readBytes(file)));
+        const { sniffBlob } = await import('@/engines/image-canvas');
         const sniffed = await sniffBlob(file);
         return sniffed?.width && sniffed.height
           ? s.dimensions(sniffed.width, sniffed.height)
@@ -26,6 +27,11 @@ export default function AddImageToPdf() {
       }}
       combine={async (files, options, { signal, progress }) => {
         progress(null, s.reading);
+        const [
+          { describeError, isAbortError, throwIfAborted, ToolError },
+          { bytesToBlob, readBytes },
+          { checkImageSize, isPdf, placeImage },
+        ] = await Promise.all([import('@/lib/errors'), import('@/lib/files'), import('./logic')]);
         // Sorted by their first bytes, not their names: a PDF can arrive with no extension.
         const kinds = await Promise.all(
           files.map(async (file) => ({ file, pdf: isPdf(await readBytes(file.slice(0, 1024))) })),
@@ -40,7 +46,7 @@ export default function AddImageToPdf() {
         checkImageSize(imageFile.file.name, imageFile.file.size);
         const pdf = { file: pdfFile.file, bytes: await readBytes(pdfFile.file) };
         const picture = { file: imageFile.file, bytes: await readBytes(imageFile.file) };
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         progress(null, s.preparingImage);
         // Loaded on first use: decoding pulls in the image and metadata engines. JPEG and
         // PNG pass through untouched; other formats are redrawn as PNG or JPEG by the browser.
@@ -55,7 +61,7 @@ export default function AddImageToPdf() {
             cause: error,
           });
         }
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         progress(null, s.placing);
         const output = await placeImage(pdf.bytes, image, pdf.file.name, options, { signal });
         return { name: output.name, blob: bytesToBlob(output.data, 'application/pdf') };

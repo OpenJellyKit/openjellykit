@@ -238,12 +238,39 @@ export function keyToPem(key: Key, style: PemStyle, publicOnly: boolean): string
 
 export type PemBlock = { label: string; der: Uint8Array; encrypted: boolean };
 
+/** Most PEM blocks converted from one input. */
+export const MAX_BLOCKS = 100;
+
+const BEGIN_PREFIX = '-----BEGIN ';
+const END_PREFIX = '-----END ';
+const BEGIN_HEAD = /^-----BEGIN ([A-Z0-9 ]{1,64})-----/;
+const HEAD_SPAN = 84;
+
 export function readPemBlocks(text: string): PemBlock[] {
   const blocks: PemBlock[] = [];
-  const pattern = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g;
-  for (const match of text.matchAll(pattern)) {
-    const label = match[1] ?? '';
-    let body = match[2] ?? '';
+  let cursor = 0;
+  for (;;) {
+    const begin = text.indexOf(BEGIN_PREFIX, cursor);
+    if (begin === -1) break;
+    const head = BEGIN_HEAD.exec(text.slice(begin, begin + HEAD_SPAN));
+    if (!head) {
+      cursor = begin + BEGIN_PREFIX.length;
+      continue;
+    }
+    const label = head[1] ?? '';
+    const bodyStart = begin + head[0].length;
+    const nextBegin = text.indexOf(BEGIN_PREFIX, bodyStart);
+    const limit = nextBegin === -1 ? text.length : nextBegin;
+    const segment = text.slice(bodyStart, limit);
+    const endMarker = `${END_PREFIX}${label}-----`;
+    const relEnd = segment.indexOf(endMarker);
+    if (relEnd === -1) {
+      if (nextBegin === -1) break;
+      cursor = nextBegin;
+      continue;
+    }
+    if (blocks.length >= MAX_BLOCKS) throw new ToolError(s.tooManyBlocks(MAX_BLOCKS));
+    let body = segment.slice(0, relEnd);
     // Old OpenSSL files carry "Name: value" headers before the Base64.
     const encrypted = /Proc-Type:\s*4,\s*ENCRYPTED/i.test(body);
     if (/^[^\S\n]*[A-Za-z-]+:/m.test(body))
@@ -258,6 +285,7 @@ export function readPemBlocks(text: string): PemBlock[] {
       throw new ToolError(s.badPemBody(label));
     }
     blocks.push({ label, der, encrypted });
+    cursor = bodyStart + relEnd + endMarker.length;
   }
   if (blocks.length === 0) throw new ToolError(s.noPem);
   return blocks;

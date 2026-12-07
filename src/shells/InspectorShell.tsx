@@ -8,26 +8,21 @@ import type { Fields, FieldValues } from '@/lib/fields';
 import { formatBytes } from '@/lib/format';
 import type { Readout as ReadoutData } from '@/lib/readout';
 import { code } from '@/lib/strings';
-import { readoutText } from '@/lib/summary';
 import { limitStrings } from '@/strings/limits';
 import { s } from '@/strings/shells/inspector';
 import {
+  Button,
   Card,
-  CopyButton,
-  DownloadButton,
   Dropzone,
   EmptyState,
   ErrorNotice,
   FieldsForm,
   FileName,
   IconButton,
-  LazyResultBar,
-  StandingResult,
   Notice,
   Pane,
   preloadResultBar,
   ProgressBar,
-  Readout,
   ReadoutStatus,
   TextArea,
   toast,
@@ -38,6 +33,31 @@ import {
   useToolRuntime,
   useToolTextTarget,
 } from '@/ui';
+import type * as InspectorOutput from './InspectorOutput';
+
+type InspectorOutputModule = typeof InspectorOutput;
+
+let outputMod: InspectorOutputModule | null = null;
+let outputLoading: Promise<InspectorOutputModule | null> | null = null;
+
+function loadInspectorOutput(): Promise<InspectorOutputModule | null> {
+  if (outputMod) return Promise.resolve(outputMod);
+  outputLoading ??= import('./InspectorOutput').then(
+    (mod) => {
+      outputMod = mod;
+      return mod;
+    },
+    () => {
+      outputLoading = null;
+      return null;
+    },
+  );
+  return outputLoading;
+}
+
+function preloadInspectorOutput(): void {
+  void loadInspectorOutput();
+}
 
 type NoFields = Record<never, never>;
 
@@ -161,6 +181,26 @@ export function InspectorShell<F extends Fields = NoFields>({
   }, []);
 
   const hasInput = Boolean(file) || text.length > 0;
+  const [output, setOutput] = useState<InspectorOutputModule | null>(() => outputMod);
+  const [outputFailed, setOutputFailed] = useState(false);
+  const [outputAttempt, setOutputAttempt] = useState(0);
+  useEffect(() => {
+    if (!hasInput || output) return;
+    let active = true;
+    void loadInspectorOutput().then((mod) => {
+      if (!active) return;
+      if (mod) {
+        setOutput(mod);
+        setOutputFailed(false);
+      } else {
+        setOutputFailed(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [hasInput, output, outputAttempt]);
+
   // "Try again" bumps this, so the same input and options are inspected once more.
   const [attempt, setAttempt] = useState(0);
   const job = useMemo(() => ({ text, file, values, attempt }), [text, file, values, attempt]);
@@ -189,7 +229,6 @@ export function InspectorShell<F extends Fields = NoFields>({
   const readout = outcome?.ok ? outcome.value : null;
   const error = refusal ?? (outcome && !outcome.ok ? outcome.error : undefined);
   const shown = error === undefined || error === null ? (hasInput ? readout : null) : null;
-  const reportText = useMemo(() => (shown ? readoutText(shown) : ''), [shown]);
   const slug = runtime?.id.split('/').pop();
   const reportName = report.filename ?? (slug ? code`${slug}-report.txt` : code`report.txt`);
   const firstFigure = shown?.sections.find((section) => section.kind === 'stats')?.stats[0];
@@ -221,8 +260,15 @@ export function InspectorShell<F extends Fields = NoFields>({
     if (next) {
       setFile(null);
       setWarning(null);
-      // Input is in: a readout is likely, so the bar that will hold it is fetched now.
+      if (outputFailed) {
+        setOutputFailed(false);
+        setOutputAttempt((count) => count + 1);
+      }
+      // Input is in: fetch the readout view and result bar now.
+      preloadInspectorOutput();
       preloadResultBar();
+    } else if (outputFailed) {
+      setOutputFailed(false);
     }
   }
 
@@ -235,6 +281,11 @@ export function InspectorShell<F extends Fields = NoFields>({
     setText('');
     setFile(next);
     setWarning(warnFile(next));
+    if (outputFailed) {
+      setOutputFailed(false);
+      setOutputAttempt((count) => count + 1);
+    }
+    preloadInspectorOutput();
     preloadResultBar();
   }
 
@@ -345,6 +396,7 @@ export function InspectorShell<F extends Fields = NoFields>({
                 compact={source === 'both'}
                 title={fileOptions.title ?? (source === 'both' ? s.orChooseFile : undefined)}
                 hint={fileOptions.hint}
+                onDragEnter={preloadInspectorOutput}
                 onFiles={([next]) => {
                   if (next) takeFile(next);
                 }}
@@ -381,7 +433,29 @@ export function InspectorShell<F extends Fields = NoFields>({
             {error !== undefined && error !== null ? (
               <ErrorNotice error={error} onRetry={() => setAttempt((count) => count + 1)} />
             ) : readout && hasInput ? (
-              <Readout data={{ ...readout, summary: undefined }} />
+              output ? (
+                <output.InspectorReadout data={readout} />
+              ) : outputFailed ? (
+                <Notice
+                  tone="warn"
+                  role="alert"
+                  title={s.outputLoadFailed}
+                  actions={
+                    <Button
+                      size="md"
+                      className="max-sm:h-11 pointer-coarse:h-11"
+                      onClick={() => {
+                        setOutputFailed(false);
+                        setOutputAttempt((count) => count + 1);
+                      }}
+                    >
+                      {s.tryAgain}
+                    </Button>
+                  }
+                >
+                  {s.outputLoadFailedDetail}
+                </Notice>
+              ) : null
             ) : (
               <EmptyState icon={<ScanSearch aria-hidden="true" />} title={s.emptyTitle}>
                 {emptyHint ?? s.emptyHint}
@@ -389,25 +463,12 @@ export function InspectorShell<F extends Fields = NoFields>({
             )}
           </Pane>
 
-          {shown && reportText ? (
-            <LazyResultBar
-              status="done"
-              label={s.resultBar}
+          {shown && output ? (
+            <output.InspectorReportBar
+              shown={shown}
               headline={headline}
-              text={{ value: reportText, filename: reportName, copyLabel: s.copyReport }}
+              reportName={reportName}
               next={runtime?.next}
-              fallback={
-                <StandingResult headline={headline} name={reportName}>
-                  <DownloadButton
-                    filename={reportName}
-                    content={reportText}
-                    label={s.save}
-                    variant="primary"
-                    size="lg"
-                  />
-                  <CopyButton text={reportText} label={s.copy} what={s.copyReport} size="lg" />
-                </StandingResult>
-              }
             />
           ) : null}
         </div>

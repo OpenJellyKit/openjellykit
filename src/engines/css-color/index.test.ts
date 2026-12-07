@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   composite,
   contrastRatio,
+  couldBeExtendedCssColor,
   fromOklch,
+  parseBasicCssColor,
   parseCssColor,
   parseHexColor,
+  parseOklchCssColor,
   readableOn,
   relativeLuminance,
   toHex,
@@ -176,5 +179,79 @@ describe('composite and OKLCH', () => {
     expect(toOklchParts(color).h).toBeCloseTo(330, 1);
     expect(toHex(fromOklch(2, 0, 0))).toBe('#ffffff');
     expect(toHex(fromOklch(-0.5, 0.2, 120))).toBe('#000000');
+  });
+});
+
+describe('parseBasicCssColor and parseOklchCssColor', () => {
+  it('matches parseCssColor on hex, rgb/rgba, hsl/hsla (comma and space/slash), and basic keywords', () => {
+    const samples = [
+      '#0b7c78',
+      '0B7C78',
+      '#f0a8',
+      '#ff000080',
+      'rgb(255, 0, 128)',
+      'rgba(255, 0, 128, 0.5)',
+      'rgb(100%, 50%, 0%, 25%)',
+      'rgb(255 0 0)',
+      'rgb(0 128 255 / 0.25)',
+      'rgb(0 128 255 / 50%)',
+      'rgb(0 0 0 / none)',
+      'rgb(none 128 64)',
+      'hsl(120, 100%, 25%)',
+      'hsla(240deg, 100%, 50%, 0.5)',
+      'hsl(120 100% 25%)',
+      'hsl(0.5turn 100% 50% / 75%)',
+      'hsl(200grad 50% 50% / none)',
+      'hsl(3.14159265rad 100% 50%)',
+      'white',
+      'black',
+      'red',
+      'teal',
+      'transparent',
+    ];
+    for (const sample of samples) {
+      const basic = parseBasicCssColor(sample);
+      const full = parseCssColor(sample);
+      expect(basic, sample).not.toBeNull();
+      expect(basic!.r, `${sample}.r`).toBeCloseTo(full.r, 5);
+      expect(basic!.g, `${sample}.g`).toBeCloseTo(full.g, 5);
+      expect(basic!.b, `${sample}.b`).toBeCloseTo(full.b, 5);
+      expect(basic!.alpha, `${sample}.alpha`).toBeCloseTo(full.alpha, 5);
+    }
+  });
+
+  it('returns null for extended named colors and CSS Color 4 syntax so callers can lazy-load culori', () => {
+    for (const extended of [
+      'rebeccapurple',
+      'coral',
+      'cornflowerblue',
+      'oklch(70% 0.4 30)',
+      'lab(50% 40 30)',
+      'lch(50% 40 30)',
+      'hwb(120 20% 30%)',
+      'color(display-p3 1 0.5 0)',
+    ]) {
+      expect(parseBasicCssColor(extended), extended).toBeNull();
+      expect(couldBeExtendedCssColor(extended), extended).toBe(true);
+    }
+    expect(couldBeExtendedCssColor('🎨')).toBe(false);
+    expect(couldBeExtendedCssColor('__proto__')).toBe(false);
+  });
+
+  it('parses oklch() strings to match parseCssColor', () => {
+    for (const sample of [
+      'oklch(50% 0.1 30)',
+      'oklch(0.7 0.4 30 / 0.5)',
+      'oklch(60% 50% 0.25turn / none)',
+      'oklch(none 0.1 none)',
+    ]) {
+      const parsed = parseOklchCssColor(sample);
+      const full = parseCssColor(sample);
+      expect(parsed, sample).not.toBeNull();
+      expect(parsed!.r, `${sample}.r`).toBeCloseTo(full.r, 3);
+      expect(parsed!.g, `${sample}.g`).toBeCloseTo(full.g, 3);
+      expect(parsed!.b, `${sample}.b`).toBeCloseTo(full.b, 3);
+      expect(parsed!.alpha, `${sample}.alpha`).toBeCloseTo(full.alpha, 5);
+    }
   });
 });

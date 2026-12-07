@@ -28,38 +28,41 @@ function mapChannels(audio: AudioData, map: (channel: Float32Array) => Float32Ar
   return { sampleRate: audio.sampleRate, channels: audio.channels.map(map) };
 }
 
-/** The largest absolute sample value in any channel (1 is full scale). NaN counts as silence. */
+/** The largest absolute sample value in any channel (1 is full scale). Non-finite samples count as silence. */
 export function peak(audio: AudioData): number {
   let max = 0;
   for (const channel of audio.channels) {
     for (let index = 0; index < channel.length; index += 1) {
-      const value = Math.abs(channel[index] ?? 0);
+      const raw = channel[index] ?? 0;
+      if (!Number.isFinite(raw)) continue;
+      const value = Math.abs(raw);
       if (value > max) max = value;
     }
   }
   return max;
 }
 
-/** Root mean square over every sample of every channel. */
+/** Root mean square over every sample of every channel. Non-finite samples count as silence. */
 export function rms(audio: AudioData): number {
   let sum = 0;
   let count = 0;
   for (const channel of audio.channels) {
     for (let index = 0; index < channel.length; index += 1) {
       const value = channel[index] ?? 0;
-      if (value === value) sum += value * value;
+      if (Number.isFinite(value)) sum += value * value;
     }
     count += channel.length;
   }
   return count === 0 ? 0 : Math.sqrt(sum / count);
 }
 
-/** How many samples (counting each channel) lie beyond full scale and would clip in fixed-point. */
+/** How many finite samples (counting each channel) lie beyond full scale and would clip in fixed-point. */
 export function countClipped(audio: AudioData): number {
   let clipped = 0;
   for (const channel of audio.channels) {
     for (let index = 0; index < channel.length; index += 1) {
-      if (Math.abs(channel[index] ?? 0) > 1) clipped += 1;
+      const raw = channel[index] ?? 0;
+      if (Number.isFinite(raw) && Math.abs(raw) > 1) clipped += 1;
     }
   }
   return clipped;

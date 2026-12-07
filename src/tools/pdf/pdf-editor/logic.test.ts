@@ -92,7 +92,7 @@ let measure: Measure;
 beforeAll(async () => {
   table = await readFontTable();
   // What the standard fonts cannot write is taken to be one text size wide a character.
-  measure = measureWith(table, (text, _face, size) => [...text].length * size);
+  measure = measureWith(table, (text, _face, _bold, size) => [...text].length * size);
 });
 
 const text = (over: Partial<TextNote> = {}): TextNote => ({
@@ -159,7 +159,7 @@ describe('measureWith', () => {
     expect(measure.standard('✓')).toBe(false);
     // An inherited name is not a character.
     expect(measure.standard('constructor')).toBe(false);
-    expect(measure.device('✓✓', 'sans', 8)).toBe(16);
+    expect(measure.device('✓✓', 'sans', false, 8)).toBe(16);
   });
 });
 
@@ -1445,7 +1445,10 @@ describe('rasterizeRuns', () => {
       },
     );
     expect(calls).toEqual([
-      ['✓', { size: 10, font: 'sans', color: { r: 217 / 255, g: 45 / 255, b: 32 / 255 } }],
+      [
+        '✓',
+        { size: 10, font: 'sans', bold: false, color: { r: 217 / 255, g: 45 / 255, b: 32 / 255 } },
+      ],
     ]);
     expect(out.imageRuns).toBe(1);
     expect(out.images).toHaveLength(1);
@@ -1455,27 +1458,35 @@ describe('rasterizeRuns', () => {
     ]);
   });
 
-  it('draws each distinct run once, however often it is used', async () => {
-    let drawn = 0;
+  it('draws each distinct run once, however often it is used, separating bold from regular', async () => {
+    const calls: unknown[] = [];
     const out = await rasterizeRuns(
       [
-        { page: 1, shown: PAGE, items: [run({}), run({ x: 300 }), run({ size: 20 })] },
+        {
+          page: 1,
+          shown: PAGE,
+          items: [run({}), run({ x: 300 }), run({ size: 20 }), run({ bold: true })],
+        },
         {
           page: 3,
           shown: PAGE,
-          items: [run({}), run({ color: '#111111' }), run({ face: 'serif' })],
+          items: [run({}), run({ color: '#111111' }), run({ face: 'serif' }), run({ bold: true })],
         },
       ],
-      async (words) => {
-        drawn += 1;
+      async (words, style) => {
+        calls.push([words, style]);
         return fakeRaster(words);
       },
     );
-    expect(drawn).toBe(4);
-    expect(out.images).toHaveLength(4);
-    expect(out.imageRuns).toBe(6);
+    expect(calls).toHaveLength(5);
+    expect(calls[2]).toEqual([
+      '✓',
+      { size: 10, font: 'sans', bold: true, color: { r: 217 / 255, g: 45 / 255, b: 32 / 255 } },
+    ]);
+    expect(out.images).toHaveLength(5);
+    expect(out.imageRuns).toBe(8);
     expect(out.drawings[1]!.items.map((item) => (item.type === 'image' ? item.image : -1))).toEqual(
-      [0, 2, 3],
+      [0, 3, 4, 2],
     );
   });
 

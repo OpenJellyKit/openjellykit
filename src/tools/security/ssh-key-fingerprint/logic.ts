@@ -372,7 +372,8 @@ function decodeKey(line: number, declared: string | null, base64: string, commen
   }
 }
 
-const RFC4716 = /---- BEGIN SSH2 PUBLIC KEY ----([\s\S]*?)---- END SSH2 PUBLIC KEY ----/g;
+const BEGIN_SSH2 = '---- BEGIN SSH2 PUBLIC KEY ----';
+const END_SSH2 = '---- END SSH2 PUBLIC KEY ----';
 
 /** Reads an RFC 4716 block: headers ("Comment: …", continued with a backslash), then Base64. */
 function readRfc4716(body: string, line: number): SshKey {
@@ -427,19 +428,50 @@ export function parseKeys(text: string): ParseResult {
   };
 
   // Blank out RFC 4716 blocks, keeping their line breaks so later line numbers stay right.
-  // Line numbers are counted on from the previous block, so many blocks stay linear.
+  // Scanned with indexOf over disjoint slices between BEGIN markers so unclosed BEGINs stay O(N).
   let counted = 0;
   let line = 1;
-  const rest = normalized.replace(RFC4716, (block: string, body: string, offset: number) => {
-    for (let at = normalized.indexOf('\n', counted); at !== -1 && at < offset;) {
+  let cursor = 0;
+  const restParts: string[] = [];
+  for (;;) {
+    const begin = normalized.indexOf(BEGIN_SSH2, cursor);
+    if (begin === -1) {
+      if (cursor > 0) restParts.push(normalized.slice(cursor));
+      break;
+    }
+    const bodyStart = begin + BEGIN_SSH2.length;
+    const nextBegin = normalized.indexOf(BEGIN_SSH2, bodyStart);
+    const limit = nextBegin === -1 ? normalized.length : nextBegin;
+    const segment = normalized.slice(bodyStart, limit);
+    const relEnd = segment.indexOf(END_SSH2);
+    if (relEnd === -1) {
+      if (nextBegin === -1) {
+        if (cursor > 0) restParts.push(normalized.slice(cursor));
+        break;
+      }
+      restParts.push(normalized.slice(cursor, nextBegin));
+      cursor = nextBegin;
+      continue;
+    }
+    restParts.push(normalized.slice(cursor, begin));
+    for (let at = normalized.indexOf('\n', counted); at !== -1 && at < begin;) {
       line += 1;
       at = normalized.indexOf('\n', at + 1);
     }
-    counted = offset;
+    counted = begin;
     const start = line;
+    const body = segment.slice(0, relEnd);
     take(() => readRfc4716(body, start));
-    return block.replace(/[^\n]/g, '');
-  });
+    const blockEnd = bodyStart + relEnd + END_SSH2.length;
+    let newlines = 0;
+    for (let at = normalized.indexOf('\n', begin); at !== -1 && at < blockEnd;) {
+      newlines += 1;
+      at = normalized.indexOf('\n', at + 1);
+    }
+    if (newlines > 0) restParts.push('\n'.repeat(newlines));
+    cursor = blockEnd;
+  }
+  const rest = cursor === 0 ? normalized : restParts.join('');
 
   rest.split('\n').forEach((raw, index) => {
     const line = raw.trim();

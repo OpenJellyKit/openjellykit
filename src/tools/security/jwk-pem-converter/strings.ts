@@ -42,6 +42,7 @@ export const s = defineStrings('security/jwk-pem-converter', {
   noPrivatePart: 'This key has no private part.',
   noPublicPart: 'This key has no public part (x).',
   noPem: 'No PEM block found. A PEM key starts with a line like “-----BEGIN PUBLIC KEY-----”.',
+  tooManyBlocks: (max: number) => `Too many PEM blocks: this tool converts up to ${max} at once.`,
   badPemBody: (label: string) => `The Base64 inside the ${label} block is damaged.`,
   badDer: 'The key data is damaged or is not a key structure this tool recognises.',
   encrypted:

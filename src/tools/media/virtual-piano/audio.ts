@@ -34,17 +34,28 @@ export type PianoAudio = {
 export function createPianoAudio(volume: number): PianoAudio | null {
   const Context = audioContextClass();
   if (!Context) return null;
-  const context = new Context();
-  const master = context.createGain();
-  master.gain.value = volume;
-  const limiter = context.createDynamicsCompressor();
-  limiter.threshold.value = -6;
-  limiter.knee.value = 6;
-  limiter.ratio.value = 12;
-  limiter.attack.value = 0.003;
-  limiter.release.value = 0.15;
-  master.connect(limiter);
-  limiter.connect(context.destination);
+  let context: AudioContext;
+  try {
+    context = new Context();
+  } catch {
+    return null;
+  }
+  let master: GainNode;
+  try {
+    master = context.createGain();
+    master.gain.value = volume;
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.15;
+    master.connect(limiter);
+    limiter.connect(context.destination);
+  } catch {
+    void Promise.resolve(context.close()).catch(() => undefined);
+    return null;
+  }
   const sounding = new Map<number, Sounding>();
 
   function stop(midi: number) {
@@ -55,11 +66,18 @@ export function createPianoAudio(volume: number): PianoAudio | null {
     // The gate was never automated before, so its value is exactly 1 here in every browser.
     note.gate.gain.setValueAtTime(1, now);
     note.gate.gain.setTargetAtTime(0, now, note.release / 4);
-    for (const oscillator of note.oscillators) oscillator.stop(now + note.release * 2);
+    for (const oscillator of note.oscillators) {
+      try {
+        oscillator.stop(now + note.release * 2);
+      } catch {
+        // Already stopped or context closed.
+      }
+    }
     note.oscillators[0]?.addEventListener('ended', () => note.gate.disconnect(), { once: true });
   }
 
   function start(midi: number, timbre: Timbre) {
+    if (context.state === 'closed') return;
     stop(midi);
     const voice = voiceFor(timbre, midi, context.sampleRate);
     const now = context.currentTime;
@@ -87,16 +105,19 @@ export function createPianoAudio(volume: number): PianoAudio | null {
     start,
     stop,
     setVolume(fraction) {
+      if (context.state === 'closed') return;
       const now = context.currentTime;
       master.gain.cancelScheduledValues(now);
       master.gain.setTargetAtTime(fraction, now, 0.02);
     },
     wake() {
-      if (context.state !== 'running') void context.resume().catch(() => undefined);
+      if (context.state !== 'running' && context.state !== 'closed') {
+        void Promise.resolve(context.resume()).catch(() => undefined);
+      }
     },
     close() {
       for (const midi of [...sounding.keys()]) stop(midi);
-      void context.close().catch(() => undefined);
+      void Promise.resolve(context.close()).catch(() => undefined);
     },
   };
 }

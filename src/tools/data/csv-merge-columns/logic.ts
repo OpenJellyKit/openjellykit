@@ -30,26 +30,42 @@ export async function mergeColumns(csv: string, options: MergeOptions): Promise<
   const at =
     options.position === 'end' ? keepIndexes.length : keepIndexes.filter((i) => i < first).length;
 
+  const outWidth = keepIndexes.length + 1;
+  const trimCells = options.trim;
+  const skipEmpty = options.skipEmpty;
+  const pickedCount = picked.length;
+
   const join = (row: readonly string[]) => {
-    const parts = picked.map((index) => {
-      const cell = row[index] ?? '';
-      return options.trim ? cell.trim() : cell;
-    });
-    return (options.skipEmpty ? parts.filter((part) => part !== '') : parts).join(separator);
+    const parts: string[] = [];
+    for (let i = 0; i < pickedCount; i += 1) {
+      let cell = row[picked[i]!] ?? '';
+      if (trimCells) cell = cell.trim();
+      if (!skipEmpty || cell !== '') parts.push(cell);
+    }
+    return parts.join(separator);
   };
-  const rows = grid.rows.map((row) => {
-    const kept = keepIndexes.map((index) => row[index] ?? '');
-    kept.splice(at, 0, join(row));
-    return kept;
-  });
+
+  const rows = new Array<string[]>(grid.rows.length);
+  for (let r = 0; r < grid.rows.length; r += 1) {
+    const row = grid.rows[r]!;
+    const out = new Array<string>(outWidth);
+    for (let k = 0; k < at; k += 1) out[k] = row[keepIndexes[k]!] ?? '';
+    out[at] = join(row);
+    for (let k = at; k < keepIndexes.length; k += 1) out[k + 1] = row[keepIndexes[k]!] ?? '';
+    rows[r] = out;
+  }
 
   let header: string[] | null = null;
   if (grid.original) {
     const original = grid.original;
-    const kept = keepIndexes.map((index) => original[index] ?? '');
-    const name = freeName(options.name.trim() || s.defaultName, kept);
-    kept.splice(at, 0, name);
-    header = kept;
+    const keptNames = new Array<string>(keepIndexes.length);
+    for (let k = 0; k < keepIndexes.length; k += 1) keptNames[k] = original[keepIndexes[k]!] ?? '';
+    const name = freeName(options.name.trim() || s.defaultName, keptNames);
+    const outHeader = new Array<string>(outWidth);
+    for (let k = 0; k < at; k += 1) outHeader[k] = keptNames[k]!;
+    outHeader[at] = name;
+    for (let k = at; k < keepIndexes.length; k += 1) outHeader[k + 1] = keptNames[k]!;
+    header = outHeader;
   }
 
   return {

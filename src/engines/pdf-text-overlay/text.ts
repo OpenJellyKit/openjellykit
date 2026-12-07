@@ -20,16 +20,61 @@ export function isStandardText(text: string): boolean {
   return true;
 }
 
+const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+
+const NON_LATIN_LETTER_OR_MARK =
+  /^(?!\p{Script_Extensions=Latin})(?!\p{Script=Common})(?!\p{Script_Extensions=Inherited})[\p{L}\p{M}]$/u;
+const NON_LATIN_SCRIPT_MARK =
+  /^(?!\p{Script_Extensions=Latin})(?!\p{Script=Common})(?!\p{Script=Inherited})\p{M}$/u;
+const WORD_CHAR = /^[\p{L}\p{M}\p{N}]$/u;
+const EMOJI_BEFORE_ZWJ = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]$/u;
+const EMOJI_AFTER_ZWJ = /^\p{Extended_Pictographic}$/u;
+
+function cleanJoiners(text: string): string {
+  const chars = Array.from(text);
+  const out: string[] = [];
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i]!;
+    if (ch !== '\u200C' && ch !== '\u200D') {
+      out.push(ch);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    const next = chars[i + 1];
+    const betweenNonLatin =
+      prev !== undefined &&
+      next !== undefined &&
+      WORD_CHAR.test(prev) &&
+      WORD_CHAR.test(next) &&
+      (NON_LATIN_LETTER_OR_MARK.test(prev) || NON_LATIN_LETTER_OR_MARK.test(next));
+    if (ch === '\u200C') {
+      if (betweenNonLatin) out.push(ch);
+      continue;
+    }
+    const emojiZwj =
+      prev !== undefined &&
+      next !== undefined &&
+      EMOJI_BEFORE_ZWJ.test(prev) &&
+      EMOJI_AFTER_ZWJ.test(next);
+    const trailingNonLatinMark = prev !== undefined && NON_LATIN_SCRIPT_MARK.test(prev);
+    if (emojiZwj || betweenNonLatin || trailingNonLatinMark) out.push(ch);
+  }
+  return out.join('');
+}
+
 /**
  * Text ready to stamp on one line: Unicode composed (so "é" written as two code
- * points becomes one the standard font has), line breaks, tabs and other
- * control characters turned into spaces, and the ends trimmed.
+ * points becomes one the standard font has), invisible format characters
+ * stripped (while keeping script-meaningful ZWNJ/ZWJ in Persian/Arabic/Indic
+ * text and ZWJ inside emoji sequences), line breaks, tabs and other control
+ * characters turned into spaces, and the ends trimmed.
  */
 export function cleanStampText(text: string): string {
-  return text
+  const stripped = text
     .normalize('NFC')
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
-    .trim();
+    .replace(/[\u200B\u2060\uFEFF\u00AD]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
+  return cleanJoiners(stripped).trim();
 }
 
 export type TextRun = { text: string; standard: boolean };
@@ -46,8 +91,12 @@ function graphemes(text: string): string[] {
  * Splits text into runs a standard font can draw and runs it cannot, by whole
  * characters as a reader sees them (a letter with its accents, an emoji with
  * its modifiers). Spaces join the run before them, so "Привет мир" stays one run.
+ * Text containing any right-to-left script stays a single run so browser bidi
+ * shaping orders the whole line correctly.
  */
 export function splitRuns(text: string): TextRun[] {
+  if (text === '') return [];
+  if (RTL.test(text)) return [{ text, standard: false }];
   const runs: TextRun[] = [];
   let pendingSpace = '';
   for (const grapheme of graphemes(text)) {

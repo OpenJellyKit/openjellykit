@@ -1,39 +1,41 @@
 'use client';
 
-import { ArrowDown, ArrowUp, CircleAlert, Download, FileIcon, Play, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { downloadFile, zipFiles, downloadBlob } from '@/lib/download';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { abortError, describeError, isAbortError } from '@/lib/errors';
 import type { Fields, FieldValues } from '@/lib/fields';
 import type { OutputFile } from '@/lib/files';
-import { formatBytes, formatChange } from '@/lib/format';
-import { sizeStory } from '@/lib/result';
 import { limitStrings } from '@/strings/limits';
 import { s } from '@/strings/shells/file';
 import {
-  Button,
   Card,
-  DrawnCheck,
   Dropzone,
-  ErrorNotice,
   FieldsForm,
-  FileName,
-  IconButton,
   Notice,
-  Pane,
-  ProgressBar,
-  LazyResultBar,
   preloadResultBar,
-  type ResultBarStatus,
-  toast,
   ToolLayout,
   useFieldValues,
   useInputLimits,
-  useListMotion,
-  useObjectUrl,
-  useRunShortcut,
   useToolRuntime,
 } from '@/ui';
+import type * as FileConverterQueueModule from './FileConverterQueue';
+import type { CombinedState, QueueItem } from './FileConverterQueue';
+
+let queuePromise: Promise<typeof FileConverterQueueModule> | null = null;
+
+function loadQueue() {
+  queuePromise ??= import('./FileConverterQueue').catch((error) => {
+    queuePromise = null;
+    throw error;
+  });
+  return queuePromise;
+}
+
+/** Starts fetching the post-drop queue chunk before files land. */
+export function preloadQueue(): void {
+  void loadQueue().catch(() => undefined);
+}
+
+const LazyFileConverterQueue = lazy(loadQueue);
 
 export type FileJobContext = {
   /** Fires when the person cancels. Pass it on, or check it between steps. */
@@ -120,27 +122,6 @@ export type FileConverterCombineProps<F extends Fields> = CommonProps<F> & {
 export type FileConverterShellProps<F extends Fields = NoFields> =
   FileConverterEachProps<F> | FileConverterCombineProps<F>;
 
-type Status = 'idle' | 'working' | 'done' | 'error';
-
-type Item = {
-  id: string;
-  file: File;
-  status: Status;
-  progress: number | null;
-  label?: string;
-  outputs: OutputFile[];
-  error?: unknown;
-  info?: string;
-};
-
-type Combined = {
-  status: Status;
-  progress: number | null;
-  label?: string;
-  outputs: OutputFile[];
-  error?: unknown;
-};
-
 /** What the shell said about the last batch of files it was given. */
 type Intake = { refused: string[]; refusedCount: number; warnings: string[] };
 
@@ -154,7 +135,7 @@ type DescribeTask = {
 };
 
 const NO_FIELDS: Fields = {};
-const IDLE_COMBINED: Combined = { status: 'idle', progress: null, outputs: [] };
+const IDLE_COMBINED: CombinedState = { status: 'idle', progress: null, outputs: [] };
 let sequence = 0;
 
 /**
@@ -173,11 +154,6 @@ function abortDescribeTasks(queue: DescribeTask[], active: Map<string, AbortCont
   for (const abort of inFlight) abort.abort();
 }
 
-/** Focus is nowhere: the element that had it has been taken off the page. */
-function focusIsLost(): boolean {
-  return document.activeElement === null || document.activeElement === document.body;
-}
-
 /** The options as text, to tell whether they changed since a run. */
 function snapshot(values: unknown): string {
   try {
@@ -189,10 +165,6 @@ function snapshot(values: unknown): string {
 
 function toArray(result: MaybeMany): OutputFile[] {
   return Array.isArray(result) ? result : [result];
-}
-
-function totalSize(files: readonly { blob: Blob }[]): number {
-  return files.reduce((sum, file) => sum + file.blob.size, 0);
 }
 
 /** Rejects as soon as the signal fires, even if the work ignores it. */
@@ -226,69 +198,6 @@ function throttledProgress(apply: (fraction: number | null, label?: string) => v
   };
 }
 
-function Thumb({ blob }: { blob: Blob }) {
-  const url = useObjectUrl(
-    blob.type.startsWith('image/') && blob.size < 40 * 1024 * 1024 ? blob : null,
-  );
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(url && failedUrl !== url);
-  return (
-    <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-line bg-sunken text-ink-faint">
-      {showImage && url ? (
-        <img
-          src={url}
-          alt=""
-          className="size-full object-cover"
-          onError={() => setFailedUrl(url)}
-        />
-      ) : (
-        <FileIcon aria-hidden="true" className="size-4" />
-      )}
-    </span>
-  );
-}
-
-async function saveOutputs(outputs: OutputFile[], zipName: string) {
-  if (outputs.length === 0) return;
-  const [only] = outputs;
-  if (outputs.length === 1 && only) {
-    downloadFile(only);
-    return;
-  }
-  try {
-    downloadBlob(await zipFiles(outputs), zipName);
-  } catch {
-    toast(s.zipFailed, { tone: 'danger' });
-  }
-}
-
-function OutputList({ outputs, thumbnails }: { outputs: OutputFile[]; thumbnails?: boolean }) {
-  return (
-    <ul className="divide-y divide-line">
-      {outputs.map((output, index) => (
-        <li key={`${output.name}-${index}`} className="flex items-center gap-3 px-3 py-2">
-          {thumbnails ? <Thumb blob={output.blob} /> : null}
-          <span className="min-w-0 flex-1">
-            <FileName name={output.name} className="text-sm font-medium text-ink" />
-            <span className="block font-mono text-xs text-ink-faint tabular">
-              {formatBytes(output.blob.size)}
-            </span>
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Download aria-hidden="true" />}
-            aria-label={s.saveNamed(output.name)}
-            onClick={() => downloadFile(output)}
-          >
-            {s.save}
-          </Button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * Shell for tools that take files and produce files: converters, compressors,
  * mergers, splitters, archivers. Provides drag and drop, paste, a file queue
@@ -300,7 +209,7 @@ function OutputList({ outputs, thumbnails }: { outputs: OutputFile[]; thumbnails
  * turned away with a message when they are added, before anything is read.
  */
 export function FileConverterShell<F extends Fields = NoFields>(props: FileConverterShellProps<F>) {
-  const { fields, initialValues, actionLabel = s.action, zipName = 'files.zip' } = props;
+  const { fields, initialValues, actionLabel, zipName = 'files.zip' } = props;
   const { describe, thumbnails } = props;
   const runtime = useToolRuntime();
   const { admit } = useInputLimits();
@@ -312,8 +221,8 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
 
   const definition = (fields ?? NO_FIELDS) as F;
   const { values, set } = useFieldValues(definition, { initialValues });
-  const [items, setItems] = useState<Item[]>([]);
-  const [combined, setCombined] = useState<Combined>(IDLE_COMBINED);
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [combined, setCombined] = useState<CombinedState>(IDLE_COMBINED);
   const [running, setRunning] = useState(false);
   const [intake, setIntake] = useState<Intake | null>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -327,11 +236,6 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
   const describeQueue = useRef<DescribeTask[]>([]);
   const describeActive = useRef<Map<string, AbortController>>(new Map());
   const mounted = useRef(true);
-  // One ref for the queue: its rows slide and fade as the list changes, and
-  // the result bar finds the row with a problem through it.
-  const queue = useListMotion<HTMLUListElement>();
-  const runButton = useRef<HTMLButtonElement>(null);
-  const hadBar = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -344,7 +248,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
     };
   }, []);
 
-  function update(id: string, patch: Partial<Item>) {
+  function update(id: string, patch: Partial<QueueItem>) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }
 
@@ -402,7 +306,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
     }
   }
 
-  async function runEach(targets: Item[]) {
+  async function runEach(targets: QueueItem[]) {
     if (props.mode === 'combine' || targets.length === 0) return;
     const abort = new AbortController();
     controller.current = abort;
@@ -517,7 +421,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
     );
     if (admitted.accepted.length === 0) return;
 
-    const incoming: Item[] = admitted.accepted.map((file) => ({
+    const incoming: QueueItem[] = admitted.accepted.map((file) => ({
       id: `file-${++sequence}`,
       file,
       status: 'idle',
@@ -525,7 +429,8 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
       outputs: [],
     }));
     setItems((current) => (multiple ? [...current, ...incoming] : incoming));
-    // Files are in: a result is likely, so the bar that will hold it is fetched now.
+    // Files are in: fetch both the queue view and the result bar immediately.
+    preloadQueue();
     preloadResultBar();
     if (combineMode) setCombined(IDLE_COMBINED);
     if (!multiple) abortDescribeTasks(describeQueue.current, describeActive.current);
@@ -579,108 +484,9 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
     void (combineMode ? runCombine() : runEach(items));
   }
 
-  function showProblem() {
-    const row = queue.current?.querySelector<HTMLElement>('[data-status="error"]');
-    row?.scrollIntoView({ block: 'center' });
-    row?.focus({ preventScroll: true });
-  }
-
-  const allOutputs = combineMode ? combined.outputs : items.flatMap((item) => item.outputs);
-  const doneItems = items.filter((item) => item.status === 'done');
-  const canRun = items.length >= minFiles && !running;
-  // Ctrl or Command with Enter runs the tool from anywhere in it.
-  const runKeys = useRunShortcut(
-    canRun
-      ? () => {
-          setStartedWithFocus(false);
-          run();
-        }
-      : undefined,
-  );
   const hasFields = Boolean(fields && Object.keys(fields).length > 0);
-
-  // What the result bar says. It appears when a run starts and stays while
-  // there is something to save, or a failure to explain.
-  const failedCount = items.filter((item) => item.status === 'error').length;
-  const waitingCount = items.filter((item) => item.status === 'idle').length;
   const optionsChanged = ranWith !== null && ranWith.key !== snapshot(values);
-  const combineFailed = combineMode && combined.status === 'error';
-  const showBar = running || allOutputs.length > 0 || combineFailed;
-  const barStatus: ResultBarStatus = running
-    ? 'working'
-    : combineFailed
-      ? 'failed'
-      : optionsChanged
-        ? 'stale'
-        : combineMode
-          ? 'done'
-          : stopped && waitingCount > 0
-            ? 'stopped'
-            : failedCount > 0
-              ? 'partial'
-              : waitingCount > 0
-                ? 'stale'
-                : 'done';
-  // A run that ends with nothing to show (cancelled, or every file failed)
-  // takes the bar, and the Cancel button in it, away: if the keyboard was on
-  // it, it goes back to the run button rather than to the page itself.
-  useEffect(() => {
-    const had = hadBar.current;
-    hadBar.current = showBar;
-    if (had && !showBar && focusIsLost()) runButton.current?.focus();
-  }, [showBar]);
-  const notRunYet = !combineMode && !optionsChanged && barStatus === 'stale';
-  const working = items.find((item) => item.status === 'working');
-  const story = sizeStory(
-    doneItems.map((item) => ({
-      input: item.file,
-      outputs: item.outputs.map((output) => ({
-        name: output.name,
-        type: output.blob.type,
-        size: output.blob.size,
-      })),
-    })),
-  );
-  const sizes = !story
-    ? undefined
-    : story.kind === 'made'
-      ? s.madeFiles(story.count, formatBytes(story.after))
-      : story.kind === 'sizes'
-        ? s.sizeFromTo(formatBytes(story.before), formatBytes(story.after))
-        : s.sizeChanged(formatBytes(story.before), formatBytes(story.after), story.percent);
-
-  // The shell's own words for what was made, and the tool's in their place
-  // where it has better ones for a run that finished whole.
-  const isStopped = !combineMode && stopped && waitingCount > 0;
-  const isPartial = !combineMode && !isStopped && failedCount > 0;
-  const ownHeadline = combineMode
-    ? s.madeFrom(combined.outputs.length, items.length)
-    : isStopped
-      ? s.stopped(doneItems.length, items.length)
-      : isPartial
-        ? s.partlyDone(doneItems.length, items.length)
-        : s.filesDone(doneItems.length);
-  const ownDetail = combineMode
-    ? combined.outputs.length > 1
-      ? formatBytes(totalSize(combined.outputs))
-      : undefined
-    : isPartial
-      ? s.failedCount(failedCount)
-      : sizes;
-  const wholeRun = combineMode || (!isStopped && !isPartial);
-  const told =
-    props.headline && allOutputs.length > 0 && wholeRun && (barStatus === 'done' || optionsChanged)
-      ? props.headline({
-          inputs: (combineMode ? items : doneItems).map((item) => item.file),
-          outputs: allOutputs,
-          options: ranWith?.values ?? values,
-        })
-      : null;
-  const toldHeadline = typeof told === 'string' ? told : told?.headline;
-  const headline = toldHeadline || ownHeadline;
-  // A tool that words only the headline keeps the shell's account of the sizes.
-  const toldDetail = typeof told === 'object' ? told?.detail : undefined;
-  const detail = toldHeadline && toldDetail !== undefined ? toldDetail : ownDetail;
+  const headlineProp = props.headline;
 
   return (
     <ToolLayout>
@@ -688,6 +494,7 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
         accept={accept}
         multiple={multiple}
         onFiles={addFiles}
+        onDragEnter={preloadQueue}
         title={items.length > 0 ? undefined : props.dropTitle}
         hint={props.dropHint}
         compact={items.length > 0}
@@ -720,197 +527,40 @@ export function FileConverterShell<F extends Fields = NoFields>(props: FileConve
       ) : null}
 
       {items.length > 0 ? (
-        <Pane
-          title={combineMode ? s.filesInOrderTitle(items.length) : s.filesTitle(items.length)}
-          flush
-          actions={
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<Trash2 aria-hidden="true" />}
-              disabled={running}
-              onClick={clear}
-            >
-              {s.clear}
-            </Button>
-          }
-        >
-          <ul ref={queue} className="divide-y divide-line">
-            {items.map((item, index) => {
-              const outputSize = totalSize(item.outputs);
-              return (
-                <li
-                  key={item.id}
-                  data-row={item.id}
-                  className="flex animate-row-in flex-col gap-2 bg-surface px-3 py-2.5"
-                  data-status={item.status}
-                  // "Show the problem" in the result bar moves focus here.
-                  tabIndex={item.status === 'error' ? -1 : undefined}
-                >
-                  <div className="flex items-center gap-3">
-                    {thumbnails ? <Thumb blob={item.outputs[0]?.blob ?? item.file} /> : null}
-                    <div className="min-w-0 flex-1">
-                      <FileName name={item.file.name} className="text-sm font-medium text-ink" />
-                      <p className="flex flex-wrap gap-x-2 font-mono text-xs text-ink-faint tabular">
-                        <span>{formatBytes(item.file.size)}</span>
-                        {item.info ? <span>{item.info}</span> : null}
-                        {item.status === 'done' ? (
-                          <span className="text-ink-soft">
-                            {s.itemResult(
-                              formatBytes(outputSize),
-                              item.outputs.length,
-                              formatChange(item.file.size, outputSize),
-                            )}
-                          </span>
-                        ) : null}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      {item.status === 'done' ? (
-                        <>
-                          <DrawnCheck className="mr-1 text-ok" />
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            icon={<Download aria-hidden="true" />}
-                            aria-label={
-                              item.outputs.length > 1
-                                ? s.saveAsZip(item.outputs.length, item.file.name)
-                                : s.saveNamed(item.outputs[0]?.name ?? item.file.name)
-                            }
-                            onClick={() =>
-                              saveOutputs(
-                                item.outputs,
-                                `${item.file.name.replace(/\.[^.]+$/, '')}.zip`,
-                              )
-                            }
-                          >
-                            {s.save}
-                          </Button>
-                        </>
-                      ) : null}
-                      {item.status === 'error' ? (
-                        <CircleAlert aria-hidden="true" className="mr-1 size-4 text-danger" />
-                      ) : null}
-                      {combineMode ? (
-                        <>
-                          <IconButton
-                            label={s.moveUp(item.file.name)}
-                            icon={<ArrowUp aria-hidden="true" />}
-                            disabled={running || index === 0}
-                            onClick={() => move(index, -1)}
-                          />
-                          <IconButton
-                            label={s.moveDown(item.file.name)}
-                            icon={<ArrowDown aria-hidden="true" />}
-                            disabled={running || index === items.length - 1}
-                            onClick={() => move(index, 1)}
-                          />
-                        </>
-                      ) : null}
-                      <IconButton
-                        label={s.remove(item.file.name)}
-                        icon={<X aria-hidden="true" />}
-                        disabled={running}
-                        onClick={() => remove(item.id)}
-                      />
-                    </div>
-                  </div>
-
-                  {item.status === 'working' ? (
-                    <div className="flex items-center gap-3">
-                      <ProgressBar value={item.progress} label={s.progressFor(item.file.name)} />
-                      <span className="shrink-0 text-xs text-ink-faint">
-                        {item.label ?? s.working}
-                      </span>
-                    </div>
-                  ) : null}
-                  {item.status === 'error' ? (
-                    <ErrorNotice
-                      error={item.error}
-                      onRetry={running ? undefined : () => void runEach([item])}
-                    />
-                  ) : null}
-                  {item.status === 'done' && item.outputs.length > 1 ? (
-                    <details className="rounded-md border border-line">
-                      <summary className="px-3 py-1.5 text-[13px] font-medium text-ink-soft hover:text-ink">
-                        {s.showFiles(item.outputs.length)}
-                      </summary>
-                      <div className="border-t border-line">
-                        <OutputList outputs={item.outputs} thumbnails={thumbnails} />
-                      </div>
-                    </details>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </Pane>
-      ) : null}
-
-      {items.length > 0 && !showBar ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            ref={runButton}
-            variant="primary"
-            size="lg"
-            icon={<Play aria-hidden="true" />}
-            disabled={!canRun}
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-            title={runKeys ? s.withShortcut(actionLabel, runKeys) : undefined}
-            onClick={(event) => {
-              // The button goes away while the work runs: if the keyboard was
-              // on it, the result bar takes the focus over.
-              setStartedWithFocus(document.activeElement === event.currentTarget);
-              run();
-            }}
-          >
-            {actionLabel}
-          </Button>
-          {combineMode && items.length < minFiles ? (
-            <p className="text-[13px] text-ink-faint">{s.needMore(minFiles)}</p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {showBar ? (
-        <LazyResultBar
-          region
-          status={barStatus}
-          headline={headline}
-          detail={detail}
-          outputs={allOutputs}
-          zipName={zipName}
-          listed={!combineMode}
-          progress={
-            combineMode
-              ? combined.progress
-              : batch && batch.of > 1
-                ? (batch.at - 1 + (working?.progress ?? 0)) / batch.of
-                : (working?.progress ?? null)
-          }
-          progressLabel={
-            combineMode
-              ? (combined.label ?? s.working)
-              : batch && batch.of > 1
-                ? s.workingOn(batch.at, batch.of)
-                : (working?.label ?? s.working)
-          }
-          onCancel={() => controller.current?.abort()}
-          error={combined.error}
-          onRunAgain={canRun ? run : undefined}
-          runAgainLabel={notRunYet ? actionLabel : s.again(actionLabel)}
-          runShortcut={runKeys}
-          staleNote={notRunYet ? s.notRunYet(waitingCount) : undefined}
-          onShowProblem={showProblem}
-          takeFocus={startedWithFocus}
-          next={runtime?.next}
-        >
-          {combineMode && combined.outputs.length > 1 ? (
-            <OutputList outputs={combined.outputs} thumbnails={thumbnails} />
-          ) : null}
-        </LazyResultBar>
+        <Suspense fallback={null}>
+          <LazyFileConverterQueue
+            items={items}
+            combined={combined}
+            combineMode={combineMode}
+            running={running}
+            minFiles={minFiles}
+            thumbnails={thumbnails}
+            actionLabel={actionLabel}
+            zipName={zipName}
+            optionsChanged={optionsChanged}
+            batch={batch}
+            stopped={stopped}
+            startedWithFocus={startedWithFocus}
+            onStartedWithFocus={setStartedWithFocus}
+            onClear={clear}
+            onMove={move}
+            onRemove={remove}
+            onRetryItem={(item) => void runEach([item])}
+            onRun={run}
+            onCancel={() => controller.current?.abort()}
+            computeHeadline={
+              headlineProp
+                ? (inputs, outputs) =>
+                    headlineProp({
+                      inputs,
+                      outputs,
+                      options: ranWith?.values ?? values,
+                    })
+                : undefined
+            }
+            next={runtime?.next}
+          />
+        </Suspense>
       ) : null}
 
       <p role="status" className="sr-only">

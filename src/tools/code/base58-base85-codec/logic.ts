@@ -39,41 +39,168 @@ const ENCODING_NAMES: Record<Encoding, string> = {
   z85: s.z85Name,
 };
 
+const HEX_BYTES: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0'),
+);
+
+const HEX_NIBBLE = new Int8Array(128).fill(-1);
+for (let i = 0; i < 10; i += 1) HEX_NIBBLE[48 + i] = i;
+for (let i = 0; i < 6; i += 1) {
+  HEX_NIBBLE[65 + i] = 10 + i;
+  HEX_NIBBLE[97 + i] = 10 + i;
+}
+
+const alphabetTables = new Map<string, Int8Array>();
+
+function lookupTable(alphabet: string): Int8Array {
+  let table = alphabetTables.get(alphabet);
+  if (!table) {
+    table = new Int8Array(128).fill(-1);
+    for (let i = 0; i < alphabet.length; i += 1) {
+      const code = alphabet.charCodeAt(i);
+      if (code < 128) table[code] = i;
+    }
+    alphabetTables.set(alphabet, table);
+  }
+  return table;
+}
+
+const Z85_TABLE = lookupTable(Z85_ALPHABET);
+
+function maxChunkDigits(radix: number): { digits: number; base: number } {
+  let digits = 1;
+  let base = radix;
+  while (base * radix <= Number.MAX_SAFE_INTEGER) {
+    base *= radix;
+    digits += 1;
+  }
+  return { digits, base };
+}
+
+function bytesToBigInt(bytes: Uint8Array, from: number): bigint {
+  const len = bytes.length - from;
+  if (len <= 0) return 0n;
+  const hex = new Array<string>(len);
+  for (let i = 0; i < len; i += 1) hex[i] = HEX_BYTES[bytes[from + i]!]!;
+  return BigInt('0x' + hex.join(''));
+}
+
+function bigIntToBytes(value: bigint, leadingZeros: number): Uint8Array {
+  if (value === 0n) return new Uint8Array(leadingZeros);
+  const hex = value.toString(16);
+  const odd = hex.length & 1;
+  const byteLen = (hex.length + odd) >> 1;
+  const out = new Uint8Array(leadingZeros + byteLen);
+  let h = 0;
+  let o = leadingZeros;
+  if (odd) {
+    out[o++] = HEX_NIBBLE[hex.charCodeAt(0)]!;
+    h = 1;
+  }
+  while (h < hex.length) {
+    out[o++] = (HEX_NIBBLE[hex.charCodeAt(h)]! << 4) | HEX_NIBBLE[hex.charCodeAt(h + 1)]!;
+    h += 2;
+  }
+  return out;
+}
+
 /**
- * Rewrites a big-endian number from one base to another. Work is done on limbs
- * of `to^k`, the largest power that keeps every intermediate product an exact
- * integer in a double, which makes it several times faster than digit by digit.
+ * Encodes a positive BigInt into `alphabet` using divide-and-conquer splitting
+ * (`O(N log^2 N)` instead of `O(N^2)` schoolbook division).
  */
-function convertRadix(digits: ArrayLike<number>, from: number, to: number): number[] {
-  let k = 1;
-  while (to ** (k + 1) * from < Number.MAX_SAFE_INTEGER) k += 1;
-  const limbBase = to ** k;
-  // Little-endian limbs.
-  const limbs: number[] = [];
-  for (let i = 0; i < digits.length; i += 1) {
-    let carry = digits[i] ?? 0;
-    for (let j = 0; j < limbs.length; j += 1) {
-      const value = (limbs[j] ?? 0) * from + carry;
-      carry = Math.floor(value / limbBase);
-      limbs[j] = value - carry * limbBase;
-    }
-    while (carry > 0) {
-      const next = Math.floor(carry / limbBase);
-      limbs.push(carry - next * limbBase);
-      carry = next;
-    }
+function encodeBigIntRadix(value: bigint, alphabet: string): string {
+  if (value === 0n) return '';
+  const radix = alphabet.length;
+  const { digits: chunkDigits, base: chunkBaseNum } = maxChunkDigits(radix);
+  const chunkBase = BigInt(chunkBaseNum);
+  const zeroChar = alphabet[0] ?? '';
+
+  const powers: bigint[] = [chunkBase];
+  while (powers[powers.length - 1]! <= value) {
+    const last = powers[powers.length - 1]!;
+    powers.push(last * last);
   }
-  const out: number[] = [];
-  for (const limb of limbs) {
-    let value = limb;
-    for (let d = 0; d < k; d += 1) {
-      const next = Math.floor(value / to);
-      out.push(value - next * to);
-      value = next;
+
+  const out: string[] = [];
+  const buf = new Array<string>(chunkDigits);
+
+  const emit = (n: bigint, level: number, pad: boolean): void => {
+    if (level === 0) {
+      let rest = Number(n);
+      if (pad) {
+        for (let i = chunkDigits - 1; i >= 0; i -= 1) {
+          const next = Math.floor(rest / radix);
+          buf[i] = alphabet[rest - next * radix]!;
+          rest = next;
+        }
+        out.push(buf.join(''));
+      } else {
+        if (rest === 0) return;
+        let start = chunkDigits;
+        while (rest > 0) {
+          const next = Math.floor(rest / radix);
+          buf[--start] = alphabet[rest - next * radix]!;
+          rest = next;
+        }
+        out.push(buf.slice(start).join(''));
+      }
+      return;
     }
+    const divisor = powers[level - 1]!;
+    const hi = n / divisor;
+    const lo = n - hi * divisor;
+    if (!pad && hi === 0n) {
+      emit(lo, level - 1, false);
+    } else {
+      emit(hi, level - 1, pad);
+      emit(lo, level - 1, true);
+    }
+  };
+
+  // Skip the unused top power strictly greater than `value`.
+  emit(value, powers.length - 1, false);
+  return out.length === 0 ? zeroChar : out.join('');
+}
+
+/**
+ * Converts big-endian base-`radix` digits into a BigInt using pairwise
+ * bottom-up reduction (`O(N log^2 N)`).
+ */
+function digitsToBigInt(values: readonly number[], from: number, radix: number): bigint {
+  const count = values.length - from;
+  if (count <= 0) return 0n;
+  const { digits: chunkDigits, base: chunkBaseNum } = maxChunkDigits(radix);
+  const chunks: bigint[] = [];
+  const firstLen = count % chunkDigits || chunkDigits;
+
+  let idx = from;
+  let first = 0;
+  for (let i = 0; i < firstLen; i += 1) first = first * radix + values[idx++]!;
+  chunks.push(BigInt(first));
+
+  while (idx < values.length) {
+    let acc = 0;
+    for (let i = 0; i < chunkDigits; i += 1) acc = acc * radix + values[idx++]!;
+    chunks.push(BigInt(acc));
   }
-  while (out.length > 0 && out[out.length - 1] === 0) out.pop();
-  return out.reverse();
+
+  let layer = chunks;
+  let base = BigInt(chunkBaseNum);
+  while (layer.length > 1) {
+    const len = layer.length;
+    const next: bigint[] = [];
+    let i = 0;
+    if ((len & 1) === 1) {
+      next.push(layer[0]!);
+      i = 1;
+    }
+    for (; i < len; i += 2) {
+      next.push(layer[i]! * base + layer[i + 1]!);
+    }
+    layer = next;
+    base = base * base;
+  }
+  return layer[0]!;
 }
 
 /** Base58 or Base62: leading zero bytes become leading zero digits, as Bitcoin does. */
@@ -83,38 +210,40 @@ export function encodeRadix(bytes: Uint8Array, alphabet: string, name: string): 
   }
   let zeros = 0;
   while (zeros < bytes.length && bytes[zeros] === 0) zeros += 1;
-  const digits = convertRadix(bytes.subarray(zeros), 256, alphabet.length);
   const zero = alphabet[0] ?? '';
-  return zero.repeat(zeros) + digits.map((digit) => alphabet[digit]).join('');
-}
-
-/** Yields each character that is not whitespace, with its 1-based position in the text. */
-function* significant(text: string, offset = 0): Generator<[string, number]> {
-  let position = offset;
-  for (const character of text) {
-    position += 1;
-    if (!/\s/.test(character)) yield [character, position];
-  }
+  if (zeros === bytes.length) return zero.repeat(zeros);
+  const value = bytesToBigInt(bytes, zeros);
+  return zero.repeat(zeros) + encodeBigIntRadix(value, alphabet);
 }
 
 export function decodeRadix(text: string, alphabet: string, name: string): Uint8Array {
+  const table = lookupTable(alphabet);
   const values: number[] = [];
-  for (const [character, position] of significant(text)) {
-    const value = alphabet.indexOf(character);
-    if (value < 0 || character.length !== 1) {
-      throw new ToolError(s.badCharacterAt(character, name, position));
+  let position = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    position += 1;
+    const code = text.charCodeAt(i);
+    if (code < 128) {
+      if (code === 32 || (code >= 9 && code <= 13)) continue;
+      const value = table[code]!;
+      if (value < 0) throw new ToolError(s.badCharacterAt(text[i]!, name, position));
+      if (values.length >= MAX_RADIX_CHARACTERS) {
+        throw new ToolError(s.tooLong(name, formatBytes(MAX_RADIX_BYTES)));
+      }
+      values.push(value);
+    } else {
+      const cp = text.codePointAt(i)!;
+      const ch = cp > 0xffff ? text.slice(i, i + 2) : text[i]!;
+      if (cp > 0xffff) i += 1;
+      if (/\s/.test(ch)) continue;
+      throw new ToolError(s.badCharacterAt(ch, name, position));
     }
-    values.push(value);
-  }
-  if (values.length > MAX_RADIX_CHARACTERS) {
-    throw new ToolError(s.tooLong(name, formatBytes(MAX_RADIX_BYTES)));
   }
   let zeros = 0;
   while (zeros < values.length && values[zeros] === 0) zeros += 1;
-  const bytes = convertRadix(values.slice(zeros), alphabet.length, 256);
-  const out = new Uint8Array(zeros + bytes.length);
-  out.set(bytes, zeros);
-  return out;
+  if (zeros === values.length) return new Uint8Array(zeros);
+  const value = digitsToBigInt(values, zeros, alphabet.length);
+  return bigIntToBytes(value, zeros);
 }
 
 function groupValue(bytes: Uint8Array, at: number): number {
@@ -174,22 +303,33 @@ export function decodeAscii85(text: string): Uint8Array {
     if (value > 0xffffffff) throw new ToolError(s.overflow(group.join(''), ENCODING_NAMES.ascii85));
     writeGroup(out, value, count);
   };
-  for (const [character, position] of significant(body, offset)) {
-    if (character === 'z') {
-      if (group.length > 0) throw new ToolError(s.zInsideGroup);
-      out.push(0, 0, 0, 0);
-      continue;
-    }
-    const code = character.charCodeAt(0);
-    if (character.length !== 1 || code < 33 || code > 117) {
-      throw new ToolError(s.badCharacterAt(character, ENCODING_NAMES.ascii85, position));
-    }
-    group.push(character);
-    value = value * 85 + (code - 33);
-    if (group.length === 5) {
-      flush(4);
-      group = [];
-      value = 0;
+  let position = offset;
+  for (let i = 0; i < body.length; i += 1) {
+    position += 1;
+    const code = body.charCodeAt(i);
+    if (code < 128) {
+      if (code === 32 || (code >= 9 && code <= 13)) continue;
+      if (code === 122) {
+        if (group.length > 0) throw new ToolError(s.zInsideGroup);
+        out.push(0, 0, 0, 0);
+        continue;
+      }
+      if (code < 33 || code > 117) {
+        throw new ToolError(s.badCharacterAt(body[i]!, ENCODING_NAMES.ascii85, position));
+      }
+      group.push(body[i]!);
+      value = value * 85 + (code - 33);
+      if (group.length === 5) {
+        flush(4);
+        group = [];
+        value = 0;
+      }
+    } else {
+      const cp = body.codePointAt(i)!;
+      const ch = cp > 0xffff ? body.slice(i, i + 2) : body[i]!;
+      if (cp > 0xffff) i += 1;
+      if (/\s/.test(ch)) continue;
+      throw new ToolError(s.badCharacterAt(ch, ENCODING_NAMES.ascii85, position));
     }
   }
   if (group.length === 1) throw new ToolError(s.danglingCharacter);
@@ -212,13 +352,25 @@ export function encodeZ85(bytes: Uint8Array): string {
 export function decodeZ85(text: string): Uint8Array {
   const values: number[] = [];
   const characters: string[] = [];
-  for (const [character, position] of significant(text)) {
-    const value = Z85_ALPHABET.indexOf(character);
-    if (value < 0 || character.length !== 1) {
-      throw new ToolError(s.badCharacterAt(character, ENCODING_NAMES.z85, position));
+  let position = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    position += 1;
+    const code = text.charCodeAt(i);
+    if (code < 128) {
+      if (code === 32 || (code >= 9 && code <= 13)) continue;
+      const value = Z85_TABLE[code]!;
+      if (value < 0) {
+        throw new ToolError(s.badCharacterAt(text[i]!, ENCODING_NAMES.z85, position));
+      }
+      values.push(value);
+      characters.push(text[i]!);
+    } else {
+      const cp = text.codePointAt(i)!;
+      const ch = cp > 0xffff ? text.slice(i, i + 2) : text[i]!;
+      if (cp > 0xffff) i += 1;
+      if (/\s/.test(ch)) continue;
+      throw new ToolError(s.badCharacterAt(ch, ENCODING_NAMES.z85, position));
     }
-    values.push(value);
-    characters.push(character);
   }
   if (values.length % 5 !== 0) throw new ToolError(s.z85DecodeLength(values.length));
   const out: number[] = [];

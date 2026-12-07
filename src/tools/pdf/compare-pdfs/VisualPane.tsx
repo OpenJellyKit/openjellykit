@@ -120,7 +120,11 @@ function SplitView({ a, b, label }: { a: ImageData; b: ImageData; label: string 
         onPointerDown={(event) => {
           if (event.pointerType === 'mouse' && event.button !== 0) return;
           dragging.current = true;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // A pointer the browser does not track cannot be captured; dragging still works.
+          }
           follow(event);
           handle.current?.focus({ preventScroll: true });
         }}
@@ -131,6 +135,9 @@ function SplitView({ a, b, label }: { a: ImageData; b: ImageData; label: string 
           dragging.current = false;
         }}
         onPointerCancel={() => {
+          dragging.current = false;
+        }}
+        onLostPointerCapture={() => {
           dragging.current = false;
         }}
       >

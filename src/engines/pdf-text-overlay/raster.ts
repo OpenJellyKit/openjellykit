@@ -7,6 +7,7 @@ const SCALE = 4;
 /** Keeps every canvas inside what iPhones will draw (about 4096 by 4096). */
 const MAX_SIDE = 4096;
 const FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif';
+const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -24,8 +25,13 @@ function measuringContext(): Context2D {
  */
 export const rasterizeWithCanvas: Rasterizer = async (text, style): Promise<RasterRun> => {
   const font = (px: number) => code`${style.bold ? '700' : '400'} ${px}px ${FAMILY}`;
+  const rtl = RTL.test(text);
+  const direction = rtl ? 'rtl' : 'ltr';
+  const textAlign = rtl ? 'right' : 'left';
   const probe = measuringContext();
   probe.font = font(style.fontSize);
+  probe.direction = direction;
+  probe.textAlign = textAlign;
   const metrics = probe.measureText(text);
   const size = style.fontSize;
   const ascent = Math.max(
@@ -38,20 +44,26 @@ export const rasterizeWithCanvas: Rasterizer = async (text, style): Promise<Rast
     metrics.actualBoundingBoxDescent || 0,
     size * 0.2,
   );
-  const left = Math.max(0, metrics.actualBoundingBoxLeft || 0);
-  const width = left + Math.max(metrics.width, metrics.actualBoundingBoxRight || 0);
+  const left = rtl ? 0 : Math.max(0, metrics.actualBoundingBoxLeft || 0);
+  const rightPad = rtl ? Math.max(0, metrics.actualBoundingBoxRight || 0) : 0;
+  const width = rtl
+    ? Math.max(metrics.width, metrics.actualBoundingBoxLeft || 0) + rightPad
+    : left + Math.max(metrics.width, metrics.actualBoundingBoxRight || 0);
   const scale = Math.min(SCALE, MAX_SIDE / Math.max(width, ascent + descent, 1));
 
-  const canvas = createCanvas(Math.ceil(width * scale), Math.ceil((ascent + descent) * scale));
+  const pixelWidth = Math.min(MAX_SIDE, Math.max(1, Math.ceil(width * scale)));
+  const pixelHeight = Math.min(MAX_SIDE, Math.max(1, Math.ceil((ascent + descent) * scale)));
+  const canvas = createCanvas(pixelWidth, pixelHeight);
   try {
     const context = context2d(canvas);
     context.font = font(size * scale);
+    context.direction = direction;
+    context.textAlign = textAlign;
     context.fillStyle = style.color;
     context.textBaseline = 'alphabetic';
-    context.fillText(text, left * scale, ascent * scale);
+    const drawX = rtl ? pixelWidth - rightPad * scale : left * scale;
+    context.fillText(text, drawX, ascent * scale);
     const blob = await canvasToBlob(canvas, 'image/png');
-    const pixelWidth = canvas.width;
-    const pixelHeight = canvas.height;
     return {
       png: new Uint8Array(await blob.arrayBuffer()),
       width: pixelWidth / scale,

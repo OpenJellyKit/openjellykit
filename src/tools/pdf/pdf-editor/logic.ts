@@ -184,7 +184,7 @@ export type Measure = {
   /** Advance in points of text the standard fonts can write. */
   font(text: string, face: Face, bold: boolean, size: number): number;
   /** Advance in points of any other text, as a font of the device draws it. */
-  device(text: string, face: Face, size: number): number;
+  device(text: string, face: Face, bold: boolean, size: number): number;
 };
 
 /** A measure from the fonts' table and a way to measure what they cannot write. */
@@ -277,7 +277,7 @@ function widthOf(text: string, style: TextStyle, measure: Measure): number {
     total +=
       run.drawn === 'font'
         ? measure.font(run.text, style.face, style.bold, style.size)
-        : measure.device(run.text, style.face, style.size);
+        : measure.device(run.text, style.face, style.bold, style.size);
   }
   return total;
 }
@@ -343,7 +343,7 @@ export function layoutText(
         const width =
           run.drawn === 'font'
             ? measure.font(run.text, note.face, note.bold, note.size)
-            : measure.device(run.text, note.face, note.size);
+            : measure.device(run.text, note.face, note.bold, note.size);
         const laid = { text: run.text, x, width, drawn: run.drawn };
         x += width;
         return laid;
@@ -1255,12 +1255,13 @@ export async function rasterizeRuns(
         continue;
       }
       signal?.throwIfAborted();
-      const key = JSON.stringify([item.text, item.size, item.face, item.color]);
+      const key = JSON.stringify([item.text, item.size, item.face, item.bold, item.color]);
       let entry = made.get(key);
       if (!entry) {
         const raster = await rasterize(item.text, {
           size: item.size,
           font: item.face,
+          bold: item.bold,
           color: channels(item.color),
         });
         entry = { index: images.length, raster };

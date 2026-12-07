@@ -118,8 +118,14 @@ const JS_TYPES = new Set([
 
 // HTML whitespace. Not \s: a no-break space is content and must stay.
 const HTML_SPACE = /[ \t\n\f\r]+/g;
-const IS_SPACE = /[ \t\n\f\r]/;
-const TAG_NAME = /[^ \t\n\f\r/>]/;
+
+function isHtmlSpaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 12 || code === 13;
+}
+
+function isAsciiLetterCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
 
 function lower(name: string): string {
   return name.toLowerCase();
@@ -130,34 +136,46 @@ function readTag(
   source: string,
   start: number,
 ): { name: string; attrs: Attr[]; selfClosing: boolean; end: number } | null {
+  const len = source.length;
   let i = start + 1;
-  let name = '';
-  while (i < source.length && TAG_NAME.test(source[i] ?? '')) name += source[i++];
+  const nameStart = i;
+  while (i < len) {
+    const code = source.charCodeAt(i);
+    if (isHtmlSpaceCode(code) || code === 47 || code === 62) break;
+    i++;
+  }
+  const name = source.slice(nameStart, i);
   const attrs: Attr[] = [];
   let selfClosing = false;
-  while (i < source.length) {
-    const ch = source[i] ?? '';
-    if (IS_SPACE.test(ch)) {
+  while (i < len) {
+    const code = source.charCodeAt(i);
+    if (isHtmlSpaceCode(code)) {
       i++;
       continue;
     }
-    if (ch === '>') return { name, attrs, selfClosing, end: i + 1 };
-    if (ch === '/') {
-      selfClosing = source[i + 1] === '>';
+    if (code === 62) return { name, attrs, selfClosing, end: i + 1 }; // '>'
+    if (code === 47) {
+      // '/'
+      selfClosing = source.charCodeAt(i + 1) === 62;
       i++;
       continue;
     }
-    let attrName = ch;
+    const attrStart = i;
     i++;
-    while (i < source.length && !/[ \t\n\f\r/>=]/.test(source[i] ?? '')) attrName += source[i++];
+    while (i < len) {
+      const c = source.charCodeAt(i);
+      if (isHtmlSpaceCode(c) || c === 47 || c === 62 || c === 61) break; // space, '/', '>', '='
+      i++;
+    }
+    const attrName = source.slice(attrStart, i);
     let j = i;
-    while (j < source.length && IS_SPACE.test(source[j] ?? '')) j++;
-    if (source[j] !== '=') {
+    while (j < len && isHtmlSpaceCode(source.charCodeAt(j))) j++;
+    if (source.charCodeAt(j) !== 61) {
       attrs.push({ name: attrName, quote: '', value: null });
       continue;
     }
     j++;
-    while (j < source.length && IS_SPACE.test(source[j] ?? '')) j++;
+    while (j < len && isHtmlSpaceCode(source.charCodeAt(j))) j++;
     const quote = source[j];
     if (quote === '"' || quote === "'") {
       const close = source.indexOf(quote, j + 1);
@@ -165,9 +183,13 @@ function readTag(
       attrs.push({ name: attrName, quote, value: source.slice(j + 1, close) });
       i = close + 1;
     } else {
-      let value = '';
-      while (j < source.length && !/[ \t\n\f\r>]/.test(source[j] ?? '')) value += source[j++];
-      attrs.push({ name: attrName, quote: '', value });
+      const valStart = j;
+      while (j < len) {
+        const c = source.charCodeAt(j);
+        if (isHtmlSpaceCode(c) || c === 62) break;
+        j++;
+      }
+      attrs.push({ name: attrName, quote: '', value: source.slice(valStart, j) });
       i = j;
     }
     selfClosing = false;
@@ -177,11 +199,14 @@ function readTag(
 
 /** Finds `</name` (any case) followed by whitespace, `/` or `>`. */
 function findEndTag(source: string, haystack: string, name: string, from: number): number {
-  let at = haystack.indexOf(`</${name}`, from);
+  const needle = `</${name}`;
+  let at = haystack.indexOf(needle, from);
   while (at !== -1) {
-    const after = source[at + 2 + name.length];
-    if (after === undefined || after === '>' || after === '/' || IS_SPACE.test(after)) return at;
-    at = haystack.indexOf(`</${name}`, at + 1);
+    const pos = at + 2 + name.length;
+    if (pos >= source.length) return at;
+    const after = source.charCodeAt(pos);
+    if (after === 62 || after === 47 || isHtmlSpaceCode(after)) return at;
+    at = haystack.indexOf(needle, at + 1);
   }
   return -1;
 }
@@ -191,18 +216,23 @@ export function tokenize(source: string): Token[] {
   // Lower-cased once, for finding end tags in any case. ASCII only, so that
   // every offset still matches the source (toLowerCase can change lengths).
   const lowered = source.replace(/[A-Z]+/g, (run) => run.toLowerCase());
-  let text = '';
+  const textParts: string[] = [];
   let i = 0;
+  const len = source.length;
   const flush = () => {
-    if (text) tokens.push({ kind: 'text', value: text });
-    text = '';
+    if (textParts.length === 1) {
+      tokens.push({ kind: 'text', value: textParts[0]! });
+      textParts.length = 0;
+    } else if (textParts.length > 1) {
+      tokens.push({ kind: 'text', value: textParts.join('') });
+      textParts.length = 0;
+    }
   };
-  while (i < source.length) {
-    const ch = source[i];
-    if (ch !== '<') {
+  while (i < len) {
+    if (source.charCodeAt(i) !== 60) {
       const next = source.indexOf('<', i);
-      const end = next === -1 ? source.length : next;
-      text += source.slice(i, end);
+      const end = next === -1 ? len : next;
+      textParts.push(source.slice(i, end));
       i = end;
       continue;
     }
@@ -210,7 +240,7 @@ export function tokenize(source: string): Token[] {
       // Browsers end "<!-->" and "<!--->" right there, as empty comments.
       const abrupt = /^<!---?>/.exec(source.slice(i, i + 6));
       const close = abrupt ? i + abrupt[0].length - 3 : source.indexOf('-->', i + 4);
-      const end = close === -1 ? source.length : close + 3;
+      const end = close === -1 ? len : close + 3;
       flush();
       tokens.push({ kind: 'comment', raw: source.slice(i, end), at: i });
       i = end;
@@ -218,36 +248,44 @@ export function tokenize(source: string): Token[] {
     }
     if (source.startsWith('<![CDATA[', i)) {
       const close = source.indexOf(']]>', i + 9);
-      const end = close === -1 ? source.length : close + 3;
+      const end = close === -1 ? len : close + 3;
       flush();
       tokens.push({ kind: 'verbatim', raw: source.slice(i, end) });
       i = end;
       continue;
     }
-    if (source[i + 1] === '!' || source[i + 1] === '?') {
+    const nextCode = source.charCodeAt(i + 1);
+    if (nextCode === 33 || nextCode === 63) {
+      // '!' or '?'
       const close = source.indexOf('>', i + 2);
-      const end = close === -1 ? source.length : close + 1;
+      const end = close === -1 ? len : close + 1;
       flush();
       tokens.push({ kind: 'verbatim', raw: source.slice(i, end).replace(HTML_SPACE, ' ') });
       i = end;
       continue;
     }
-    if (source[i + 1] === '/' && /[A-Za-z]/.test(source[i + 2] ?? '')) {
+    if (nextCode === 47 && isAsciiLetterCode(source.charCodeAt(i + 2))) {
       const close = source.indexOf('>', i + 2);
       if (close === -1) {
-        text += source.slice(i);
+        textParts.push(source.slice(i));
         break;
       }
-      const name = /^[^ \t\n\f\r/>]+/.exec(source.slice(i + 2, close))?.[0] ?? '';
+      let nameEnd = i + 2;
+      while (nameEnd < close) {
+        const c = source.charCodeAt(nameEnd);
+        if (isHtmlSpaceCode(c) || c === 47) break;
+        nameEnd++;
+      }
+      const name = source.slice(i + 2, nameEnd);
       flush();
       tokens.push({ kind: 'close', name });
       i = close + 1;
       continue;
     }
-    if (/[A-Za-z]/.test(source[i + 1] ?? '')) {
+    if (isAsciiLetterCode(nextCode)) {
       const tag = readTag(source, i);
       if (!tag) {
-        text += source.slice(i);
+        textParts.push(source.slice(i));
         break;
       }
       flush();
@@ -257,7 +295,7 @@ export function tokenize(source: string): Token[] {
       // In HTML a "/>" does not close these elements; their content follows.
       if (RAW_TEXT.has(name)) {
         const close = findEndTag(source, lowered, name, i);
-        const end = close === -1 ? source.length : close;
+        const end = close === -1 ? len : close;
         tokens.push({
           kind: 'raw',
           parent: name,
@@ -269,7 +307,7 @@ export function tokenize(source: string): Token[] {
       }
       continue;
     }
-    text += ch;
+    textParts.push('<');
     i++;
   }
   flush();
@@ -360,7 +398,7 @@ export async function minifyHtml(
   }
 
   // Pass 2: write it back out.
-  let out = '';
+  const out: string[] = [];
   let preserveDepth = 0;
   for (let index = 0; index < kept.length; index++) {
     const token = kept[index];
@@ -368,7 +406,7 @@ export async function minifyHtml(
     switch (token.kind) {
       case 'text': {
         if (preserveDepth > 0) {
-          out += token.value;
+          out.push(token.value);
           break;
         }
         let value = token.value.replace(HTML_SPACE, ' ');
@@ -378,12 +416,12 @@ export async function minifyHtml(
         const trims = (next: Token | undefined) => isBoundary(next) && !(words && isHidden(next));
         if (trims(kept[index - 1])) value = value.replace(/^ /, '');
         if (trims(kept[index + 1])) value = value.replace(/ $/, '');
-        out += value;
+        if (value) out.push(value);
         break;
       }
       case 'comment':
       case 'verbatim':
-        out += token.raw;
+        out.push(token.raw);
         break;
       case 'open': {
         const name = lower(token.name);
@@ -398,22 +436,22 @@ export async function minifyHtml(
             return { ...attr, value: css };
           });
         }
-        out += `<${token.name}${serializeAttrs(attrs)}${token.selfClosing ? '/' : ''}>`;
+        out.push(`<${token.name}${serializeAttrs(attrs)}${token.selfClosing ? '/' : ''}>`);
         if (PRESERVE.has(name) && !token.selfClosing) preserveDepth++;
         break;
       }
       case 'close': {
         const name = lower(token.name);
         if (PRESERVE.has(name) && preserveDepth > 0) preserveDepth--;
-        out += `</${token.name}>`;
+        out.push(`</${token.name}>`);
         break;
       }
       case 'raw':
-        out += await minifyRaw(token, options, csso, source, warnings);
+        out.push(await minifyRaw(token, options, csso, source, warnings));
         break;
     }
   }
-  return { output: out, warnings };
+  return { output: out.join(''), warnings };
 }
 
 async function minifyRaw(

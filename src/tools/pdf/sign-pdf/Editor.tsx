@@ -310,6 +310,8 @@ export default function SignEditor({
           context.globalAlpha = 1;
           context.globalCompositeOperation = 'source-over';
           context.filter = 'none';
+          context.imageSmoothingEnabled = true;
+          context.imageSmoothingQuality = 'high';
           for (const item of placements) {
             if (item.page !== number) continue;
             const asset = assets.current[item.image];

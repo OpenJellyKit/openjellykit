@@ -983,4 +983,106 @@ describe('event-driven dequeue backpressure and cleanup', () => {
       expect(c.height).toBe(0);
     }
   });
+
+  it('closes already-created VideoEncoder if AudioEncoder.configure throws in openConcatSession', async () => {
+    const { openConcatSession } = await import('./concat-encode');
+    const closed: string[] = [];
+    vi.stubGlobal(
+      'VideoEncoder',
+      class TrackingVideoEncoder extends EventTarget {
+        state = 'unconfigured';
+        encodeQueueSize = 0;
+        configure() {
+          this.state = 'configured';
+        }
+        close() {
+          this.state = 'closed';
+          closed.push('video');
+        }
+      },
+    );
+    vi.stubGlobal(
+      'AudioEncoder',
+      class FailingAudioEncoder extends EventTarget {
+        state = 'unconfigured';
+        encodeQueueSize = 0;
+        configure() {
+          throw new DOMException('bad audio config', 'NotSupportedError');
+        }
+        close() {
+          this.state = 'closed';
+          closed.push('audio');
+        }
+      },
+    );
+    const sink = await createSink(
+      'mp4',
+      { codec: 'avc', width: 320, height: 240 },
+      { codec: 'aac', sampleRate: 48_000, channels: 2 },
+    );
+    const plan = {
+      container: 'mp4',
+      outputDuration: 1,
+      clips: [],
+      video: {
+        mode: 'encode',
+        codec: 'avc',
+        encoderCodec: 'avc1.42c01e',
+        width: 320,
+        height: 240,
+        bitrate: 500_000,
+        fps: 30,
+        keyEvery: 30,
+      },
+      audio: {
+        mode: 'encode',
+        codec: 'aac',
+        encoderCodec: 'mp4a.40.2',
+        sampleRate: 48_000,
+        channels: 2,
+        bitrate: 128_000,
+      },
+    } as unknown as Parameters<typeof openConcatSession>[0];
+    expect(() => openConcatSession(plan, sink, () => undefined)).toThrow('bad audio config');
+    expect(closed).toContain('video');
+    expect(closed).toContain('audio');
+  });
+
+  it('closes VideoDecoder if decoder.configure throws in backwardPass', async () => {
+    const { backwardPass } = await import('./reverse');
+    let closed = 0;
+    vi.stubGlobal(
+      'VideoDecoder',
+      class FailingConfigureDecoder extends EventTarget {
+        state = 'unconfigured';
+        decodeQueueSize = 0;
+        configure() {
+          throw new DOMException('unsupported profile', 'NotSupportedError');
+        }
+        close() {
+          this.state = 'closed';
+          closed += 1;
+        }
+      },
+    );
+    const { bytes, demuxed } = await exactCut();
+    const track = demuxed.video!;
+    const run = backwardPass(
+      bytesSource(bytes),
+      track,
+      demuxed.facts,
+      { count: 1, pass: 1, unit: 2, total: 2, backward: { from: 0, to: 1 }, range: null },
+      () => undefined,
+    );
+    await expect(
+      run({
+        paint: (frame) => frame,
+        put: async (frame) => {
+          frame.close();
+        },
+        failed: () => null,
+      }),
+    ).rejects.toThrow(s.decodeFailed);
+    expect(closed).toBe(1);
+  });
 });

@@ -421,4 +421,105 @@ describe('canvasTextRasterizer', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('applies bold weight, pads overhanging glyphs, clamps vertical MAX_SIDE, and aligns RTL right', async () => {
+    const draws: {
+      width: number;
+      height: number;
+      font: string;
+      direction: string;
+      textAlign: string;
+      x: number;
+      y: number;
+    }[] = [];
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        constructor(
+          public width: number,
+          public height: number,
+        ) {}
+        getContext() {
+          const ctx = {
+            font: '',
+            direction: 'ltr',
+            textAlign: 'start',
+            textBaseline: 'alphabetic',
+            fillStyle: '',
+            measureText: (text: string) => {
+              const px = Number(/([\d.]+)px/.exec(ctx.font)?.[1] ?? 40);
+              if (text === 'TALL') {
+                return {
+                  width: px * 0.5,
+                  fontBoundingBoxAscent: px * 1.1,
+                  fontBoundingBoxDescent: px * 0.3,
+                  actualBoundingBoxLeft: 0,
+                  actualBoundingBoxRight: px * 0.5,
+                };
+              }
+              if (ctx.textAlign === 'right') {
+                return {
+                  width: text.length * px,
+                  fontBoundingBoxAscent: px * 0.8,
+                  fontBoundingBoxDescent: px * 0.2,
+                  actualBoundingBoxLeft: text.length * px + 4,
+                  actualBoundingBoxRight: 6,
+                };
+              }
+              return {
+                width: text.length * px,
+                fontBoundingBoxAscent: px * 0.8,
+                fontBoundingBoxDescent: px * 0.2,
+                actualBoundingBoxLeft: 6,
+                actualBoundingBoxRight: text.length * px + 4,
+              };
+            },
+            fillText: (_text: string, x: number, y: number) => {
+              draws.push({
+                width: this.width,
+                height: this.height,
+                font: ctx.font,
+                direction: ctx.direction,
+                textAlign: ctx.textAlign,
+                x,
+                y,
+              });
+            },
+          };
+          return ctx;
+        }
+        async convertToBlob({ type }: { type: string }) {
+          return new Blob([Uint8Array.from(tinyPng())], { type });
+        }
+      },
+    );
+    try {
+      vi.resetModules();
+      const { canvasTextRasterizer: freshRasterizer } = await import('./raster');
+      const rasterize = freshRasterizer();
+      await rasterize('✓', { ...style, bold: true });
+      await rasterize('صفحة 3', { ...style, bold: false });
+      await rasterize('TALL', { ...style, size: 1200 });
+
+      expect(draws[0]?.font).toMatch(/^700 /);
+      expect(draws[0]?.direction).toBe('ltr');
+      expect(draws[0]?.textAlign).toBe('left');
+      // Overhanging left (6) + right (44) -> width 50, drawn at x = 6.
+      expect(draws[0]?.x).toBe(6);
+      expect(draws[0]?.width).toBe(50);
+
+      expect(draws[1]?.font).not.toMatch(/^700 /);
+      expect(draws[1]?.direction).toBe('rtl');
+      expect(draws[1]?.textAlign).toBe('right');
+      // Right-aligned RTL: leftSpan (6*40 + 4 = 244) + rightPad (6) = 250, drawn at x = 250 - 6 = 244.
+      expect(draws[1]?.width).toBe(250);
+      expect(draws[1]?.x).toBe(244);
+
+      // Vertical size 1200 * 1.4 = 1680pt (> 4096 at 4x) must clamp canvas height <= 4096.
+      expect(draws[2]?.height).toBeLessThanOrEqual(4096);
+      expect(draws[2]?.width).toBeLessThanOrEqual(4096);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

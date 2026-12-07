@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { cx } from '@/lib/cx';
 import { onSaveFailure } from '@/lib/storage';
 
 type ToastTone = 'neutral' | 'ok' | 'danger';
@@ -105,13 +104,13 @@ export function Toaster({ notSaved }: { notSaved: string }) {
           key={item.id}
           aria-hidden={item.leaving || undefined}
           inert={item.leaving || undefined}
-          className={cx(
-            'flex max-w-sm items-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium shadow-pop',
-            item.leaving ? 'pointer-events-none animate-sink' : 'pointer-events-auto animate-rise',
+          className={`flex max-w-sm items-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium shadow-pop ${
+            item.leaving ? 'pointer-events-none animate-sink' : 'pointer-events-auto animate-rise'
+          } ${
             item.tone === 'danger'
               ? 'border-danger/40 bg-danger-soft text-ink'
-              : 'border-line-strong bg-ink text-canvas',
-          )}
+              : 'border-line-strong bg-ink text-canvas'
+          }`}
         >
           {item.tone === 'ok' ? (
             <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />

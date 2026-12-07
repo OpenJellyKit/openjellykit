@@ -1,9 +1,6 @@
 'use client';
 
-import { processAudioFile, probeDuration } from '@/engines/audio-buffer';
-import { formatDuration } from '@/lib/format';
 import { FileConverterShell } from '@/shells';
-import { outputName, plan } from './logic';
 import { fields } from './options';
 import { s } from './strings';
 
@@ -15,10 +12,18 @@ export default function AudioToWav() {
       dropTitle={s.dropTitle}
       zipName="wav-files.zip"
       describe={async (file) => {
+        const [{ probeDuration }, { formatDuration }] = await Promise.all([
+          import('@/engines/audio-buffer'),
+          import('@/lib/format'),
+        ]);
         const seconds = await probeDuration(file);
         return seconds === undefined ? undefined : formatDuration(seconds);
       }}
       convert={async (file, options, { signal, progress }) => {
+        const [{ processAudioFile }, { outputName, plan }] = await Promise.all([
+          import('@/engines/audio-buffer'),
+          import('./logic'),
+        ]);
         const { ops, output } = plan(options);
         const { blob } = await processAudioFile(file, ops, output, {
           signal,

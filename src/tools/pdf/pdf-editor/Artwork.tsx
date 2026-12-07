@@ -76,7 +76,7 @@ export function Artwork({ items, view }: { items: readonly Primitive[]; view: Ma
             y={item.y}
             fontSize={item.size}
             fontFamily={item.drawn === 'font' ? FAMILIES[item.face] : DEVICE_FAMILIES[item.face]}
-            fontWeight={item.bold && item.drawn === 'font' ? 700 : 400}
+            fontWeight={item.bold ? 700 : 400}
             fill={item.color}
             textLength={fitted ? item.width : undefined}
             lengthAdjust={fitted ? 'spacingAndGlyphs' : undefined}

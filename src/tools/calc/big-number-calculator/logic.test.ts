@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import { defaultValues } from '@/lib/fields';
 import { calculate, compute, parseBig, scientific, sqrtRounded, type Outcome } from './logic';
@@ -217,5 +218,85 @@ describe('scientific', () => {
     expect(scientific(parseBig('1e100', 'a'))).toBe('1 × 10¹⁰⁰');
     expect(scientific(parseBig('-1.23456789012e-50', 'a'))).toBe('-1.23456789 × 10⁻⁵⁰');
     expect(scientific(parseBig('0', 'a'))).toBe('0');
+  });
+});
+
+describe('BigInt decimal accuracy vs decimal.js oracle', () => {
+  const exactOracle = Decimal.clone({
+    precision: 1e6,
+    rounding: Decimal.ROUND_HALF_UP,
+    toExpPos: 9e15,
+    toExpNeg: -9e15,
+    maxE: 9e15,
+    minE: -9e15,
+  });
+
+  it('matches decimal.js on fractional and negative powers up to 300 digits', () => {
+    const cases: Array<[string, string, number]> = [
+      ['2', '0.5', 100],
+      ['3', '1.23456789', 80],
+      ['0.001', '0.37', 80],
+      ['10', '-3.5', 60],
+      ['2', '-100', 80],
+      ['-2', '-3', 50],
+      ['-2', '-4', 50],
+      ['-3', '-5', 50],
+      ['123456789.123456789', '-1234.5678', 300],
+      ['7'.repeat(10_000), '0.37', 300],
+      [`1.${'0'.repeat(60)}1`, '1000000.5', 300],
+      ['0.9999999', '100000.5', 120],
+      ['1.000001', '-50000.25', 120],
+      ['0.5', '-100.5', 100],
+      ['9.999999999', '0.1', 150],
+    ];
+    for (const [a, b, prec] of cases) {
+      const Rounded = exactOracle.clone({ precision: prec });
+      const expected = new exactOracle(new Rounded(a).pow(new Rounded(b))).toFixed();
+      expect(value(op('power', a, b, prec)), `${a}^${b} @ ${prec}`).toBe(expected);
+    }
+  });
+
+  it('matches decimal.js on division rounding and negative values', () => {
+    const cases: Array<[string, string, number]> = [
+      ['1', '2', 1],
+      ['-1', '2', 1],
+      ['5', '2', 1],
+      ['-5', '2', 1],
+      ['-2', '3', 5],
+      ['1e500', '3', 50],
+      ['1e-500', '7', 50],
+      ['7'.repeat(10_000), '3'.repeat(9_999), 300],
+      ['1000000', '8', 50],
+    ];
+    for (const [a, b, prec] of cases) {
+      const Rounded = exactOracle.clone({ precision: prec });
+      const expected = new exactOracle(new Rounded(a).div(new Rounded(b))).toFixed();
+      expect(value(op('divide', a, b, prec)), `${a}/${b} @ ${prec}`).toBe(expected);
+    }
+  });
+
+  it('handles unit bases and cancellation edge cases', () => {
+    expect(value(op('add', '123.456', '-123.456'))).toBe('0');
+    expect(value(op('subtract', '0.5', '0.5'))).toBe('0');
+    expect(value(op('power', '-1', '1000'))).toBe('1');
+    expect(value(op('power', '-1', '1001'))).toBe('-1');
+    expect(value(op('power', '1', '-5000.5'))).toBe('1');
+    expect(value(op('power', '-1', '-3'))).toBe('-1');
+    expect(value(op('power', '-1', '-4'))).toBe('1');
+  });
+
+  it('rounds exact .5 midpoints half-up on fractional powers', () => {
+    expect(value(op('power', '2.25', '0.5', 1))).toBe('2');
+    expect(value(op('power', '6.25', '0.5', 1))).toBe('3');
+    expect(value(op('power', '1.5625', '0.5', 2))).toBe('1.3');
+    expect(value(op('power', '12.25', '0.5', 1))).toBe('4');
+  });
+
+  it('rejects oversized digit strings before BigInt conversion', () => {
+    const start = performance.now();
+    expect(() => parseBig('9'.repeat(200_000), 'a')).toThrow(
+      'a has more than 10,000 significant digits.',
+    );
+    expect(performance.now() - start).toBeLessThan(100);
   });
 });

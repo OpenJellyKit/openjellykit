@@ -190,8 +190,13 @@ export default function ImageColorPicker() {
                   aria-label={s.pictureLabel(picture.name)}
                   className="block h-auto max-h-[36rem] w-auto max-w-full cursor-crosshair touch-none"
                   onPointerDown={(event) => {
+                    if (event.pointerType === 'mouse' && event.button !== 0) return;
                     dragging.current = true;
-                    event.currentTarget.setPointerCapture(event.pointerId);
+                    try {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    } catch {
+                      // A pointer the browser does not track cannot be captured; picking still works.
+                    }
                     pickAt(event);
                   }}
                   onPointerMove={(event) => {
@@ -201,6 +206,9 @@ export default function ImageColorPicker() {
                     dragging.current = false;
                   }}
                   onPointerCancel={() => {
+                    dragging.current = false;
+                  }}
+                  onLostPointerCapture={() => {
                     dragging.current = false;
                   }}
                   onKeyDown={onKeyDown}

@@ -127,12 +127,12 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
   // Draw the frame at the chosen time, shortly after the scrubber stops moving.
   useEffect(() => {
     if (!video || !size || working) return;
-    let cancelled = false;
+    const seek = new AbortController();
     const timer = setTimeout(() => {
-      video.seek(values.time).then(
+      video.seek(values.time, seek.signal).then(
         () => {
           const canvas = preview.current;
-          if (cancelled || !canvas) return;
+          if (seek.signal.aborted || !canvas) return;
           if (canvas.width !== size.width) canvas.width = size.width;
           if (canvas.height !== size.height) canvas.height = size.height;
           const context = canvas.getContext('2d');
@@ -141,12 +141,12 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
           setPreviewError(null);
         },
         (error: unknown) => {
-          if (!cancelled) setPreviewError(error);
+          if (!seek.signal.aborted && !isAbortError(error)) setPreviewError(error);
         },
       );
     }, 60);
     return () => {
-      cancelled = true;
+      seek.abort();
       clearTimeout(timer);
     };
   }, [video, size, values.time, working]);

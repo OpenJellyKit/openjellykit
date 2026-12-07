@@ -7,12 +7,8 @@ import { Button } from '@/ui/Button';
 import { Notice } from '@/ui/feedback';
 import { useMounted } from '@/ui/store-hooks';
 import { Link } from './Link';
-import {
-  listSavedPages,
-  offlineSupported,
-  useOfflineState,
-  type SavedPage,
-} from './offline-client';
+import { offlineSupported, useOfflineState } from './offline-client';
+import { listSavedPages, type SavedPage } from './offline-manage';
 import { s } from '@/strings/site/offline-page';
 
 const OFFLINE_PATH = '/offline/';

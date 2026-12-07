@@ -78,21 +78,33 @@ export async function splitColumn(csv: string, options: SplitOptions): Promise<S
 
   const insertAt = options.keep ? target + 1 : target;
   const removed = options.keep ? 0 : 1;
-  const rows = grid.rows.map((row, index) => {
-    const parts = pieces[index] ?? [];
-    const filled = Array.from({ length: count }, (_, i) => parts[i] ?? '');
-    const next = [...row];
-    next.splice(insertAt, removed, ...filled);
-    return next;
-  });
+  const rows = new Array<string[]>(grid.rows.length);
+  for (let r = 0; r < grid.rows.length; r += 1) {
+    const row = grid.rows[r]!;
+    const parts = pieces[r] ?? [];
+    const start = insertAt < row.length ? insertAt : row.length;
+    const after = start + removed < row.length ? start + removed : row.length;
+    const tailLen = row.length - after;
+    const next = new Array<string>(start + count + tailLen);
+    for (let i = 0; i < start; i += 1) next[i] = row[i]!;
+    for (let i = 0; i < count; i += 1) next[start + i] = parts[i] ?? '';
+    for (let i = 0; i < tailLen; i += 1) next[start + count + i] = row[after + i]!;
+    rows[r] = next;
+  }
 
   let header: string[] | null = null;
   if (grid.original) {
     const given = splitColumnList(options.names);
     const base = grid.headers[target] ?? '';
-    const names = Array.from({ length: count }, (_, i) => given[i] ?? code`${base}_${i + 1}`);
-    header = [...grid.original];
-    header.splice(insertAt, removed, ...names);
+    const original = grid.original;
+    const start = insertAt < original.length ? insertAt : original.length;
+    const after = start + removed < original.length ? start + removed : original.length;
+    const tailLen = original.length - after;
+    const outHeader = new Array<string>(start + count + tailLen);
+    for (let i = 0; i < start; i += 1) outHeader[i] = original[i]!;
+    for (let i = 0; i < count; i += 1) outHeader[start + i] = given[i] ?? code`${base}_${i + 1}`;
+    for (let i = 0; i < tailLen; i += 1) outHeader[start + count + i] = original[after + i]!;
+    header = outHeader;
   }
 
   return {

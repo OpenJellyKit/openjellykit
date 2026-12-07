@@ -882,9 +882,10 @@ function readGraphicFrame(
   else if (/\/ole$/i.test(uri)) {
     count(state.features, 'embeddedObject');
     // An embedded object carries a picture of itself; draw it when the browser can.
-    const stack = [...(data?.children ?? [])];
-    while (stack.length > 0) {
-      const item = stack.shift() as El;
+    const queue = [...(data?.children ?? [])];
+    let head = 0;
+    while (head < queue.length) {
+      const item = queue[head++] as El;
       if (item.name === 'p:pic') {
         const box = rawBox(xfrmOf(frame));
         const image = imageOf(child(item, 'p:blipFill'), source, parts.pkg, {});
@@ -900,7 +901,7 @@ function readGraphicFrame(
         }
         return;
       }
-      if (item.name !== 'mc:Choice') stack.push(...item.children);
+      if (item.name !== 'mc:Choice') queue.push(...item.children);
     }
   } else count(state.features, 'unsupportedShape');
 }

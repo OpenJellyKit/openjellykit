@@ -131,6 +131,9 @@ export default function NoiseGenerator() {
   const file = made?.key === fileKey ? made : null;
   const [busy, setBusy] = useState<AbortController | null>(null);
   const busyRef = useRef<AbortController | null>(null);
+  const closingRef = useRef(
+    new Set<{ timer: ReturnType<typeof setTimeout>; context: AudioContext }>(),
+  );
 
   const colorLabel = { white: s.white, pink: s.pink, brown: s.brown }[values.color];
 
@@ -140,7 +143,14 @@ export default function NoiseGenerator() {
     if (current) {
       if (current.voice) releaseVoice(current.context, current.voice);
       const context = current.context;
-      setTimeout(() => void context.close().catch(() => undefined), FADE_SECONDS * 2000);
+      const entry = {
+        context,
+        timer: setTimeout(() => {
+          closingRef.current.delete(entry);
+          void Promise.resolve(context.close()).catch(() => undefined);
+        }, FADE_SECONDS * 2000),
+      };
+      closingRef.current.add(entry);
     }
     setPlaying(false);
     setSilent(false);
@@ -157,30 +167,44 @@ export default function NoiseGenerator() {
       return;
     }
     // Created inside the click: browsers only let a page start sound after a gesture.
-    const context = new Context();
-    void context.resume().catch(() => undefined);
-    const master = context.createGain();
-    master.gain.value = volumeGain(values.volume);
-    const timer = context.createGain();
-    timer.connect(master);
-    master.connect(context.destination);
-    // With no audio output the context's clock may never move; the timer then keeps real time.
-    const clock = contextClock(context, (stalled) => {
-      setSilent(stalled);
-      if (!stalled) next.resync = true;
-    });
-    const next: Player = {
-      context,
-      clock,
-      master,
-      timer,
-      voice: null,
-      options: values,
-      endAt: null,
-      resync: false,
-    };
-    scheduleTimer(next, Number(values.timer));
-    next.voice = startVoice(next, values);
+    let context: AudioContext;
+    try {
+      context = new Context();
+    } catch (cause) {
+      setError(new ToolError(s.noAudio, { cause }));
+      return;
+    }
+    let next: Player;
+    let clock: AudioClock;
+    try {
+      void Promise.resolve(context.resume()).catch(() => undefined);
+      const master = context.createGain();
+      master.gain.value = volumeGain(values.volume);
+      const timer = context.createGain();
+      timer.connect(master);
+      master.connect(context.destination);
+      // With no audio output the context's clock may never move; the timer then keeps real time.
+      clock = contextClock(context, (stalled) => {
+        setSilent(stalled);
+        if (!stalled) next.resync = true;
+      });
+      next = {
+        context,
+        clock,
+        master,
+        timer,
+        voice: null,
+        options: values,
+        endAt: null,
+        resync: false,
+      };
+      scheduleTimer(next, Number(values.timer));
+      next.voice = startVoice(next, values);
+    } catch (cause) {
+      void Promise.resolve(context.close()).catch(() => undefined);
+      setError(new ToolError(s.noAudio, { cause }));
+      return;
+    }
     player.current = next;
     setSilent(false);
     setPlaying(true);
@@ -250,7 +274,12 @@ export default function NoiseGenerator() {
       busyRef.current = null;
       const current = player.current;
       player.current = null;
-      if (current) void current.context.close().catch(() => undefined);
+      if (current) void Promise.resolve(current.context.close()).catch(() => undefined);
+      for (const pending of closingRef.current) {
+        clearTimeout(pending.timer);
+        void Promise.resolve(pending.context.close()).catch(() => undefined);
+      }
+      closingRef.current.clear();
     },
     [],
   );

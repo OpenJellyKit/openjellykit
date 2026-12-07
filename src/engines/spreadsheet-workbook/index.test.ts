@@ -5,6 +5,9 @@ import {
   cellName,
   columnName,
   detectWorkbookFormat,
+  MAX_ZIP_ENTRIES,
+  MAX_ZIP_ENTRY_BYTES,
+  MAX_ZIP_TOTAL_BYTES,
   readWorkbook,
   sheetName,
   writeWorkbook,
@@ -210,6 +213,195 @@ describe('readWorkbook', () => {
     await expect(readWorkbook(bytes.slice(0, 200))).rejects.toThrow(
       'This workbook could not be read.',
     );
+  });
+
+  it('refuses ZIP bombs (oversized entry, oversized total, excessive entry count) before parsing', async () => {
+    const rawZip = (entries: { name: string; uncompressedSize: number }[]): Uint8Array => {
+      const locals: Uint8Array[] = [];
+      const centrals: Uint8Array[] = [];
+      let offset = 0;
+      let cdSize = 0;
+      for (const entry of entries) {
+        const nameBytes = strToU8(entry.name);
+        const local = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(26, nameBytes.length, true);
+        local.set(nameBytes, 30);
+        locals.push(local);
+
+        const central = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(central.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint32(24, entry.uncompressedSize, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(42, offset, true);
+        central.set(nameBytes, 46);
+        centrals.push(central);
+
+        offset += local.length;
+        cdSize += central.length;
+      }
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, offset, true);
+      const out = new Uint8Array(offset + cdSize + 22);
+      let cursor = 0;
+      for (const part of locals) {
+        out.set(part, cursor);
+        cursor += part.length;
+      }
+      for (const part of centrals) {
+        out.set(part, cursor);
+        cursor += part.length;
+      }
+      out.set(eocd, cursor);
+      return out;
+    };
+
+    const hugeEntry = rawZip([
+      { name: '[Content_Types].xml', uncompressedSize: MAX_ZIP_ENTRY_BYTES + 1 },
+    ]);
+    await expect(readWorkbook(hugeEntry)).rejects.toThrow('This workbook could not be read.');
+
+    const hugeTotal = rawZip([
+      { name: '[Content_Types].xml', uncompressedSize: MAX_ZIP_ENTRY_BYTES },
+      { name: 'xl/worksheets/sheet1.xml', uncompressedSize: MAX_ZIP_ENTRY_BYTES },
+      { name: 'xl/worksheets/sheet2.xml', uncompressedSize: MAX_ZIP_TOTAL_BYTES },
+    ]);
+    await expect(readWorkbook(hugeTotal)).rejects.toThrow('This workbook could not be read.');
+
+    const manyEntries = rawZip(
+      Array.from({ length: MAX_ZIP_ENTRIES + 1 }, (_, i) => ({
+        name: `f${i}`,
+        uncompressedSize: 0,
+      })),
+    );
+    await expect(readWorkbook(manyEntries)).rejects.toThrow('This workbook could not be read.');
+  });
+
+  it('refuses a Local File Header ZIP64 extra field bomb with small central directory sizes', async () => {
+    const buildLfhZip64Bomb = (opts: {
+      localSizeField: number;
+      includeExtra: boolean;
+      zip64Uncompressed?: bigint;
+    }): Uint8Array => {
+      const nameBytes = strToU8('[Content_Types].xml');
+      const extra = opts.includeExtra ? new Uint8Array(20) : new Uint8Array(0);
+      if (opts.includeExtra) {
+        const ev = new DataView(extra.buffer);
+        ev.setUint16(0, 0x0001, true);
+        ev.setUint16(2, 16, true);
+        ev.setBigUint64(4, opts.zip64Uncompressed ?? BigInt(MAX_ZIP_ENTRY_BYTES + 1024), true);
+        ev.setBigUint64(12, 16n, true);
+      }
+      const local = new Uint8Array(30 + nameBytes.length + extra.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 45, true);
+      lv.setUint32(18, opts.localSizeField, true);
+      lv.setUint32(22, opts.localSizeField, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, extra.length, true);
+      local.set(nameBytes, 30);
+      local.set(extra, 30 + nameBytes.length);
+
+      const central = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(central.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 45, true);
+      cv.setUint16(6, 45, true);
+      cv.setUint32(20, 16, true);
+      cv.setUint32(24, 16, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint32(42, 0, true);
+      central.set(nameBytes, 46);
+
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, 1, true);
+      ev.setUint16(10, 1, true);
+      ev.setUint32(12, central.length, true);
+      ev.setUint32(16, local.length, true);
+
+      const out = new Uint8Array(local.length + central.length + eocd.length);
+      out.set(local, 0);
+      out.set(central, local.length);
+      out.set(eocd, local.length + central.length);
+      return out;
+    };
+
+    // Small 32-bit CD sizes + 0xffffffff LFH sentinel with oversized ZIP64 extra field.
+    await expect(
+      readWorkbook(buildLfhZip64Bomb({ localSizeField: 0xffffffff, includeExtra: true })),
+    ).rejects.toThrow('This workbook could not be read.');
+
+    // Small 32-bit CD & LFH sizes with forged 0x0001 ZIP64 extra field (SheetJS trusts 0x0001!).
+    await expect(
+      readWorkbook(buildLfhZip64Bomb({ localSizeField: 16, includeExtra: true })),
+    ).rejects.toThrow('This workbook could not be read.');
+
+    // LFH 0xffffffff sentinel without any matching ZIP64 extra field.
+    await expect(
+      readWorkbook(buildLfhZip64Bomb({ localSizeField: 0xffffffff, includeExtra: false })),
+    ).rejects.toThrow('This workbook could not be read.');
+  });
+
+  it('reads a valid workbook whose ZIP comment contains PK\\x05\\x06', async () => {
+    const raw = await book([{ name: 'Commented', cells: { A1: { t: 's', v: 'hello' } } }]);
+    // Append a ZIP archive comment containing a fake EOCD signature followed by trailing bytes.
+    const comment = new Uint8Array([
+      0x6e, 0x6f, 0x74, 0x65, 0x20, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff,
+      0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21,
+    ]);
+    const withComment = new Uint8Array(raw.length + comment.length);
+    withComment.set(raw);
+    // Original EOCD has commentLen 0 at raw.length - 2.
+    new DataView(withComment.buffer).setUint16(raw.length - 2, comment.length, true);
+    withComment.set(comment, raw.length);
+
+    const parsed = await readWorkbook(withComment);
+    expect(parsed.sheets[0]?.name).toBe('Commented');
+    expect(parsed.sheets[0]?.rows).toEqual([['hello']]);
+  });
+
+  it('refuses corrupt CFB headers (bad sector shift, bogus FAT/DIFAT counts, truncated file)', async () => {
+    const validXls = await book([{ name: 'S', cells: { A1: { t: 's', v: 'ok' } } }], 'biff8');
+    // Sanity check valid CFB workbook still reads.
+    expect((await readWorkbook(validXls)).sheets[0]?.rows).toEqual([['ok']]);
+
+    // Truncated CFB (< 512 bytes)
+    await expect(readWorkbook(validXls.slice(0, 64))).rejects.toThrow(
+      'This workbook could not be read.',
+    );
+
+    // Invalid sector shift
+    const badShift = validXls.slice();
+    new DataView(badShift.buffer).setUint16(30, 15, true);
+    await expect(readWorkbook(badShift)).rejects.toThrow('This workbook could not be read.');
+
+    // Bogus DIFAT sector count (far beyond sectors in file)
+    const badDifat = validXls.slice();
+    new DataView(badDifat.buffer).setUint32(72, 1_000_000, true);
+    await expect(readWorkbook(badDifat)).rejects.toThrow('This workbook could not be read.');
+
+    // Bogus FAT sector count
+    const badFat = validXls.slice();
+    new DataView(badFat.buffer).setUint32(44, 1_000_000, true);
+    await expect(readWorkbook(badFat)).rejects.toThrow('This workbook could not be read.');
+
+    // Bogus mini-FAT sector count
+    const badMiniFat = validXls.slice();
+    new DataView(badMiniFat.buffer).setUint32(64, 1_000_000, true);
+    await expect(readWorkbook(badMiniFat)).rejects.toThrow('This workbook could not be read.');
   });
 });
 

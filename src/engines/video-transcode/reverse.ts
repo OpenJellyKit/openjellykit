@@ -13,7 +13,7 @@ import { SampleReader } from './mux';
 import type { PassShape } from './repeat';
 import { s } from './strings';
 import { presentationTime, sampleDuration, TIME_EPSILON } from './timeline';
-import { MAX_QUEUE, waitForQueue, type PassTools } from './transcode';
+import { MAX_QUEUE, release, waitForQueue, type PassTools } from './transcode';
 import type { SampleTable, SourceFacts } from './types';
 
 /** Groups of pictures as decode-order index ranges, each starting on a keyframe. */
@@ -75,11 +75,24 @@ export function backwardPass(
       if (failure === null) failure = error;
       if (!stop.signal.aborted) stop.abort(error);
     };
+    const onExternalAbort = () => {
+      if (!stop.signal.aborted) stop.abort(tools.signal?.reason ?? tools.failed());
+    };
+    if (tools.signal?.aborted) onExternalAbort();
+    else tools.signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const stopped = () => {
+      const external = tools.failed();
+      if (external) {
+        if (!stop.signal.aborted) stop.abort(external);
+        return external;
+      }
+      return failure;
+    };
     const decoder = new VideoDecoder({
       output: (frame) => {
         try {
           const want = wanted.get(frame.timestamp);
-          if (want && !failure) {
+          if (want && !stopped()) {
             held.push({
               frame: tools.paint(frame, want.time, want.duration),
               time: want.time,
@@ -96,14 +109,13 @@ export function backwardPass(
         recordFailure(error);
       },
     });
-    decoder.configure({
-      codec: track.codec,
-      codedWidth: facts.video?.width ?? 0,
-      codedHeight: facts.video?.height ?? 0,
-      ...(track.description ? { description: track.description } : {}),
-    });
-    const stopped = () => failure ?? tools.failed();
     try {
+      decoder.configure({
+        codec: track.codec,
+        codedWidth: facts.video?.width ?? 0,
+        codedHeight: facts.video?.height ?? 0,
+        ...(track.description ? { description: track.description } : {}),
+      });
       for (let g = 0; g < groups.length; g += 1) {
         const group = groups[g];
         if (!group) continue;
@@ -148,8 +160,9 @@ export function backwardPass(
     } catch (error) {
       recordFailure(error);
     } finally {
+      tools.signal?.removeEventListener('abort', onExternalAbort);
       for (const item of held) item.frame.close();
-      if (decoder.state !== 'closed') decoder.close();
+      release(decoder);
     }
     if (failure) {
       if (failure instanceof ToolError) throw failure;

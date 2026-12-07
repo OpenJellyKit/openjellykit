@@ -166,16 +166,26 @@ export async function readSigningBlockIds(
   if (directoryOffset < 32) return null;
   const footer = await read(directoryOffset - 24, 24);
   if (footer.length < 24 || UTF8.decode(footer.subarray(8, 24)) !== SIG_MAGIC) return null;
-  const blockSize = u64(view(footer), 0);
+  let blockSize: number;
+  try {
+    blockSize = u64(view(footer), 0);
+  } catch {
+    return [];
+  }
   const start = directoryOffset - blockSize - 8;
-  if (start < 0 || blockSize > 64 * 1024 * 1024) return [];
+  if (blockSize < 24 || start < 0 || blockSize > 64 * 1024 * 1024) return [];
   const block = await read(start + 8, blockSize - 24);
   const bv = view(block);
   const ids: number[] = [];
   let at = 0;
   while (at + 12 <= block.length && ids.length < 64) {
-    const length = u64(bv, at);
-    if (length < 4) break;
+    let length: number;
+    try {
+      length = u64(bv, at);
+    } catch {
+      break;
+    }
+    if (length < 4 || length > block.length - at - 8) break;
     ids.push(bv.getUint32(at + 8, true));
     at += 8 + length;
   }

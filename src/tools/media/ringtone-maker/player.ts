@@ -56,7 +56,12 @@ export function playSelection(audio: AudioData, request: PreviewRequest): Previe
   const frames = to - from;
   if (frames <= 0) throw new ToolError(s.emptySelection);
 
-  const context = new Context();
+  let context: AudioContext;
+  try {
+    context = new Context();
+  } catch (cause) {
+    throw new ToolError(s.noPlayback, { cause });
+  }
   let buffer: AudioBuffer;
   try {
     buffer = context.createBuffer(audio.channels.length, frames, sampleRate);
@@ -64,7 +69,7 @@ export function playSelection(audio: AudioData, request: PreviewRequest): Previe
       buffer.getChannelData(index).set(channel.subarray(from, to)),
     );
   } catch (cause) {
-    void context.close();
+    void Promise.resolve(context.close()).catch(() => undefined);
     throw new ToolError(s.cannotPreview, { detail: s.cannotPreviewDetail, cause });
   }
   // A context closed before it starts (stopped at once, or no sound device) rejects its resume.
@@ -94,7 +99,7 @@ export function playSelection(audio: AudioData, request: PreviewRequest): Previe
     finished = true;
     clearInterval(watch);
     drop();
-    void context.close();
+    void Promise.resolve(context.close()).catch(() => undefined);
     request.onEnd();
   };
 

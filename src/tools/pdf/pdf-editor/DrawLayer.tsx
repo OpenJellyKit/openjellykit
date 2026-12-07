@@ -144,7 +144,7 @@ export function DrawLayer({
     const active = stroke.current;
     if (!active || active.pointer !== event.pointerId) return;
     // A press the system took away keeps a line as far as it got, and makes no box.
-    const cancelled = event.type === 'pointercancel';
+    const cancelled = event.type !== 'pointerup';
     if (kind === 'text') {
       const still =
         Math.hypot(event.clientX - active.pressed.x, event.clientY - active.pressed.y) < TAP_SLOP;
@@ -181,6 +181,7 @@ export function DrawLayer({
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
+      onLostPointerCapture={up}
     >
       <Artwork items={preview} view={{ x: 0, y: 0, width: shown.width, height: shown.height }} />
     </div>

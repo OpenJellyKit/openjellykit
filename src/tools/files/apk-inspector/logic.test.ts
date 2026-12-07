@@ -547,6 +547,48 @@ describe('review probes', () => {
     const report = await inspect(apk);
     expect(report.entries.some((entry) => entry.name === 'res/drawable/ícone 🎨.png')).toBe(true);
   });
+
+  it('ignores malformed APK Signing Blocks with blockSize < 24 or oversized 64-bit sizes', async () => {
+    const patchFooterSize = (apk: Uint8Array, lo: number, hi: number): Uint8Array => {
+      const signed = withSigningBlock(apk, [0x7109871a]);
+      const dv = new DataView(signed.buffer, signed.byteOffset, signed.byteLength);
+      let eocd = signed.length - 22;
+      while (dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+      const dirOffset = dv.getUint32(eocd + 16, true);
+      dv.setUint32(dirOffset - 24, lo, true);
+      dv.setUint32(dirOffset - 20, hi, true);
+      return signed;
+    };
+
+    // blockSize = 16 (< 24): must not pass negative length to read() and still inspect APK cleanly.
+    const smallBlock = patchFooterSize(buildApk(), 16, 0);
+    const reader = bytesReader(smallBlock);
+    let sawNegative = false;
+    const reportSmall = await inspectApk(async (offset, length) => {
+      if (length < 0) sawNegative = true;
+      return reader(offset, length);
+    }, smallBlock.length);
+    expect(sawNegative).toBe(false);
+    expect(reportSmall.signatures).toEqual(['v1']);
+
+    // Footer blockSize > Number.MAX_SAFE_INTEGER (0xffffffffffffffff): returns [] instead of throwing s.notZip.
+    const hugeFooter = patchFooterSize(buildApk(), 0xffffffff, 0xffffffff);
+    const reportHugeFooter = await inspect(hugeFooter);
+    expect(reportHugeFooter.signatures).toEqual(['v1']);
+
+    // Oversized pair length inside a valid-sized signing block: stops cleanly instead of throwing.
+    const hugePair = withSigningBlock(buildApk(), [0x7109871a]);
+    const dv = new DataView(hugePair.buffer, hugePair.byteOffset, hugePair.byteLength);
+    let eocd = hugePair.length - 22;
+    while (dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+    const dirOffset = dv.getUint32(eocd + 16, true);
+    const blockSize = Number(dv.getBigUint64(dirOffset - 24, true));
+    const pairStart = dirOffset - blockSize;
+    dv.setUint32(pairStart, 0xffffffff, true);
+    dv.setUint32(pairStart + 4, 0xffffffff, true);
+    const reportHugePair = await inspect(hugePair);
+    expect(reportHugePair.signatures).toEqual(['v1']);
+  });
 });
 
 describe('isRuntimePermission', () => {

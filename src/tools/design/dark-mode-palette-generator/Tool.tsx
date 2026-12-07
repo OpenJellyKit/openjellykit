@@ -1,25 +1,79 @@
 'use client';
 
+import { useCallback, useEffect, useState } from 'react';
+import { loadParseCssColor } from '@/engines/css-color';
+import { ToolError } from '@/lib/errors';
 import { VisualShell } from '@/shells';
 import { ErrorNotice, Notice } from '@/ui';
 import {
   darkPaletteFor,
   formatRatio,
   inkOn,
+  paletteNeedsFullParser,
   toCss,
   toCssAttribute,
   toJson,
+  type ColorParser,
   type DarkPalette,
 } from './logic';
 import type { Options } from './options';
 import { fields } from './options';
 import { s } from './strings';
 
-function attempt(values: Options): { palette: DarkPalette } | { error: unknown } {
+let cachedFullParser: ColorParser | null = null;
+let loadingFullParser: Promise<ColorParser> | null = null;
+
+function loadFullColorParser(): Promise<ColorParser> {
+  if (cachedFullParser) return Promise.resolve(cachedFullParser);
+  if (!loadingFullParser) {
+    loadingFullParser = loadParseCssColor()
+      .then((parser) => {
+        cachedFullParser = parser;
+        return parser;
+      })
+      .finally(() => {
+        loadingFullParser = null;
+      });
+  }
+  return loadingFullParser;
+}
+
+function LoadFullColorParser({
+  attempt,
+  onLoaded,
+  onFailed,
+}: {
+  attempt: number;
+  onLoaded: (parser: ColorParser) => void;
+  onFailed: () => void;
+}) {
+  useEffect(() => {
+    let active = true;
+    void loadFullColorParser()
+      .then((parser) => {
+        if (active) onLoaded(parser);
+      })
+      .catch(() => {
+        if (active) onFailed();
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt, onLoaded, onFailed]);
+  return null;
+}
+
+type Attempt =
+  | { status: 'ok'; palette: DarkPalette }
+  | { status: 'error'; error: unknown }
+  | { status: 'needs-full' };
+
+function attempt(values: Options, fullParser: ColorParser | null): Attempt {
+  if (!fullParser && paletteNeedsFullParser(values)) return { status: 'needs-full' };
   try {
-    return { palette: darkPaletteFor(values) };
+    return { status: 'ok', palette: darkPaletteFor(values, fullParser ?? undefined) };
   } catch (error) {
-    return { error };
+    return { status: 'error', error };
   }
 }
 
@@ -60,12 +114,52 @@ function Theme({ palette, theme }: { palette: DarkPalette; theme: 'light' | 'dar
 }
 
 export default function DarkModePaletteGenerator() {
+  const [fullParser, setFullParser] = useState<ColorParser | null>(() => cachedFullParser);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+
+  const handleParserLoaded = useCallback((parser: ColorParser) => {
+    setFullParser(() => parser);
+    setLoadFailed(false);
+  }, []);
+
+  const handleParserFailed = useCallback(() => {
+    setLoadFailed(true);
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoadFailed(false);
+    setLoadAttempt((count) => count + 1);
+  }, []);
+
   return (
     <VisualShell
       fields={fields}
       preview={(values) => {
-        const result = attempt(values);
-        if ('error' in result) return <ErrorNotice error={result.error} />;
+        const result = attempt(values, fullParser);
+        if (result.status === 'needs-full') {
+          if (loadFailed) {
+            return (
+              <ErrorNotice
+                error={
+                  new ToolError(s.parserLoadFailed, {
+                    detail: s.parserLoadFailedDetail,
+                    retry: true,
+                  })
+                }
+                onRetry={handleRetry}
+              />
+            );
+          }
+          return (
+            <LoadFullColorParser
+              attempt={loadAttempt}
+              onLoaded={handleParserLoaded}
+              onFailed={handleParserFailed}
+            />
+          );
+        }
+        if (result.status === 'error') return <ErrorNotice error={result.error} />;
         return (
           <div className="flex w-full flex-col gap-3 sm:flex-row">
             <Theme palette={result.palette} theme="light" />
@@ -74,8 +168,8 @@ export default function DarkModePaletteGenerator() {
         );
       }}
       code={(values) => {
-        const result = attempt(values);
-        if ('error' in result) return [];
+        const result = attempt(values, fullParser);
+        if (result.status !== 'ok') return [];
         const { palette } = result;
         return [
           { label: s.cssMedia, text: toCss(palette), filename: 'theme.css' },
@@ -84,8 +178,8 @@ export default function DarkModePaletteGenerator() {
         ];
       }}
       footer={(values) => {
-        const result = attempt(values);
-        if ('error' in result) return null;
+        const result = attempt(values, fullParser);
+        if (result.status !== 'ok') return null;
         const capped = result.palette.tokens.filter((t) => t.capped).map((t) => t.name);
         const translucent = result.palette.tokens.some((t) => t.translucent);
         return (

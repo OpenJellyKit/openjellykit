@@ -9,6 +9,7 @@ export type StampStyle = {
   size: number;
   font: StampFont;
   color: Rgb;
+  bold?: boolean;
 };
 
 /** Text drawn to a bitmap. Every measure is in points; ascent plus descent is the height. */

@@ -1,28 +1,29 @@
 'use client';
 
-import {
-  checkOutputSize,
-  decodeImage,
-  encodeCanvas,
-  maxCanvasPixels,
-  oneAtATime,
-  releaseCanvas,
-} from '@/engines/image-canvas';
-import { context2d, createCanvas, type CanvasLike } from '@/lib/files';
+import type { CanvasLike, context2d as Context2dFn } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
-import { backgroundFor, outputName, outputType, planCollage, type Rect } from './logic';
+import type { Rect } from './logic';
 import { fields } from './options';
 import { s } from './strings';
 
-type Context = ReturnType<typeof context2d>;
+type Context = ReturnType<typeof Context2dFn>;
 
-const describe = oneAtATime(async (file: File) => {
-  const image = await decodeImage(file);
-  image.close();
-  return image.animated
-    ? s.dimensionsAnimated(image.width, image.height)
-    : s.dimensions(image.width, image.height);
-});
+let describeChain: Promise<unknown> = Promise.resolve();
+
+function describe(file: File, { signal }: { signal: AbortSignal }): Promise<string | undefined> {
+  const next = describeChain.then(async () => {
+    if (signal.aborted) return undefined;
+    const { decodeImage } = await import('@/engines/image-canvas');
+    if (signal.aborted) return undefined;
+    const image = await decodeImage(file, { signal });
+    image.close();
+    return image.animated
+      ? s.dimensionsAnimated(image.width, image.height)
+      : s.dimensions(image.width, image.height);
+  });
+  describeChain = next.catch(() => undefined);
+  return next;
+}
 
 /** A rounded rectangle path, drawn with arcs so every browser takes it. */
 function roundedRect(context: Context, rect: Rect, radius: number) {
@@ -48,6 +49,15 @@ export default function PhotoCollageMaker() {
       dropHint={s.dropHint}
       describe={describe}
       combine={async (files, options, { signal, progress }) => {
+        const [
+          { checkOutputSize, decodeImage, encodeCanvas, maxCanvasPixels, releaseCanvas },
+          { context2d, createCanvas },
+          { backgroundFor, outputName, outputType, planCollage },
+        ] = await Promise.all([
+          import('@/engines/image-canvas'),
+          import('@/lib/files'),
+          import('./logic'),
+        ]);
         const total = files.length;
         // Measure first and decode again to draw, so only one photo is in memory at a time.
         const sizes = [];

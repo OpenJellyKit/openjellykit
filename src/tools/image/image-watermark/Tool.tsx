@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { decodeImage, oneAtATime, sniffBlob, type DecodedImage } from '@/engines/image-canvas';
+import type { DecodedImage } from '@/engines/image-canvas';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { formatBytes } from '@/lib/format';
 import { code } from '@/lib/strings';
@@ -9,17 +9,28 @@ import { FileConverterShell } from '@/shells';
 import { Button, Card, Dropzone, ErrorNotice } from '@/ui';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
 import { fields as allFields } from './options';
-import { watermarkFile } from './stamp';
 import { s } from './strings';
 
 /** A logo is a small picture; this keeps a mistaken pick of a huge photo from stalling the page. */
 const MAX_LOGO_BYTES = 20 * 1024 * 1024;
 const MAX_LOGO_PIXELS = 4096 * 4096;
 
-const describe = oneAtATime(async (file: File) => {
-  const sniffed = await sniffBlob(file);
-  return sniffed?.width && sniffed.height ? s.dimensions(sniffed.width, sniffed.height) : undefined;
-});
+let describeChain: Promise<unknown> = Promise.resolve();
+
+function describe(file: File, { signal }: { signal: AbortSignal }): Promise<string | undefined> {
+  const next = describeChain.then(async () => {
+    if (signal.aborted) return undefined;
+    const { sniffBlob } = await import('@/engines/image-canvas');
+    if (signal.aborted) return undefined;
+    const sniffed = await sniffBlob(file);
+    if (signal.aborted) return undefined;
+    return sniffed?.width && sniffed.height
+      ? s.dimensions(sniffed.width, sniffed.height)
+      : undefined;
+  });
+  describeChain = next.catch(() => undefined);
+  return next;
+}
 
 const ZIP_NAME = code`watermarked-images.zip`;
 
@@ -73,6 +84,7 @@ function Watermarker({ fields }: { fields: typeof allFields }) {
       if (file.size > MAX_LOGO_BYTES) {
         throw new ToolError(s.logoTooLarge(formatBytes(MAX_LOGO_BYTES)));
       }
+      const { decodeImage } = await import('@/engines/image-canvas');
       const image = await decodeImage(file, {
         maxPixels: MAX_LOGO_PIXELS,
         signal: controller.signal,
@@ -133,9 +145,10 @@ function Watermarker({ fields }: { fields: typeof allFields }) {
         zipName={ZIP_NAME}
         dropTitle={s.dropTitle}
         describe={describe}
-        convert={(file, options, { signal, progress }) =>
-          watermarkFile(file, options, logoRef.current, signal, progress)
-        }
+        convert={async (file, options, { signal, progress }) => {
+          const { watermarkFile } = await import('./stamp');
+          return watermarkFile(file, options, logoRef.current, signal, progress);
+        }}
       />
     </div>
   );

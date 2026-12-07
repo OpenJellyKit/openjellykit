@@ -95,6 +95,8 @@ export default function PdfScanEffect() {
               glassCanvas = glass.canvas;
               glass.context.fillStyle = LID;
               glass.context.fillRect(0, 0, size.width, size.height);
+              glass.context.imageSmoothingEnabled = true;
+              glass.context.imageSmoothingQuality = 'high';
               glass.context.translate(
                 size.width / 2 + placement.dx,
                 size.height / 2 + placement.dy,

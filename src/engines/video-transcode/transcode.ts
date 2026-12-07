@@ -243,6 +243,7 @@ export type PassTools = {
   paint(image: VideoFrame, time: number, duration: number): VideoFrame;
   put(frame: VideoFrame, time: number, duration: number): Promise<void>;
   failed(): unknown;
+  signal?: AbortSignal;
 };
 
 type VideoInput =
@@ -563,6 +564,7 @@ export async function encodeVideo(
               }
             },
             failed,
+            signal: stop.signal,
           }),
         );
       } catch (error) {
@@ -793,16 +795,24 @@ async function encodeAudioWith(
   const length = plan.end - plan.start;
   const collect = Math.abs(aplan.tempo - 1) > 1e-9 || shape !== null;
 
-  const feed = (channels: Float32Array[]) => {
+  const failed = () => watchdog.stalled ?? encodeFailure();
+
+  const feed = async (channels: Float32Array[]): Promise<void> => {
     const step = 4096;
     const frames = channels[0]?.length ?? 0;
     for (let at = 0; at < frames; at += step) {
+      try {
+        await waitForQueue(encoder, MAX_QUEUE * 4, failed, stopSignal);
+      } catch {
+        return;
+      }
+      if (failed()) return;
       feeder.push(channels.map((c) => c.subarray(at, Math.min(frames, at + step))));
     }
   };
 
   /** One unit of a repeat or boomerang, fed `count` times at the samples its picture starts at. */
-  const feedShape = (channels: Float32Array[], layout: PassShape) => {
+  const feedShape = async (channels: Float32Array[], layout: PassShape): Promise<void> => {
     const rate = aplan.sampleRate;
     const forward = Math.round(layout.pass * rate);
     const unit = channels.map((c) => {
@@ -817,12 +827,13 @@ async function encodeAudioWith(
       return out;
     });
     for (let k = 0; k < layout.count; k += 1) {
+      if (failed()) return;
       const frames = Math.round((k + 1) * layout.unit * rate) - Math.round(k * layout.unit * rate);
-      feed(unit.map((c) => fitLength(c, frames)));
+      await feed(unit.map((c) => fitLength(c, frames)));
     }
   };
 
-  const finishPcm = (pcm: PcmAudio) => {
+  const finishPcm = async (pcm: PcmAudio): Promise<void> => {
     let audio = pcm.sampleRate === aplan.sampleRate ? pcm : resample(pcm, aplan.sampleRate);
     if (Math.abs(aplan.tempo - 1) > 1e-9) {
       audio =
@@ -835,12 +846,12 @@ async function encodeAudioWith(
       if (!level.decided) level.measure(channels);
       level.apply(channels);
     }
-    if (shape) feedShape(channels, shape);
-    else feed(channels);
+    if (shape) await feedShape(channels, shape);
+    else await feed(channels);
   };
 
   if (input.kind === 'page') {
-    finishPcm({ sampleRate: input.pcm.sampleRate, channels: input.pcm.channels });
+    await finishPcm({ sampleRate: input.pcm.sampleRate, channels: input.pcm.channels });
   } else {
     const facts = input.facts.audio;
     const table = input.track.table;
@@ -888,14 +899,14 @@ async function encodeAudioWith(
         },
       });
       onDecoder(decoder);
-      decoder.configure({
-        codec: input.track.codec,
-        sampleRate: facts?.sampleRate ?? aplan.sampleRate,
-        numberOfChannels: facts?.channels ?? aplan.channels,
-        ...(input.track.description ? { description: input.track.description } : {}),
-      });
       const reader = new SampleReader(input.source);
       try {
+        decoder.configure({
+          codec: input.track.codec,
+          sampleRate: facts?.sampleRate ?? aplan.sampleRate,
+          numberOfChannels: facts?.channels ?? aplan.channels,
+          ...(input.track.description ? { description: input.track.description } : {}),
+        });
         if (range) {
           for (let i = range.first; i <= range.last; i += 1) {
             await waitForQueue(decoder, MAX_QUEUE * 4, checkFailed, clipStop.signal);
@@ -925,6 +936,7 @@ async function encodeAudioWith(
       }
       if (watchdog.stalled) return;
       if (decodeFailure) {
+        if (decodeFailure instanceof ToolError) throw decodeFailure;
         throw new ToolError(s.decodeFailed, { detail: s.decodeFailedDetail, cause: decodeFailure });
       }
     };
@@ -944,6 +956,9 @@ async function encodeAudioWith(
         level?.apply(mixed);
         feeder.push(mixed);
       } else {
+        if (gathered.length === 0) {
+          checkDuration(length, Math.max(rate, aplan.sampleRate), planes.length);
+        }
         gathered.push(planes.map((p) => p.slice()));
         gatheredFrames += planes[0]?.length ?? 0;
       }
@@ -962,7 +977,7 @@ async function encodeAudioWith(
         return out;
       });
       gathered.length = 0;
-      finishPcm({ sampleRate: decodeRate, channels });
+      await finishPcm({ sampleRate: decodeRate, channels });
     }
   }
   if (!watchdog.stalled && !encodeFailure()) await watchdog.guard(encoder.flush());

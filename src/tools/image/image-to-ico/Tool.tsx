@@ -31,7 +31,9 @@ const describe = oneAtATime(async (file: File) => {
 });
 
 /** An SVG drawn from its element is rasterised at each icon size, so small icons stay sharp. */
-async function svgElement(file: File): Promise<HTMLImageElement | null> {
+async function svgElement(
+  file: File,
+): Promise<{ image: HTMLImageElement; close: () => void } | null> {
   if (typeof Image === 'undefined') return null;
   let url: string | null = null;
   try {
@@ -40,7 +42,12 @@ async function svgElement(file: File): Promise<HTMLImageElement | null> {
     const image = new Image();
     image.src = url;
     await image.decode();
-    return image.naturalWidth > 0 && image.naturalHeight > 0 ? image : null;
+    if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+      const owned = url;
+      url = null;
+      return { image, close: () => URL.revokeObjectURL(owned) };
+    }
+    return null;
   } catch {
     return null;
   } finally {
@@ -51,15 +58,15 @@ async function svgElement(file: File): Promise<HTMLImageElement | null> {
 async function openSource(file: File, signal: AbortSignal): Promise<Source> {
   const decoded = await decodeImage(file, { ...DECODE, signal });
   if (decoded.format === 'svg') {
-    const element = await svgElement(file);
-    if (element) {
+    const vector = await svgElement(file);
+    if (vector) {
       decoded.close();
       return {
-        drawable: element,
-        width: element.naturalWidth,
-        height: element.naturalHeight,
+        drawable: vector.image,
+        width: vector.image.naturalWidth,
+        height: vector.image.naturalHeight,
         vector: true,
-        close: () => undefined,
+        close: vector.close,
       };
     }
   }

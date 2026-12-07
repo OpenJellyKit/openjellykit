@@ -140,86 +140,91 @@ export function openConcatSession(
   let lastKey = -Infinity;
   let lastTime = -Infinity;
 
-  if (vplan) {
-    const encoder = new VideoEncoder({
-      output: (chunk, meta) => {
-        watchdog.beat();
-        if (failed()) return;
-        // An error here (the muxer refusing a sample) is the job's error: thrown from this
-        // callback it would be reported nowhere, and the frame would be missing from the file.
-        try {
-          const data = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(data);
-          const payload: Payload = {
-            data,
-            duration: (chunk.duration ?? 0) / 1e6,
-            config: videoMeta(meta?.decoderConfig),
-          };
-          const pts = chunk.timestamp / 1e6;
-          if (order) order.push(pts, chunk.type === 'key', payload);
-          else {
-            sink.addVideo(
-              data,
-              chunk.type === 'key',
-              pts,
-              payload.duration,
-              undefined,
-              payload.config,
-            );
-          }
-          written += 1;
-        } catch (error) {
-          fail(error);
-        }
-      },
-      error: (error) => {
-        fail(error);
-      },
-    });
-    videoEncoder = encoder;
-    encoder.configure({
-      codec: vplan.codecString,
-      width: vplan.width,
-      height: vplan.height,
-      bitrate: vplan.bitrate,
-      framerate: vplan.nominalRate,
-      bitrateMode: 'variable',
-      latencyMode: 'quality',
-      hardwareAcceleration: vplan.hardware ? 'prefer-hardware' : 'no-preference',
-      ...(vplan.codec === 'avc' ? { avc: { format: 'avc' as const } } : {}),
-    });
-  }
-
   let audioWritten = 0;
   let fed = 0;
   let feeder: PcmFeeder | null = null;
-  if (aplan) {
-    const encoder = new AudioEncoder({
-      output: (chunk, meta) => {
-        watchdog.beat();
-        if (failed()) return;
-        try {
-          const data = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(data);
-          const duration = (chunk.duration ?? 0) / 1e6;
-          sink.addAudio(data, audioWritten, duration, audioMeta(meta?.decoderConfig));
-          audioWritten += duration;
-        } catch (error) {
+  try {
+    if (vplan) {
+      const encoder = new VideoEncoder({
+        output: (chunk, meta) => {
+          watchdog.beat();
+          if (failed()) return;
+          // An error here (the muxer refusing a sample) is the job's error: thrown from this
+          // callback it would be reported nowhere, and the frame would be missing from the file.
+          try {
+            const data = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(data);
+            const payload: Payload = {
+              data,
+              duration: (chunk.duration ?? 0) / 1e6,
+              config: videoMeta(meta?.decoderConfig),
+            };
+            const pts = chunk.timestamp / 1e6;
+            if (order) order.push(pts, chunk.type === 'key', payload);
+            else {
+              sink.addVideo(
+                data,
+                chunk.type === 'key',
+                pts,
+                payload.duration,
+                undefined,
+                payload.config,
+              );
+            }
+            written += 1;
+          } catch (error) {
+            fail(error);
+          }
+        },
+        error: (error) => {
           fail(error);
-        }
-      },
-      error: (error) => {
-        fail(error);
-      },
-    });
-    audioEncoder = encoder;
-    encoder.configure({
-      codec: aplan.codecString,
-      sampleRate: aplan.sampleRate,
-      numberOfChannels: aplan.channels,
-      bitrate: aplan.bitrate,
-    });
-    feeder = new PcmFeeder(encoder, aplan.sampleRate);
+        },
+      });
+      videoEncoder = encoder;
+      encoder.configure({
+        codec: vplan.codecString,
+        width: vplan.width,
+        height: vplan.height,
+        bitrate: vplan.bitrate,
+        framerate: vplan.nominalRate,
+        bitrateMode: 'variable',
+        latencyMode: 'quality',
+        hardwareAcceleration: vplan.hardware ? 'prefer-hardware' : 'no-preference',
+        ...(vplan.codec === 'avc' ? { avc: { format: 'avc' as const } } : {}),
+      });
+    }
+
+    if (aplan) {
+      const encoder = new AudioEncoder({
+        output: (chunk, meta) => {
+          watchdog.beat();
+          if (failed()) return;
+          try {
+            const data = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(data);
+            const duration = (chunk.duration ?? 0) / 1e6;
+            sink.addAudio(data, audioWritten, duration, audioMeta(meta?.decoderConfig));
+            audioWritten += duration;
+          } catch (error) {
+            fail(error);
+          }
+        },
+        error: (error) => {
+          fail(error);
+        },
+      });
+      audioEncoder = encoder;
+      encoder.configure({
+        codec: aplan.codecString,
+        sampleRate: aplan.sampleRate,
+        numberOfChannels: aplan.channels,
+        bitrate: aplan.bitrate,
+      });
+      feeder = new PcmFeeder(encoder, aplan.sampleRate);
+    }
+  } catch (error) {
+    close();
+    throw error;
   }
 
   async function video(index: number, clip: ConcatClipPlan, input: ClipPicture): Promise<void> {

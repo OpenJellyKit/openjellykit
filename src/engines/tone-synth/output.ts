@@ -18,11 +18,20 @@ export function probeOutput(): OutputFacts | null {
   const scope = globalThis as typeof globalThis & { webkitAudioContext?: AudioContextConstructor };
   const Context = scope.AudioContext ?? scope.webkitAudioContext;
   if (!Context) return null;
-  const context = new Context();
-  const facts = {
-    sampleRate: context.sampleRate,
-    maxChannelCount: context.destination.maxChannelCount,
-  };
-  void context.close().catch(() => undefined);
-  return facts;
+  let context: AudioContext;
+  try {
+    context = new Context();
+  } catch {
+    return null;
+  }
+  try {
+    return {
+      sampleRate: context.sampleRate,
+      maxChannelCount: context.destination.maxChannelCount,
+    };
+  } catch {
+    return null;
+  } finally {
+    void Promise.resolve(context.close()).catch(() => undefined);
+  }
 }

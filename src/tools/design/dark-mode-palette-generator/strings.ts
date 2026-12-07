@@ -39,4 +39,6 @@ export const s = defineStrings('design/dark-mode-palette-generator', {
   translucent:
     'Translucent tokens are measured as painted on the light page, and exported as solid colors.',
   how: 'Each token keeps its hue and its contrast with the page: a color that was darker than the light page becomes lighter than the dark one, by the same ratio.',
+  parserLoadFailed: 'The extended color parser could not be loaded.',
+  parserLoadFailedDetail: 'Check your connection, then try again.',
 });

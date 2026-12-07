@@ -26,4 +26,7 @@ export const s = defineStrings('shells/inspector', {
   working: 'Working…',
   emptyTitle: 'Nothing to inspect yet',
   emptyHint: 'Results appear here as soon as you provide some input.',
+  outputLoadFailed: 'The results view could not be loaded.',
+  outputLoadFailedDetail: 'Check your connection, then try again.',
+  tryAgain: 'Try again',
 });

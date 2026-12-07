@@ -1,10 +1,6 @@
 'use client';
 
-import { decodeAudio, probeDuration } from '@/engines/audio-buffer';
-import { bytesToBlob } from '@/lib/files';
-import { formatDuration } from '@/lib/format';
 import { FileConverterShell } from '@/shells';
-import { outputName, planMp3, prepareAudio } from './logic';
 import { fields } from './options';
 import { s } from './strings';
 
@@ -17,10 +13,23 @@ export default function AudioToMp3() {
       dropHint={s.dropHint}
       zipName="mp3-files.zip"
       describe={async (file) => {
+        const [{ probeDuration }, { formatDuration }] = await Promise.all([
+          import('@/engines/audio-buffer'),
+          import('@/lib/format'),
+        ]);
         const seconds = await probeDuration(file);
         return seconds === undefined ? undefined : formatDuration(seconds);
       }}
       convert={async (file, options, { signal, progress }) => {
+        const [
+          { decodeAudio, probeDuration },
+          { bytesToBlob },
+          { outputName, planMp3, prepareAudio },
+        ] = await Promise.all([
+          import('@/engines/audio-buffer'),
+          import('@/lib/files'),
+          import('./logic'),
+        ]);
         const plan = planMp3(options);
         progress(null, s.decoding);
         const expectedSeconds = await probeDuration(file);

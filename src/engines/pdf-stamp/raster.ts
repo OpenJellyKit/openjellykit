@@ -38,34 +38,73 @@ function cssColor({ r, g, b }: StampStyle['color']): string {
 /** A rasterizer for the main thread or a worker, built on the browser's canvas. */
 export function canvasTextRasterizer(): TextRasterizer {
   return async (text: string, style: StampStyle): Promise<RasterText> => {
-    const font = (scale: number) => code`${style.size * scale}px ${FAMILIES[style.font]}`;
+    const weight = style.bold ? '700 ' : '';
+    const font = (scale: number) => code`${weight}${style.size * scale}px ${FAMILIES[style.font]}`;
+    const rtl = RTL.test(text);
+    const direction = rtl ? 'rtl' : 'ltr';
+    const textAlign = rtl ? 'right' : 'left';
     const probe = measuringContext();
+    probe.direction = direction;
+    probe.textAlign = textAlign;
     probe.font = font(SCALE);
-    const wide = probe.measureText(text).width;
+    const first = probe.measureText(text);
+    const firstPx = style.size * SCALE;
+    const firstAscent = Math.max(
+      first.fontBoundingBoxAscent || 0,
+      first.actualBoundingBoxAscent || 0,
+      firstPx * 0.8,
+    );
+    const firstDescent = Math.max(
+      first.fontBoundingBoxDescent || 0,
+      first.actualBoundingBoxDescent || 0,
+      firstPx * 0.2,
+    );
+    const firstWidth = rtl
+      ? Math.max(first.width, first.actualBoundingBoxLeft || 0) +
+        Math.max(0, first.actualBoundingBoxRight || 0)
+      : Math.max(0, first.actualBoundingBoxLeft || 0) +
+        Math.max(first.width, first.actualBoundingBoxRight || 0);
+    const firstHeight = firstAscent + firstDescent;
     // Keep the bitmap within what every browser will draw, at some cost in sharpness.
-    const scale = Math.min(SCALE, (MAX_SIDE - 4) / Math.max(1, wide / SCALE));
+    const scale = Math.min(
+      SCALE,
+      (MAX_SIDE - 4) / Math.max(1, firstWidth / SCALE, firstHeight / SCALE),
+    );
 
-    probe.font = font(scale);
-    const metrics = probe.measureText(text);
+    let metrics = first;
+    if (scale !== SCALE) {
+      probe.font = font(scale);
+      metrics = probe.measureText(text);
+    }
     const px = style.size * scale;
     const ascent = Math.ceil(
-      metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || px * 0.8,
+      Math.max(metrics.fontBoundingBoxAscent || 0, metrics.actualBoundingBoxAscent || 0, px * 0.8),
     );
     const descent = Math.ceil(
-      metrics.fontBoundingBoxDescent || metrics.actualBoundingBoxDescent || px * 0.2,
+      Math.max(
+        metrics.fontBoundingBoxDescent || 0,
+        metrics.actualBoundingBoxDescent || 0,
+        px * 0.2,
+      ),
     );
-    const width = Math.max(1, Math.ceil(metrics.width));
-    const height = Math.max(1, ascent + descent);
+    const rightPad = rtl ? Math.max(0, metrics.actualBoundingBoxRight || 0) : 0;
+    const left = rtl ? 0 : Math.max(0, metrics.actualBoundingBoxLeft || 0);
+    const rawWidth = rtl
+      ? Math.max(metrics.width, metrics.actualBoundingBoxLeft || 0) + rightPad
+      : left + Math.max(metrics.width, metrics.actualBoundingBoxRight || 0);
+    const width = Math.min(MAX_SIDE, Math.max(1, Math.ceil(rawWidth)));
+    const height = Math.min(MAX_SIDE, Math.max(1, ascent + descent));
 
     const canvas = createCanvas(width, height);
     try {
       const context = context2d(canvas);
       context.font = font(scale);
-      context.direction = RTL.test(text) ? 'rtl' : 'ltr';
-      context.textAlign = 'left';
+      context.direction = direction;
+      context.textAlign = textAlign;
       context.textBaseline = 'alphabetic';
       context.fillStyle = cssColor(style.color);
-      context.fillText(text, 0, ascent);
+      const drawX = rtl ? width - rightPad : left;
+      context.fillText(text, drawX, ascent);
 
       const png = new Uint8Array(await (await canvasToBlob(canvas, 'image/png')).arrayBuffer());
       return {

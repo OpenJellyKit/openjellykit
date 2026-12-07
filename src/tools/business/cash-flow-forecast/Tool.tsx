@@ -623,7 +623,12 @@ export default function CashFlowForecastTool() {
                   onChange={(fmt) => set('exportFormat', fmt as ExportFormat)}
                 />
 
-                <div className="border-border-soft overflow-x-auto rounded-lg border">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={s.schedulePane}
+                  className="border-border-soft overflow-x-auto rounded-lg border"
+                >
                   <table className="w-full min-w-[440px] border-collapse text-xs">
                     <thead>
                       <tr className="border-border-soft bg-surface-subtle border-b text-left text-[11px] font-semibold tracking-wider text-ink-faint uppercase">

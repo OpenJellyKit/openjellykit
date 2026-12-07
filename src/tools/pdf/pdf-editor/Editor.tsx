@@ -148,8 +148,8 @@ const DEVICE_FACES: Record<Face, string> = {
 /** Widths of text the standard fonts cannot write, as the device's own font draws it. */
 function deviceMeasure(): Measure['device'] {
   const context = context2d(createCanvas(1, 1));
-  return (text, face, size) => {
-    context.font = code`100px ${DEVICE_FACES[face]}`;
+  return (text, face, bold, size) => {
+    context.font = code`${bold ? '700 ' : ''}100px ${DEVICE_FACES[face]}`;
     return (context.measureText(text).width * size) / 100;
   };
 }

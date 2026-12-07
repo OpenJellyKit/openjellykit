@@ -16,6 +16,8 @@ export type Format = 'gzip' | 'zlib' | 'deflate';
 export type Hooks = { signal?: AbortSignal; progress?: (fraction: number) => void };
 
 const SLICE = 1024 * 1024;
+/** Small slices when inflating so a deflate bomb hits maxOutput before allocating gigabytes in one push. */
+export const DECOMPRESS_SLICE = 16 * 1024;
 /** Most bytes one file may decompress to. Guards against "zip bombs". */
 export const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
@@ -201,11 +203,11 @@ export async function decompress(
         if (offset > 0) closeMember(offset);
         memberStart = offset;
       };
-      await feed(bytes, (slice, final) => stream.push(slice, final), hooks);
+      await feed(bytes, (slice, final) => stream.push(slice, final), hooks, DECOMPRESS_SLICE);
       closeMember(bytes.length);
     } else if (format === 'zlib') {
       const stream = new fflate.Unzlib(onData);
-      await feed(bytes, (slice, final) => stream.push(slice, final), hooks);
+      await feed(bytes, (slice, final) => stream.push(slice, final), hooks, DECOMPRESS_SLICE);
       if (bytes.length < 6) throw new ToolError(s.incomplete(name));
       const at = bytes.length - 4;
       const expected =
@@ -217,7 +219,7 @@ export async function decompress(
     } else {
       if (bytes.length === 0) throw new ToolError(s.incomplete(name));
       const stream = new fflate.Inflate(onData);
-      await feed(bytes, (slice, final) => stream.push(slice, final), hooks);
+      await feed(bytes, (slice, final) => stream.push(slice, final), hooks, DECOMPRESS_SLICE);
       members = 1;
     }
   } catch (error) {
@@ -236,18 +238,27 @@ async function feed(
   bytes: Uint8Array,
   push: (slice: Uint8Array, final: boolean) => void,
   hooks: Hooks,
+  sliceSize = SLICE,
 ): Promise<void> {
   if (bytes.length === 0) {
     push(new Uint8Array(0), true);
     return;
   }
-  for (let start = 0; start < bytes.length; start += SLICE) {
-    const end = Math.min(start + SLICE, bytes.length);
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let sinceYield = 0;
+  let lastYield = now();
+  for (let start = 0; start < bytes.length; start += sliceSize) {
+    const end = Math.min(start + sliceSize, bytes.length);
     push(bytes.subarray(start, end), end === bytes.length);
-    hooks.progress?.(end / bytes.length);
-    if (end < bytes.length) {
+    sinceYield += end - start;
+    if (end === bytes.length) {
+      hooks.progress?.(1);
+    } else if (sinceYield >= SLICE || now() - lastYield >= 16) {
+      hooks.progress?.(end / bytes.length);
       await tick();
       hooks.signal?.throwIfAborted();
+      sinceYield = 0;
+      lastYield = now();
     }
   }
 }

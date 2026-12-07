@@ -1,23 +1,33 @@
 'use client';
 
 import { useEffect } from 'react';
-import { supportedEncodeTypes } from '@/engines/image-canvas';
-import { isAbortError, ToolError } from '@/lib/errors';
-import { bytesToBlob } from '@/lib/files';
-import { createWorkerClient } from '@/lib/worker';
+import type { CanvasImageType as EncodeType } from '@/lib/files';
+import type { WorkerClient } from '@/lib/worker';
 import { FileConverterShell } from '@/shells';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
 import type { ImageWorkerApi } from './image.worker';
-import { archiveName, checkOptions, PREFERRED, runPool, TYPE_OF, zipOutputs } from './logic';
-import { fields } from './options';
-import { canDrawOffMainThread, processImage } from './process';
+import { fields, type Options } from './options';
 import { s } from './strings';
 
-const spawn = () => new Worker(new URL('./image.worker.ts', import.meta.url), { type: 'module' });
-// Decoding and encoding are the slow part; a few at once keeps every core busy without
-// holding dozens of full-size bitmaps in memory.
+const TYPE_OF: Readonly<Record<Options['format'], EncodeType | null>> = {
+  same: null,
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+const PREFERRED: readonly Options['format'][] = ['jpeg'];
+
 const LANES = 4;
-const pool = Array.from({ length: LANES }, () => createWorkerClient<ImageWorkerApi>(spawn));
+let pool: WorkerClient<ImageWorkerApi>[] | null = null;
+
+async function getPool(): Promise<WorkerClient<ImageWorkerApi>[]> {
+  if (pool) return pool;
+  const { createWorkerClient } = await import('@/lib/worker');
+  const spawn = () => new Worker(new URL('./image.worker.ts', import.meta.url), { type: 'module' });
+  pool = Array.from({ length: LANES }, () => createWorkerClient<ImageWorkerApi>(spawn));
+  return pool;
+}
 
 function lanes(): number {
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
@@ -28,7 +38,9 @@ export default function BatchImageProcessor() {
   const format = useWritableFormat(fields, 'format', TYPE_OF, PREFERRED);
   useEffect(
     () => () => {
-      for (const client of pool) client.terminate();
+      if (pool) {
+        for (const client of pool) client.terminate();
+      }
     },
     [],
   );
@@ -45,6 +57,21 @@ export default function BatchImageProcessor() {
         dropTitle={s.dropTitle}
         dropHint={s.dropHint}
         combine={async (files, { name, ...options }, { signal, progress }) => {
+          const [
+            { supportedEncodeTypes },
+            { isAbortError, throwIfAborted, ToolError },
+            { bytesToBlob },
+            { archiveName, checkOptions, runPool, zipOutputs },
+            { canDrawOffMainThread, processImage },
+            workers,
+          ] = await Promise.all([
+            import('@/engines/image-canvas'),
+            import('@/lib/errors'),
+            import('@/lib/files'),
+            import('./logic'),
+            import('./process'),
+            getPool(),
+          ]);
           checkOptions(options);
           const writable = await supportedEncodeTypes();
           const offThread = canDrawOffMainThread();
@@ -56,12 +83,12 @@ export default function BatchImageProcessor() {
             async (index, lane) => {
               const file = files[index] as File;
               try {
-                const client = pool[lane];
+                const client = workers[lane];
                 const result =
                   offThread && client
                     ? await client.run((api) => api.processImage(file, options, writable), signal)
                     : await processImage(file, options, writable, signal);
-                signal.throwIfAborted();
+                throwIfAborted(signal);
                 done++;
                 progress(done / (files.length + 1), s.processing(done, files.length));
                 return { name: result.name, data: new Uint8Array(await result.blob.arrayBuffer()) };

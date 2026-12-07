@@ -154,4 +154,14 @@ describe('previewColors', () => {
     });
     expect(previewColors({ text: '', background: '#fff' })).toBeNull();
   });
+
+  it('supports extended named colors and CSS Color 4 syntax when the fallback parser is provided', () => {
+    expect(previewColors({ text: 'rebeccapurple', background: 'coral' }, parseCssColor)).toEqual({
+      text: '#663399',
+      background: '#ff7f50',
+    });
+    expect(
+      measure({ text: 'lab(50% 40 30)', background: '#ffffff' }, parseCssColor).ratio,
+    ).toBeGreaterThan(3);
+  });
 });

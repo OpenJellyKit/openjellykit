@@ -440,6 +440,20 @@ describe('seeking and frames', () => {
     opened.close();
   });
 
+  it('resolves a same-timestamp seek via loadeddata/canplay without waiting for seeked', async () => {
+    const { video, env, state } = fakeEnv({ duration: 10, stuckAt: 0 });
+    const opened = await openVideoWith(blob, env, { timeoutMs: 200 });
+    setTimeout(() => {
+      video.readyState = 2;
+      (video as unknown as { emit(type: string): void }).emit('loadeddata');
+    }, 5);
+    expect(await opened.seek(0)).toBe(0);
+    // Did not assign currentTime (which would hang on Safari when already at 0).
+    expect(video.seeks).toEqual([]);
+    expect(state.paints).toBe(2);
+    opened.close();
+  });
+
   it('runs overlapping seeks one after another', async () => {
     const { video, env } = fakeEnv({ duration: 10 });
     const opened = await openVideoWith(blob, env);

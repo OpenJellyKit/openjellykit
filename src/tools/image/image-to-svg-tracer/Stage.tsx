@@ -149,9 +149,13 @@ function SplitLayer({
       style={{ WebkitTouchCallout: 'none' }}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
         dragging.current = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // A pointer the browser does not track cannot be captured; dragging still works.
+        }
         follow(event);
       }}
       onPointerMove={(event) => {
@@ -161,6 +165,9 @@ function SplitLayer({
         dragging.current = false;
       }}
       onPointerCancel={() => {
+        dragging.current = false;
+      }}
+      onLostPointerCapture={() => {
         dragging.current = false;
       }}
     >

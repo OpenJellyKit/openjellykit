@@ -262,3 +262,25 @@ describe('synthToWav', () => {
     expect(wav.length).toBe(44 + 600 * 8000 * 2);
   });
 });
+
+describe('AudioContext lifecycle', () => {
+  it('returns null from probeOutput and throws ToolError from playSynth when AudioContext throws', async () => {
+    const { vi } = await import('vitest');
+    const { playSynth, probeOutput } = await import('./index');
+    const { s } = await import('./strings');
+    vi.stubGlobal(
+      'AudioContext',
+      class ThrowingContext {
+        constructor() {
+          throw new DOMException('Hardware limit reached', 'NotSupportedError');
+        }
+      },
+    );
+    try {
+      expect(probeOutput()).toBeNull();
+      expect(() => playSynth(mono([sine(440)]))).toThrow(new ToolError(s.noPlayback));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -210,10 +210,36 @@ export function escapeString(text: string, options: Options): string {
 
 const HEX = /^[0-9a-fA-F]+$/;
 
+function isDigitCode(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isOctalCode(code: number): boolean {
+  return code >= 48 && code <= 55;
+}
+
+function isHexCode(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+}
+
+function isAsciiLetterCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
 /** Reads `count` hex digits at `at`, or returns undefined if they are not all there. */
 function readHex(text: string, at: number, count: number): number | undefined {
-  const digits = text.slice(at, at + count);
-  return digits.length === count && HEX.test(digits) ? parseInt(digits, 16) : undefined;
+  if (at + count > text.length) return undefined;
+  let value = 0;
+  for (let i = 0; i < count; i += 1) {
+    const code = text.charCodeAt(at + i);
+    let digit: number;
+    if (code >= 48 && code <= 57) digit = code - 48;
+    else if (code >= 65 && code <= 70) digit = code - 55;
+    else if (code >= 97 && code <= 102) digit = code - 87;
+    else return undefined;
+    value = (value << 4) | digit;
+  }
+  return value >>> 0;
 }
 
 /** Where the run of text without a backslash that starts at `from` ends. */
@@ -252,116 +278,120 @@ const SIMPLE: Readonly<Record<string, string>> = {
 };
 
 function unescapeJs(text: string, offset: number): string {
-  let out = '';
+  const out: string[] = [];
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char !== '\\') {
+    if (text.charCodeAt(i) !== 92) {
       const end = plainRunEnd(text, i);
-      out += text.slice(i, end);
+      out.push(text.slice(i, end));
       i = end - 1;
       continue;
     }
     if (i + 1 >= text.length) throw new ToolError(s.loneBackslash);
     const next = text.charAt(i + 1);
+    const nextCode = text.charCodeAt(i + 1);
     const start = i;
     i += 1;
-    if (next !== 'a' && SIMPLE[next] !== undefined) out += SIMPLE[next];
-    else if (next === '0' && !/[0-9]/.test(text.charAt(i + 1))) out += '\0';
-    else if (/[0-9]/.test(next)) {
+    if (next !== 'a' && SIMPLE[next] !== undefined) out.push(SIMPLE[next]);
+    else if (next === '0' && !isDigitCode(text.charCodeAt(i + 1))) out.push('\0');
+    else if (isDigitCode(nextCode)) {
       throw new ToolError(s.legacyOctal(text.slice(start, i + 1), start + 1 + offset));
     } else if (next === 'x') {
       const value = readHex(text, i + 1, 2);
       if (value === undefined) throw bad(text, start, i + 3, offset);
-      out += fromCodePoint(value);
+      out.push(fromCodePoint(value));
       i += 2;
     } else if (next === 'u') {
-      if (text.charAt(i + 1) === '{') {
+      if (text.charCodeAt(i + 1) === 123) {
         const close = text.indexOf('}', i + 2);
         const digits = close === -1 ? '' : text.slice(i + 2, close);
         const value = HEX.test(digits) ? parseInt(digits, 16) : NaN;
         if (!(value <= 0x10ffff)) throw bad(text, start, close === -1 ? i + 2 : close + 1, offset);
-        out += fromCodePoint(value);
+        out.push(fromCodePoint(value));
         i = close;
       } else {
         const value = readHex(text, i + 1, 4);
         if (value === undefined) throw bad(text, start, i + 5, offset);
-        out += String.fromCharCode(value);
+        out.push(String.fromCharCode(value));
         i += 4;
       }
-    } else if (next === '\r' && text.charAt(i + 1) === '\n') i += 1;
+    } else if (next === '\r' && text.charCodeAt(i + 1) === 10) i += 1;
     else if (next === '\n' || next === '\r' || next === '\u2028' || next === '\u2029') {
       // A backslash before a line break continues the string on the next line.
     } else {
       const cp = text.codePointAt(i) ?? 0;
-      out += fromCodePoint(cp);
+      out.push(fromCodePoint(cp));
       if (cp > 0xffff) i += 1;
     }
   }
-  return out;
+  return out.join('');
 }
 
 /** Java reads \uXXXX before anything else, even where it spells a quote or a backslash. */
 function javaUnicodePass(text: string, offset: number): string {
   if (!text.includes('\\u')) return text;
-  let out = '';
+  const out: string[] = [];
+  let plainStart = 0;
   let run = 0;
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char === '\\' && run % 2 === 0 && text.charAt(i + 1) === 'u') {
+    const code = text.charCodeAt(i);
+    if (code === 92 && (run & 1) === 0 && text.charCodeAt(i + 1) === 117) {
+      if (i > plainStart) out.push(text.slice(plainStart, i));
       let j = i + 1;
-      while (text.charAt(j) === 'u') j += 1;
+      while (text.charCodeAt(j) === 117) j += 1;
       const value = readHex(text, j, 4);
       if (value === undefined) throw bad(text, i, j + 4, offset);
-      out += String.fromCharCode(value);
+      out.push(String.fromCharCode(value));
       i = j + 3;
+      plainStart = i + 1;
       run = 0;
       continue;
     }
-    run = char === '\\' ? run + 1 : 0;
-    out += char;
+    run = code === 92 ? run + 1 : 0;
   }
-  return out;
+  if (plainStart < text.length) out.push(text.slice(plainStart));
+  return out.join('');
 }
 
 function unescapeJava(raw: string, offset: number): string {
   const text = javaUnicodePass(raw, offset);
-  let out = '';
+  const out: string[] = [];
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char !== '\\') {
+    if (text.charCodeAt(i) !== 92) {
       const end = plainRunEnd(text, i);
-      out += text.slice(i, end);
+      out.push(text.slice(i, end));
       i = end - 1;
       continue;
     }
     if (i + 1 >= text.length) throw new ToolError(s.loneBackslash);
     const next = text.charAt(i + 1);
+    const nextCode = text.charCodeAt(i + 1);
     const start = i;
     i += 1;
-    if ('ntbfr'.includes(next)) out += SIMPLE[next] ?? '';
-    else if (next === 's') out += ' ';
-    else if (next === '"' || next === "'" || next === '\\') out += next;
-    else if (/[0-7]/.test(next)) {
+    if (next === 'n' || next === 't' || next === 'b' || next === 'f' || next === 'r') {
+      out.push(SIMPLE[next] ?? '');
+    } else if (next === 's') out.push(' ');
+    else if (next === '"' || next === "'" || next === '\\') out.push(next);
+    else if (isOctalCode(nextCode)) {
       // Up to three digits when the first is 0 to 3 (at most \377), otherwise up to two.
-      const most = next <= '3' ? 3 : 2;
-      let digits = next;
-      while (digits.length < most && /[0-7]/.test(text.charAt(i + 1))) {
+      const most = nextCode <= 51 ? 3 : 2;
+      const digitStart = i;
+      let count = 1;
+      while (count < most && isOctalCode(text.charCodeAt(i + 1))) {
         i += 1;
-        digits += text.charAt(i);
+        count += 1;
       }
-      out += String.fromCharCode(parseInt(digits, 8));
+      out.push(String.fromCharCode(parseInt(text.slice(digitStart, digitStart + count), 8)));
     } else throw bad(text, start, i + 1, offset);
   }
-  return out;
+  return out.join('');
 }
 
 function unescapeCsharp(text: string, offset: number): string {
-  let out = '';
+  const out: string[] = [];
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char !== '\\') {
+    if (text.charCodeAt(i) !== 92) {
       const end = plainRunEnd(text, i);
-      out += text.slice(i, end);
+      out.push(text.slice(i, end));
       i = end - 1;
       continue;
     }
@@ -369,75 +399,77 @@ function unescapeCsharp(text: string, offset: number): string {
     const next = text.charAt(i + 1);
     const start = i;
     i += 1;
-    if (SIMPLE[next] !== undefined) out += SIMPLE[next];
-    else if (next === '0') out += '\0';
-    else if (next === 'e') out += '\x1b';
-    else if (next === '"' || next === "'" || next === '\\') out += next;
+    if (SIMPLE[next] !== undefined) out.push(SIMPLE[next]);
+    else if (next === '0') out.push('\0');
+    else if (next === 'e') out.push('\x1b');
+    else if (next === '"' || next === "'" || next === '\\') out.push(next);
     else if (next === 'x') {
-      let digits = '';
-      while (digits.length < 4 && /[0-9a-fA-F]/.test(text.charAt(i + 1))) {
+      const digitStart = i + 1;
+      let count = 0;
+      while (count < 4 && isHexCode(text.charCodeAt(i + 1))) {
         i += 1;
-        digits += text.charAt(i);
+        count += 1;
       }
-      if (digits === '') throw bad(text, start, i + 2, offset);
-      out += String.fromCharCode(parseInt(digits, 16));
+      if (count === 0) throw bad(text, start, i + 2, offset);
+      out.push(String.fromCharCode(parseInt(text.slice(digitStart, digitStart + count), 16)));
     } else if (next === 'u') {
       const value = readHex(text, i + 1, 4);
       if (value === undefined) throw bad(text, start, i + 5, offset);
-      out += String.fromCharCode(value);
+      out.push(String.fromCharCode(value));
       i += 4;
     } else if (next === 'U') {
       const value = readHex(text, i + 1, 8);
       if (value === undefined || value > 0x10ffff) throw bad(text, start, i + 9, offset);
-      out += fromCodePoint(value);
+      out.push(fromCodePoint(value));
       i += 8;
     } else throw bad(text, start, i + 1, offset);
   }
-  return out;
+  return out.join('');
 }
 
 function unescapePython(text: string, offset: number): string {
-  let out = '';
+  const out: string[] = [];
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char !== '\\') {
+    if (text.charCodeAt(i) !== 92) {
       const end = plainRunEnd(text, i);
-      out += text.slice(i, end);
+      out.push(text.slice(i, end));
       i = end - 1;
       continue;
     }
     if (i + 1 >= text.length) throw new ToolError(s.loneBackslash);
     const next = text.charAt(i + 1);
+    const nextCode = text.charCodeAt(i + 1);
     const start = i;
     i += 1;
-    if (SIMPLE[next] !== undefined) out += SIMPLE[next];
-    else if (next === '"' || next === "'" || next === '\\') out += next;
+    if (SIMPLE[next] !== undefined) out.push(SIMPLE[next]);
+    else if (next === '"' || next === "'" || next === '\\') out.push(next);
     else if (next === '\n') {
       // Line continuation: the backslash and the line break vanish.
     } else if (next === '\r') {
-      if (text.charAt(i + 1) === '\n') i += 1;
-    } else if (/[0-7]/.test(next)) {
-      let digits = next;
-      while (digits.length < 3 && /[0-7]/.test(text.charAt(i + 1))) {
+      if (text.charCodeAt(i + 1) === 10) i += 1;
+    } else if (isOctalCode(nextCode)) {
+      const digitStart = i;
+      let count = 1;
+      while (count < 3 && isOctalCode(text.charCodeAt(i + 1))) {
         i += 1;
-        digits += text.charAt(i);
+        count += 1;
       }
-      out += fromCodePoint(parseInt(digits, 8));
+      out.push(fromCodePoint(parseInt(text.slice(digitStart, digitStart + count), 8)));
     } else if (next === 'x' || next === 'u' || next === 'U') {
       const width = next === 'x' ? 2 : next === 'u' ? 4 : 8;
       const value = readHex(text, i + 1, width);
       if (value === undefined || value > 0x10ffff) throw bad(text, start, i + 1 + width, offset);
-      out += next === 'u' ? String.fromCharCode(value) : fromCodePoint(value);
+      out.push(next === 'u' ? String.fromCharCode(value) : fromCodePoint(value));
       i += width;
     } else if (next === 'N') {
       throw new ToolError(s.namedEscape(start + 1 + offset));
     } else {
       // Python keeps an unknown escape as written, backslash included.
-      out += '\\';
+      out.push('\\');
       i -= 1;
     }
   }
-  return out;
+  return out.join('');
 }
 
 const MYSQL_ESCAPES: Readonly<Record<string, string>> = {
@@ -453,21 +485,29 @@ const MYSQL_ESCAPES: Readonly<Record<string, string>> = {
 };
 
 function unescapeSqlQuotes(text: string, offset: number, mysql: boolean, quote: string): string {
-  let out = '';
+  const quoteCode = quote.charCodeAt(0);
+  const out: string[] = [];
+  let plainStart = 0;
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (mysql && char === '\\') {
+    const code = text.charCodeAt(i);
+    if (mysql && code === 92) {
+      if (i > plainStart) out.push(text.slice(plainStart, i));
       if (i + 1 >= text.length) throw new ToolError(s.loneBackslash);
       i += 1;
       const next = text.charAt(i);
-      out += MYSQL_ESCAPES[next] ?? next;
-    } else if (char === quote) {
-      if (text.charAt(i + 1) !== quote) throw new ToolError(s.loneQuote(i + 1 + offset));
-      out += quote;
+      out.push(MYSQL_ESCAPES[next] ?? next);
+      plainStart = i + 1;
+    } else if (code === quoteCode) {
+      if (i > plainStart) out.push(text.slice(plainStart, i));
+      if (text.charCodeAt(i + 1) !== quoteCode) throw new ToolError(s.loneQuote(i + 1 + offset));
+      out.push(quote);
       i += 1;
-    } else out += char;
+      plainStart = i + 1;
+    }
   }
-  return out;
+  if (plainStart === 0) return text;
+  if (plainStart < text.length) out.push(text.slice(plainStart));
+  return out.join('');
 }
 
 function unescapeCsv(text: string): string {
@@ -484,98 +524,120 @@ function unescapeCsv(text: string): string {
 /** Splits a POSIX shell command line into words, removing quotes and backslashes only. */
 export function shellWords(text: string): string[] {
   const words: string[] = [];
-  let word = '';
+  const wordParts: string[] = [];
   let inWord = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char === ' ' || char === '\t' || char === '\n') {
-      if (inWord) words.push(word);
-      word = '';
-      inWord = false;
+  const len = text.length;
+  for (let i = 0; i < len; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 32 || code === 9 || code === 10) {
+      if (inWord) {
+        words.push(wordParts.join(''));
+        wordParts.length = 0;
+        inWord = false;
+      }
       continue;
     }
-    if (char === '\\' && text.charAt(i + 1) === '\n') {
+    if (code === 92 && text.charCodeAt(i + 1) === 10) {
       // An escaped line break joins two lines and adds nothing.
       i += 1;
       continue;
     }
     inWord = true;
-    if (char === "'") {
+    if (code === 39) {
+      // "'"
       const close = text.indexOf("'", i + 1);
       if (close === -1) throw new ToolError(s.unclosedQuote("'"));
-      word += text.slice(i + 1, close);
+      wordParts.push(text.slice(i + 1, close));
       i = close;
-    } else if (char === '"') {
+    } else if (code === 34) {
+      // '"'
       let closed = false;
-      for (i += 1; i < text.length; i += 1) {
-        const inner = text.charAt(i);
-        if (inner === '"') {
+      let runStart = i + 1;
+      for (i += 1; i < len; i += 1) {
+        const inner = text.charCodeAt(i);
+        if (inner === 34) {
+          if (i > runStart) wordParts.push(text.slice(runStart, i));
           closed = true;
           break;
         }
-        if (inner === '\\' && '$`"\\\n'.includes(text.charAt(i + 1)) && i + 1 < text.length) {
-          i += 1;
-          if (text.charAt(i) !== '\n') word += text.charAt(i);
-        } else word += inner;
+        if (inner === 92 && i + 1 < len) {
+          const next = text.charCodeAt(i + 1);
+          if (next === 36 || next === 96 || next === 34 || next === 92 || next === 10) {
+            if (i > runStart) wordParts.push(text.slice(runStart, i));
+            i += 1;
+            if (next !== 10) wordParts.push(text[i]!);
+            runStart = i + 1;
+          }
+        }
       }
       if (!closed) throw new ToolError(s.unclosedQuote('"'));
-    } else if (char === '\\') {
-      if (i + 1 >= text.length) throw new ToolError(s.loneBackslash);
+    } else if (code === 92) {
+      if (i + 1 >= len) throw new ToolError(s.loneBackslash);
       i += 1;
-      word += text.charAt(i);
-    } else word += char;
+      wordParts.push(text[i]!);
+    } else {
+      const start = i;
+      while (i + 1 < len) {
+        const next = text.charCodeAt(i + 1);
+        if (next === 32 || next === 9 || next === 10 || next === 39 || next === 34 || next === 92) {
+          break;
+        }
+        i += 1;
+      }
+      wordParts.push(text.slice(start, i + 1));
+    }
   }
-  if (inWord) words.push(word);
+  if (inWord) words.push(wordParts.join(''));
   return words;
 }
 
 const REGEX_NOT_LITERAL = new Set(Array.from('dDwWsSbBkpPc123456789'));
 
 function unescapeRegex(text: string): string {
-  let out = '';
+  const out: string[] = [];
   for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char !== '\\') {
+    if (text.charCodeAt(i) !== 92) {
       const end = plainRunEnd(text, i);
-      out += text.slice(i, end);
+      out.push(text.slice(i, end));
       i = end - 1;
       continue;
     }
     if (i + 1 >= text.length) throw new ToolError(s.loneBackslash);
     const next = text.charAt(i + 1);
+    const nextCode = text.charCodeAt(i + 1);
     const start = i;
     i += 1;
-    if (next !== 'a' && next !== 'b' && SIMPLE[next] !== undefined) out += SIMPLE[next];
-    else if (next === '0' && !/[0-9]/.test(text.charAt(i + 1))) out += '\0';
+    if (next !== 'a' && next !== 'b' && SIMPLE[next] !== undefined) out.push(SIMPLE[next]);
+    else if (next === '0' && !isDigitCode(text.charCodeAt(i + 1))) out.push('\0');
     else if (REGEX_NOT_LITERAL.has(next) || next === '0') {
       throw new ToolError(s.notLiteral(text.slice(start, i + 1), start + 1));
     } else if (next === 'x') {
       const value = readHex(text, i + 1, 2);
       if (value === undefined) throw bad(text, start, i + 3, 0);
-      out += fromCodePoint(value);
+      out.push(fromCodePoint(value));
       i += 2;
     } else if (next === 'u') {
-      if (text.charAt(i + 1) === '{') {
+      if (text.charCodeAt(i + 1) === 123) {
         const close = text.indexOf('}', i + 2);
         const digits = close === -1 ? '' : text.slice(i + 2, close);
         const value = HEX.test(digits) ? parseInt(digits, 16) : NaN;
         if (!(value <= 0x10ffff)) throw bad(text, start, close === -1 ? i + 2 : close + 1, 0);
-        out += fromCodePoint(value);
+        out.push(fromCodePoint(value));
         i = close;
       } else {
         const value = readHex(text, i + 1, 4);
         if (value === undefined) throw bad(text, start, i + 5, 0);
-        out += String.fromCharCode(value);
+        out.push(String.fromCharCode(value));
         i += 4;
       }
-    } else if (/[A-Za-z]/.test(next)) throw bad(text, start, i + 1, 0);
+    } else if (isAsciiLetterCode(nextCode)) throw bad(text, start, i + 1, 0);
     else {
       const cp = text.codePointAt(i) ?? 0;
-      out += fromCodePoint(cp);
+      out.push(fromCodePoint(cp));
       if (cp > 0xffff) i += 1;
     }
   }
-  return out;
+  return out.join('');
 }
 
 /** Outer quotes each language's literals use, removed before reading the escapes. */

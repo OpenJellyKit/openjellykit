@@ -211,7 +211,7 @@ export function Stage({
 
   function capture(event: ReactPointerEvent<HTMLElement>) {
     try {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      layer.current?.setPointerCapture(event.pointerId);
     } catch {
       // A pointer the browser does not track cannot be captured; the drag still works.
     }
@@ -366,6 +366,7 @@ export function Stage({
           onPointerMove={move}
           onPointerUp={finish}
           onPointerCancel={finish}
+          onLostPointerCapture={finish}
         >
           <div data-crop-box="" className="absolute" style={box}>
             {/*

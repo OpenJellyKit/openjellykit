@@ -19,8 +19,6 @@ export type PageStatus = {
   engines: Readonly<Record<string, boolean>>;
 };
 
-export type SavedPage = { path: string; title: string };
-
 export type OfflineState = {
   /** `navigator.onLine`. False is reliable; true only means "probably". */
   online: boolean;
@@ -145,15 +143,8 @@ export function reportVisit(path: string): void {
   else setTimeout(send, 600);
 }
 
-export function listSavedPages(): Promise<SavedPage[]> {
-  return askWorker<{ pages: SavedPage[] }>({ type: 'list' }, { installWaitMs: 5000 }).then(
-    (reply) => reply?.pages ?? [],
-  );
-}
-
-/** Removes every saved copy. */
-export async function forgetSavedPages(): Promise<void> {
-  await askWorker({ type: 'forget' });
+/** Resets cached per-page statuses after saved copies are removed. */
+export function clearSavedStatuses(): void {
   update({ statuses: {}, revision: state.revision + 1 });
 }
 

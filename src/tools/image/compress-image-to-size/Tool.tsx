@@ -11,8 +11,9 @@ import {
 } from '@/engines/image-canvas';
 import { resolveOutputType } from '@/engines/image-output';
 import { FileConverterShell } from '@/shells';
-import { describeSource, fitToBytes, outputType, sizedName, targetBytes } from './logic';
-import { fields } from './options';
+import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
+import { describeSource, fitToBytes, sizedName, targetBytes } from './logic';
+import { fields as allFields } from './options';
 import { s } from './strings';
 
 const describe = oneAtATime(async (file: File): Promise<string> => {
@@ -21,7 +22,23 @@ const describe = oneAtATime(async (file: File): Promise<string> => {
   return describeSource(image, image.animated);
 });
 
+/** The format each choice writes, for offering only those this browser writes. */
+const TYPE_OF = { jpeg: 'image/jpeg', webp: 'image/webp' } as const;
+const PREFERRED = ['jpeg', 'webp'] as const;
+
 export default function CompressImageToSize() {
+  const format = useWritableFormat(allFields, 'format', TYPE_OF, PREFERRED);
+  // A moment on a first visit, while the browser is asked which formats it writes.
+  if (!format.fields) return null;
+  return (
+    <div className="flex flex-col gap-4">
+      <WritableFormatNotice format={format} />
+      <Compressor fields={format.fields} />
+    </div>
+  );
+}
+
+function Compressor({ fields }: { fields: typeof allFields }) {
   return (
     <FileConverterShell
       fields={fields}
@@ -34,7 +51,7 @@ export default function CompressImageToSize() {
       convert={async (file, options, { signal, progress }) => {
         const maxBytes = targetBytes(options.targetKb);
         const type = resolveOutputType(options.format, null, await supportedEncodeTypes());
-        const background = outputType(options.format) === 'image/jpeg' ? options.background : '';
+        const background = type === 'image/jpeg' ? options.background : '';
         const image = await decodeImage(file, { signal });
         const held: { canvas: ReturnType<typeof renderToCanvas> | null } = { canvas: null };
         try {

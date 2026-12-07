@@ -134,6 +134,56 @@ describe('chime', () => {
     expect(() => new Chime().unlock()).toThrow('This browser cannot play sounds from a web page.');
     expect(new Chime().schedule(1000)).toBeTypeOf('function');
   });
+
+  it('resumes interrupted contexts, recreates closed contexts, and wraps constructor throws', async () => {
+    const { vi } = await import('vitest');
+    const resumes: string[] = [];
+    const closes: number[] = [];
+    let nextId = 0;
+    let shouldThrow = false;
+    let instanceState: string = 'interrupted';
+
+    class FakeAudioContext {
+      readonly id = ++nextId;
+      get state() {
+        return instanceState;
+      }
+      resume() {
+        resumes.push(this.state);
+        return Promise.reject(new Error('rejected resume'));
+      }
+      close() {
+        closes.push(this.id);
+        return Promise.reject(new Error('rejected close'));
+      }
+      constructor() {
+        if (shouldThrow) throw new DOMException('cap reached', 'NotSupportedError');
+      }
+    }
+
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    try {
+      const chime = new Chime();
+      chime.unlock();
+      expect(resumes).toEqual(['interrupted']);
+      expect(nextId).toBe(1);
+
+      // Closed context is recreated on the next unlock().
+      instanceState = 'closed';
+      chime.unlock();
+      expect(nextId).toBe(2);
+
+      chime.close();
+      expect(closes).toEqual([2]);
+
+      shouldThrow = true;
+      expect(() => new Chime().unlock()).toThrow(
+        'This browser cannot play sounds from a web page.',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('review probes', () => {

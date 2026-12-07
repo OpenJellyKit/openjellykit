@@ -4,6 +4,7 @@ import { Adler32, Crc32 } from './checksums';
 import {
   compress,
   compressedName,
+  DECOMPRESS_SLICE,
   decompress,
   decompressedName,
   gzipStoredName,
@@ -165,6 +166,41 @@ describe('decompress', () => {
     await expect(decompress(bomb, 'gzip', 'bomb.gz', {}, 1_000_000)).rejects.toThrow(
       s.tooLarge('bomb.gz'),
     );
+  });
+
+  it('feeds decompression in small DECOMPRESS_SLICE chunks and aborts a multi-slice bomb early', async () => {
+    // Build a multi-member gzip larger than 2 * DECOMPRESS_SLICE compressed where each member expands to 3 MB.
+    const member = zlib.gzipSync(Buffer.alloc(3_000_000));
+    const repeats = Math.ceil((DECOMPRESS_SLICE * 3) / member.length);
+    const bomb = new Uint8Array(Buffer.concat(Array.from({ length: repeats }, () => member)));
+    expect(bomb.length).toBeGreaterThan(DECOMPRESS_SLICE * 2);
+
+    const seen: number[] = [];
+    await expect(
+      decompress(bomb, 'gzip', 'multi-bomb.gz', { progress: (f) => seen.push(f) }, 500_000),
+    ).rejects.toThrow(s.tooLarge('multi-bomb.gz'));
+    // Aborted inside the first 16 KB slice before progress could advance to the rest of the input.
+    expect(seen).toHaveLength(0);
+  });
+
+  it('batches progress updates and yields instead of yielding every 16 KiB sub-slice', async () => {
+    const raw = new Uint8Array(200_000);
+    let x = 0x12345678;
+    for (let i = 0; i < raw.length; i++) {
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      raw[i] = x & 0xff;
+    }
+    const gz = new Uint8Array(zlib.gzipSync(raw));
+    const subSlices = Math.ceil(gz.length / DECOMPRESS_SLICE);
+    expect(subSlices).toBeGreaterThanOrEqual(8);
+
+    const seen: number[] = [];
+    const out = await decompress(gz, 'gzip', 'batched.gz', { progress: (f) => seen.push(f) });
+    expect(join(out.chunks)).toEqual(raw);
+    expect(seen.at(-1)).toBe(1);
+    expect(seen.length).toBeLessThan(subSlices);
   });
 });
 

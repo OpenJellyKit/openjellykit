@@ -1,44 +1,22 @@
 'use client';
 
-import {
-  assertDecodedCovers,
-  decodeImage,
-  ENCODE_INFO,
-  encodeCanvas,
-  LARGE_CANVAS_PIXELS,
-  releaseCanvas,
-  renderToCanvas,
-  sniffBlob,
-  sniffImageType,
-  supportedEncodeTypes,
-  type EncodeType,
-} from '@/engines/image-canvas';
-import { readBytes } from '@/lib/files';
+import type { CanvasImageType as EncodeType } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
 import { useToolRuntime } from '@/ui';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
-import {
-  chosenFormat,
-  describeImage,
-  fitLongestSide,
-  FORMATS,
-  isAnimated,
-  outputName,
-  PREFERRED,
-  PRESET_PREFERRED,
-  sameFormatNote,
-  TYPE_OF,
-} from './logic';
-import { s } from './strings';
+import type { SaveAs } from './logic';
 import { fields } from './options';
+import { s } from './strings';
 
-/*
- * The decode is bounded by memory, not by this browser's canvas: a large photo can still be made
- * smaller here. The canvas limit is checked when the result is drawn. A phone may open a very
- * large photo at a reduced size; the real size is what the list shows and what results are
- * measured against.
- */
-const DECODE = { allowReduced: true, maxPixels: LARGE_CANVAS_PIXELS } as const;
+const TYPE_OF: Readonly<Record<SaveAs, EncodeType | null>> = {
+  same: null,
+  webp: 'image/webp',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+};
+
+const PREFERRED: readonly SaveAs[] = ['same', 'webp', 'jpeg', 'png'];
+const PRESET_PREFERRED: readonly SaveAs[] = ['webp', 'jpeg', 'png', 'same'];
 
 export default function ImageCompressor() {
   const presetFormat = useToolRuntime()?.initialValues?.format !== undefined;
@@ -61,7 +39,19 @@ export default function ImageCompressor() {
         dropTitle={s.dropImagesHere}
         headline={({ outputs }) => s.compressed(outputs.length)}
         describe={async (file) => {
-          const image = await decodeImage(file, DECODE);
+          const [
+            { decodeImage, LARGE_CANVAS_PIXELS, sniffImageType, supportedEncodeTypes },
+            { readBytes },
+            { describeImage, isAnimated, sameFormatNote },
+          ] = await Promise.all([
+            import('@/engines/image-canvas'),
+            import('@/lib/files'),
+            import('./logic'),
+          ]);
+          const image = await decodeImage(file, {
+            allowReduced: true,
+            maxPixels: LARGE_CANVAS_PIXELS,
+          });
           image.close();
           const bytes = await readBytes(file);
           const note = sameFormatNote(
@@ -76,6 +66,25 @@ export default function ImageCompressor() {
           );
         }}
         convert={async (file, options, { signal }) => {
+          const [
+            {
+              assertDecodedCovers,
+              decodeImage,
+              ENCODE_INFO,
+              encodeCanvas,
+              LARGE_CANVAS_PIXELS,
+              releaseCanvas,
+              renderToCanvas,
+              sniffBlob,
+              supportedEncodeTypes,
+            },
+            { throwIfAborted },
+            { chosenFormat, fitLongestSide, FORMATS, outputName },
+          ] = await Promise.all([
+            import('@/engines/image-canvas'),
+            import('@/lib/errors'),
+            import('./logic'),
+          ]);
           const target =
             options.format === 'same'
               ? chosenFormat(
@@ -84,7 +93,11 @@ export default function ImageCompressor() {
                   await supportedEncodeTypes(),
                 )
               : options.format;
-          const image = await decodeImage(file, { ...DECODE, signal });
+          const image = await decodeImage(file, {
+            allowReduced: true,
+            maxPixels: LARGE_CANVAS_PIXELS,
+            signal,
+          });
           let canvas = null;
           try {
             const type = FORMATS[target].mime as EncodeType;
@@ -95,7 +108,7 @@ export default function ImageCompressor() {
               height: size.height,
               background: ENCODE_INFO[type].alpha ? undefined : options.background,
             });
-            signal.throwIfAborted();
+            throwIfAborted(signal);
             const blob = await encodeCanvas(canvas, { type, quality: options.quality });
             return { name: outputName(file.name, target), blob };
           } finally {

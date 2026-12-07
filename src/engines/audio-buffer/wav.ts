@@ -25,7 +25,8 @@ export type WavWriter = {
  * long sound can be written without holding all of it as 32-bit samples
  * first. The header (format 1 for integer PCM, 3 for float) is complete from
  * the start. Integer samples are clamped to full scale and rounded, without
- * dither; float samples keep every value. Missing or NaN samples are silence.
+ * dither; float samples keep every finite value. Missing or non-finite samples
+ * are silence.
  */
 export function createWavWriter(
   channelCount: number,
@@ -73,7 +74,7 @@ export function createWavWriter(
       for (let frame = 0; frame < length; frame += 1) {
         for (let channel = 0; channel < count; channel += 1) {
           const raw = channels[channel]?.[frame] ?? 0;
-          const value = raw === raw ? raw : 0;
+          const value = Number.isFinite(raw) ? raw : 0;
           if (bitDepth === '32f') {
             view.setFloat32(offset, value, true);
           } else {
@@ -185,7 +186,8 @@ function readSamples(
     for (let channel = 0; channel < count; channel += 1) {
       let value: number;
       if (float) {
-        value = bits === 32 ? view.getFloat32(offset, true) : view.getFloat64(offset, true);
+        const sample = bits === 32 ? view.getFloat32(offset, true) : view.getFloat64(offset, true);
+        value = Number.isFinite(sample) ? sample : 0;
       } else if (bits === 8) {
         value = (view.getUint8(offset) - 128) / 128;
       } else if (bits === 16) {

@@ -1,7 +1,13 @@
 'use client';
 
 import { RotateCcw } from 'lucide-react';
-import { useEffect, useEffectEvent, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { code } from '@/lib/strings';
 import {
   Button,
@@ -32,6 +38,7 @@ import { s } from './strings';
 
 type Cell = { row: number; column: number };
 type Brush = 'paint' | 'erase';
+type ActiveDrag = { pointer: number; from: Cell; to: Cell };
 
 const BRUSHES = [
   { value: 'paint' as const, label: s.paint },
@@ -45,6 +52,15 @@ function within(cell: Cell, from: Cell, to: Cell): boolean {
     cell.column >= Math.min(from.column, to.column) &&
     cell.column <= Math.max(from.column, to.column)
   );
+}
+
+function cellFromElement(element: Element | null): Cell | null {
+  const button = element?.closest<HTMLElement>('[data-cell]');
+  if (!button) return null;
+  const row = Number(button.dataset.row);
+  const column = Number(button.dataset.col);
+  if (!Number.isInteger(row) || !Number.isInteger(column)) return null;
+  return { row, column };
 }
 
 function fill(hue: number) {
@@ -114,6 +130,7 @@ export default function CssGridGenerator() {
   const [brush, setBrush] = useState<string>(s.defaultBrush);
   const [mode, setMode] = useState<Brush>('paint');
   const [drag, setDrag] = useState<{ from: Cell; to: Cell } | null>(null);
+  const activeDrag = useRef<ActiveDrag | null>(null);
   const [anchor, setAnchor] = useState<Cell | null>(null);
   const [paintError, setPaintError] = useState<unknown>(null);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -143,31 +160,57 @@ export default function CssGridGenerator() {
     }
   }
 
-  const finishDrag = useEffectEvent(() => {
-    if (drag) paint(drag.from, drag.to);
+  function endDrag(pointerId: number, commit: boolean) {
+    const current = activeDrag.current;
+    if (!current || current.pointer !== pointerId) return;
+    activeDrag.current = null;
+    if (commit) paint(current.from, current.to);
     setDrag(null);
+  }
+
+  const finishWindowDrag = useEffectEvent((event: PointerEvent) => {
+    endDrag(event.pointerId, event.type === 'pointerup');
   });
 
-  useEffect(() => {
-    if (!drag) return;
-    const up = () => finishDrag();
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    return () => {
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
-  }, [drag]);
+  const isDragging = drag !== null;
 
-  function down(cell: Cell, event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0) return;
-    // Touch captures the pointer to the first cell; release it so the cells
-    // under the finger receive pointerenter as it moves.
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+  useEffect(() => {
+    if (!isDragging) return;
+    const handle = (event: PointerEvent) => finishWindowDrag(event);
+    window.addEventListener('pointerup', handle);
+    window.addEventListener('pointercancel', handle);
+    return () => {
+      window.removeEventListener('pointerup', handle);
+      window.removeEventListener('pointercancel', handle);
+    };
+  }, [isDragging]);
+
+  function startDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (activeDrag.current) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const cell = cellFromElement(event.target instanceof Element ? event.target : null);
+    if (!cell) return;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer the browser does not track cannot be captured; the drag still works.
     }
     setAnchor(null);
+    activeDrag.current = { pointer: event.pointerId, from: cell, to: cell };
     setDrag({ from: cell, to: cell });
+  }
+
+  function moveDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = activeDrag.current;
+    if (!current || current.pointer !== event.pointerId) return;
+    const hit =
+      typeof document.elementFromPoint === 'function'
+        ? cellFromElement(document.elementFromPoint(event.clientX, event.clientY))
+        : null;
+    if (!hit) return;
+    if (hit.row === current.to.row && hit.column === current.to.column) return;
+    current.to = hit;
+    setDrag({ from: current.from, to: hit });
   }
 
   function keyboardPick(cell: Cell) {
@@ -242,7 +285,15 @@ export default function CssGridGenerator() {
                 </div>
                 <div
                   className="grid touch-none gap-1 select-none"
-                  style={{ gridTemplateColumns: `repeat(${grid.columnCount}, minmax(0, 1fr))` }}
+                  style={{
+                    gridTemplateColumns: `repeat(${grid.columnCount}, minmax(0, 1fr))`,
+                    WebkitTouchCallout: 'none',
+                  }}
+                  onPointerDown={startDrag}
+                  onPointerMove={moveDrag}
+                  onPointerUp={(event) => endDrag(event.pointerId, true)}
+                  onPointerCancel={(event) => endDrag(event.pointerId, false)}
+                  onLostPointerCapture={(event) => endDrag(event.pointerId, false)}
                 >
                   {grid.cells.map((row, r) =>
                     row.map((name, c) => {
@@ -254,6 +305,9 @@ export default function CssGridGenerator() {
                         <button
                           key={`${r}-${c}`}
                           type="button"
+                          data-cell=""
+                          data-row={r}
+                          data-col={c}
                           aria-label={s.cellLabel(r + 1, c + 1, name)}
                           className={
                             selected
@@ -261,10 +315,6 @@ export default function CssGridGenerator() {
                               : 'h-11 min-w-0 truncate rounded-sm border border-line px-1 font-mono text-xs text-ink-faint outline-offset-2'
                           }
                           style={name !== null ? fill(hues.get(name) ?? 0) : undefined}
-                          onPointerDown={(event) => down(cell, event)}
-                          onPointerEnter={() =>
-                            setDrag((current) => (current ? { ...current, to: cell } : current))
-                          }
                           onClick={(event) => {
                             // A pointer paints on release; detail 0 is a keyboard press.
                             if (event.detail === 0) keyboardPick(cell);

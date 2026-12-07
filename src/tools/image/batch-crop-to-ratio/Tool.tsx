@@ -1,25 +1,28 @@
 'use client';
 
-import {
-  decodeImage,
-  encodeCanvas,
-  oneAtATime,
-  releaseCanvas,
-  renderToCanvas,
-  supportedEncodeTypes,
-} from '@/engines/image-canvas';
-import { resolveOutputType } from '@/engines/image-output';
+import type { CanvasLike } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
-import { croppedName, cropRect, describeSource, ratioOf } from './logic';
 import { fields as allFields } from './options';
 import { s } from './strings';
 
-const describe = oneAtATime(async (file: File): Promise<string> => {
-  const image = await decodeImage(file);
-  image.close();
-  return describeSource(image, image.animated);
-});
+let describeChain: Promise<unknown> = Promise.resolve();
+
+function describe(file: File, { signal }: { signal: AbortSignal }): Promise<string | undefined> {
+  const next = describeChain.then(async () => {
+    if (signal.aborted) return undefined;
+    const [{ decodeImage }, { describeSource }] = await Promise.all([
+      import('@/engines/image-canvas'),
+      import('./logic'),
+    ]);
+    if (signal.aborted) return undefined;
+    const image = await decodeImage(file, { signal });
+    image.close();
+    return describeSource(image, image.animated);
+  });
+  describeChain = next.catch(() => undefined);
+  return next;
+}
 
 /** The format each choice writes (a "keep" choice is not one), for offering only those. */
 const TYPE_OF = { same: null, jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' } as const;
@@ -49,11 +52,20 @@ function Cropper({ fields }: { fields: typeof allFields }) {
       dropHint={s.dropHint}
       describe={describe}
       convert={async (file, options, { signal }) => {
+        const [
+          { decodeImage, encodeCanvas, releaseCanvas, renderToCanvas, supportedEncodeTypes },
+          { resolveOutputType },
+          { croppedName, cropRect, ratioOf },
+        ] = await Promise.all([
+          import('@/engines/image-canvas'),
+          import('@/engines/image-output'),
+          import('./logic'),
+        ]);
         const ratio = ratioOf(options);
         const writable = await supportedEncodeTypes();
         const image = await decodeImage(file, { signal });
         let cropped: ImageBitmap | null = null;
-        let canvas: ReturnType<typeof renderToCanvas> | null = null;
+        let canvas: CanvasLike | null = null;
         try {
           const type = resolveOutputType(options.format, image.format, writable);
           const rect = cropRect(image, ratio, options.focusX, options.focusY);

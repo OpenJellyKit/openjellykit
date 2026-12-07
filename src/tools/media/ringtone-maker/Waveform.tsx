@@ -335,6 +335,7 @@ export function Waveform({
         onPointerMove={move}
         onPointerUp={finish}
         onPointerCancel={finish}
+        onLostPointerCapture={finish}
       >
         {/* The middle line, so silence is still a line. */}
         <div

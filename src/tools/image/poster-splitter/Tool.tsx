@@ -153,6 +153,8 @@ export default function PosterSplitter() {
     canvas.height = Math.max(1, Math.round(image.height * fit));
     const context = canvas.getContext('2d');
     if (!context) return;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
     context.drawImage(image.bitmap, 0, 0, canvas.width, canvas.height);
     const toPixels = canvas.width / plan.posterWidth;
     context.lineWidth = 2;

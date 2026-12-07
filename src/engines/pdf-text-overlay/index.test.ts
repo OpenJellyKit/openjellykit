@@ -142,6 +142,18 @@ describe('cleanStampText', () => {
     expect(cleanStampText('  Café\nline\ttwo\u2028end  ')).toBe('Café line two end');
     expect(cleanStampText('\n\t ')).toBe('');
   });
+
+  it('strips zero-width format characters while preserving emoji and script joiners', () => {
+    expect(cleanStampText('Page\u200B \u200C1\u2060\uFEFF\u00AD')).toBe('Page 1');
+    expect(cleanStampText('\u200B\u200C\u200D\u2060\uFEFF\u00AD')).toBe('');
+    expect(cleanStampText('foo\u200Cbar\u200C')).toBe('foobar');
+    expect(cleanStampText('foo\u200Dbar\u200D')).toBe('foobar');
+    expect(cleanStampText('\u200D👩‍💻 ❤️‍🔥\u200D')).toBe('👩‍💻 ❤️‍🔥');
+    expect(cleanStampText('می\u200Cروم کتاب\u200Cها')).toBe('می\u200Cروم کتاب\u200Cها');
+    expect(cleanStampText('\u200Cمی\u200Cروم\u200C')).toBe('می\u200Cروم');
+    expect(cleanStampText('ക\u0D4D\u200D')).toBe('ക\u0D4D\u200D');
+    expect(cleanStampText('र\u094D\u200Dय')).toBe('र\u094D\u200Dय');
+  });
 });
 
 describe('splitRuns', () => {
@@ -160,6 +172,13 @@ describe('splitRuns', () => {
     ]);
     expect(splitRuns('')).toEqual([]);
     expect(splitRuns('   ')).toEqual([{ text: '   ', standard: true }]);
+  });
+
+  it('keeps mixed right-to-left text with digits and Latin in one non-standard run', () => {
+    expect(splitRuns('صفحة 3 من 10')).toEqual([{ text: 'صفحة 3 من 10', standard: false }]);
+    expect(splitRuns('Page 1 — שלום 2026')).toEqual([
+      { text: 'Page 1 — שלום 2026', standard: false },
+    ]);
   });
 
   it('rebuilds the text exactly', () => {
@@ -422,6 +441,18 @@ describe('stampPages', () => {
     const document = await makeDocument([[600, 800]]);
     const report = await stampPages(document, [0], () => [{ ...base, text: ' \n ' }]);
     expect(report.pages).toBe(0);
+    const invisible = await stampPages(document, [0], () => [{ ...base, text: '\u200B\uFEFF' }]);
+    expect(invisible.pages).toBe(0);
+    fakeRaster.mockClear();
+    const cleaned = await stampPages(
+      document,
+      [0],
+      () => [{ ...base, text: 'Page\u200B 1\uFEFF' }],
+      { rasterize: fakeRaster },
+    );
+    expect(cleaned).toEqual({ pages: 1, imageRuns: 0 });
+    expect(fakeRaster).not.toHaveBeenCalled();
+    expect(contentOf(document, document.getPage(0))).toContain(hex('Page 1'));
     await expect(stampPages(document, [0], () => [{ ...base, fontSize: 0 }])).rejects.toThrow(
       'The text size must be a positive number.',
     );
@@ -541,6 +572,119 @@ describe('rasterizeWithCanvas', () => {
       expect(probes).toHaveLength(1);
       expect(renders.length).toBeGreaterThanOrEqual(2);
       expect(renders.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('guards 0-width invisible characters to at least 1px, aligns RTL right, and clamps MAX_SIDE', async () => {
+    const draws: {
+      initial: [number, number];
+      direction: string;
+      textAlign: string;
+      x: number;
+    }[] = [];
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        initial: [number, number];
+        constructor(
+          public width: number,
+          public height: number,
+        ) {
+          this.initial = [width, height];
+        }
+        getContext() {
+          const ctx = {
+            font: '',
+            direction: 'ltr',
+            textAlign: 'start',
+            fillStyle: '',
+            textBaseline: 'alphabetic',
+            measureText: (text: string) => {
+              if (text === '\u034F') {
+                return {
+                  width: 0,
+                  fontBoundingBoxAscent: 8,
+                  fontBoundingBoxDescent: 2,
+                  actualBoundingBoxLeft: 0,
+                  actualBoundingBoxRight: 0,
+                };
+              }
+              if (text === 'WIDE') {
+                return {
+                  width: 4096.3,
+                  fontBoundingBoxAscent: 8,
+                  fontBoundingBoxDescent: 2,
+                  actualBoundingBoxLeft: 0,
+                  actualBoundingBoxRight: 4096.3,
+                };
+              }
+              if (ctx.textAlign === 'right') {
+                return {
+                  width: text.length * 10,
+                  fontBoundingBoxAscent: 8,
+                  fontBoundingBoxDescent: 2,
+                  actualBoundingBoxLeft: text.length * 10 + 3,
+                  actualBoundingBoxRight: 2,
+                };
+              }
+              return {
+                width: text.length * 10,
+                fontBoundingBoxAscent: 8,
+                fontBoundingBoxDescent: 2,
+                actualBoundingBoxLeft: 0,
+                actualBoundingBoxRight: text.length * 10,
+              };
+            },
+            fillText: (_text: string, x: number) => {
+              draws.push({
+                initial: this.initial,
+                direction: ctx.direction,
+                textAlign: ctx.textAlign,
+                x,
+              });
+            },
+          };
+          return ctx;
+        }
+        async convertToBlob({ type }: { type: string }) {
+          return new Blob([tinyPng() as Uint8Array<ArrayBuffer>], { type });
+        }
+      },
+    );
+    try {
+      vi.resetModules();
+      const { rasterizeWithCanvas: freshRasterize } = await import('./raster');
+      const invisible = await freshRasterize('\u034F', {
+        fontSize: 10,
+        bold: false,
+        color: '#000000',
+      });
+      const rtlText = 'صفحة 3 من 10';
+      const rtl = await freshRasterize(rtlText, {
+        fontSize: 10,
+        bold: false,
+        color: '#000000',
+      });
+      await freshRasterize('WIDE', {
+        fontSize: 10,
+        bold: false,
+        color: '#000000',
+      });
+      expect(invisible.width).toBeGreaterThan(0);
+      expect(draws[0]?.initial[0]).toBeGreaterThanOrEqual(1);
+      expect(draws[0]?.initial[1]).toBeGreaterThanOrEqual(1);
+      expect(draws[0]?.direction).toBe('ltr');
+      expect(draws[0]?.textAlign).toBe('left');
+      expect(rtl.width).toBeGreaterThan(0);
+      expect(draws[1]?.direction).toBe('rtl');
+      expect(draws[1]?.textAlign).toBe('right');
+      // Right-aligned RTL: width = (12 * 10 + 3) + 2 = 125pt -> 500px at 4x, draw x = 500 - 2*4 = 492.
+      expect(draws[1]?.initial[0]).toBe(500);
+      expect(draws[1]?.x).toBe(492);
+      expect(draws[2]?.initial[0]).toBeLessThanOrEqual(4096);
+      expect(draws[2]?.initial[1]).toBeLessThanOrEqual(4096);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -6,8 +6,12 @@ import { convertBody, escapeHtml, StyleSheet, type ConvertStats } from './conver
 import { attribute, elementsOf, find, parsePart, plainText, type OdfPart } from './odf-xml';
 import { s } from './strings';
 
+/** Most entries allowed in an .odt zip archive. */
+export const MAX_ENTRIES = 20_000;
 /** The largest uncompressed XML part read: beyond it the page would struggle to show the result. */
 export const MAX_PART_BYTES = 48 * 1024 * 1024;
+/** Most bytes extracted across all wanted XML parts combined. */
+export const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 
 const TEXT_TYPES = new Set([
   'application/vnd.oasis.opendocument.text',
@@ -54,11 +58,21 @@ export async function readOdt(bytes: Uint8Array): Promise<OdtDocument> {
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new ToolError(s.notZip);
   const { unzipSync } = await import('fflate');
   let files: Record<string, Uint8Array>;
+  let entries = 0;
+  let total = 0;
+  const seen = new Set<string>();
   try {
     files = unzipSync(bytes, {
       filter: (file) => {
-        if (!WANTED.includes(file.name)) return false;
-        if (file.originalSize > MAX_PART_BYTES) throw new ToolError(s.partTooLarge);
+        entries += 1;
+        if (entries > MAX_ENTRIES) throw new ToolError(s.damaged);
+        if (!WANTED.includes(file.name) || seen.has(file.name)) return false;
+        // A STORED entry in fflate slices by compressed `size`, ignoring `originalSize`.
+        const size = Math.max(file.originalSize, file.size);
+        if (size > MAX_PART_BYTES) throw new ToolError(s.partTooLarge);
+        total += size;
+        if (total > MAX_TOTAL_BYTES) throw new ToolError(s.partTooLarge);
+        seen.add(file.name);
         return true;
       },
     });

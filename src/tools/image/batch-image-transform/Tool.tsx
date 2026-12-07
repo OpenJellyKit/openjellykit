@@ -1,28 +1,27 @@
 'use client';
 
-import {
-  checkOutputSize,
-  decodeImage,
-  encodeCanvas,
-  maxCanvasPixels,
-  oneAtATime,
-  releaseCanvas,
-  supportedEncodeTypes,
-} from '@/engines/image-canvas';
-import { context2d, createCanvas, type CanvasLike } from '@/lib/files';
+import type { CanvasLike } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
-import { fillFor, outputName, outputType, planTransform, qualityFor } from './logic';
 import { fields as allFields } from './options';
 import { s } from './strings';
 
-const describe = oneAtATime(async (file: File) => {
-  const image = await decodeImage(file);
-  image.close();
-  return image.animated
-    ? s.dimensionsAnimated(image.width, image.height)
-    : s.dimensions(image.width, image.height);
-});
+let describeChain: Promise<unknown> = Promise.resolve();
+
+function describe(file: File, { signal }: { signal: AbortSignal }): Promise<string | undefined> {
+  const next = describeChain.then(async () => {
+    if (signal.aborted) return undefined;
+    const { decodeImage } = await import('@/engines/image-canvas');
+    if (signal.aborted) return undefined;
+    const image = await decodeImage(file, { signal });
+    image.close();
+    return image.animated
+      ? s.dimensionsAnimated(image.width, image.height)
+      : s.dimensions(image.width, image.height);
+  });
+  describeChain = next.catch(() => undefined);
+  return next;
+}
 
 /** The format each choice writes (a "keep" choice is not one), for offering only those. */
 const TYPE_OF = { keep: null, png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' } as const;
@@ -52,6 +51,22 @@ function Transformer({ fields }: { fields: typeof allFields }) {
       describe={describe}
       convert={async (file, options, { signal, progress }) => {
         progress(null, s.decoding);
+        const [
+          {
+            checkOutputSize,
+            decodeImage,
+            encodeCanvas,
+            maxCanvasPixels,
+            releaseCanvas,
+            supportedEncodeTypes,
+          },
+          { context2d, createCanvas },
+          { fillFor, outputName, outputType, planTransform, qualityFor },
+        ] = await Promise.all([
+          import('@/engines/image-canvas'),
+          import('@/lib/files'),
+          import('./logic'),
+        ]);
         const image = await decodeImage(file, { signal });
         let canvas: CanvasLike | null = null;
         try {

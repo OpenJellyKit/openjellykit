@@ -12,11 +12,15 @@
  * registers only the spaces of CSS Color 4, which is what this engine reads;
  * the functions come from `culori/fn`, which registers nothing.
  */
-export { fromOklch, toOklchParts } from './oklch';
+import type { parseCssColor as ParseCssColor } from './parse';
+
+export { fromOklch, fromOklchUnit, parseOklchCssColor, toOklchParts } from './oklch';
 export { parseCssColor } from './parse';
 export {
   composite,
   contrastRatio,
+  couldBeExtendedCssColor,
+  parseBasicCssColor,
   parseHexColor,
   readableOn,
   relativeLuminance,
@@ -24,3 +28,8 @@ export {
   type Srgb,
   type Srgba,
 } from './srgb';
+export { s as colorStrings } from './strings';
+
+export async function loadParseCssColor(): Promise<typeof ParseCssColor> {
+  return (await import('./parse')).parseCssColor;
+}

@@ -362,6 +362,7 @@ export function PdfStage({
         onPointerMove={move}
         onPointerUp={finish}
         onPointerCancel={finish}
+        onLostPointerCapture={finish}
       >
         {marks.map((item) => {
           const active = item.id === selected;
