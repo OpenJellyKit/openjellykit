@@ -4,17 +4,31 @@ import { canvasToBlob, context2d, createCanvas, readBytes } from '@/lib/files';
 import { VisualShell } from '@/shells';
 import { Notice } from '@/ui';
 import { measureText, paintSide } from './draw';
-import { cardGeometry, layoutBack, layoutFront, pixelSize, PREVIEW_DPI, PRINT_DPI } from './logic';
+import {
+  cardGeometry,
+  layoutBack,
+  layoutFront,
+  pixelSize,
+  PREVIEW_DPI,
+  PRINT_DPI,
+  qrPayload,
+} from './logic';
 import { fields, type Options } from './options';
-import { buildCardPdf } from './pdf';
 import { s } from './strings';
+
+async function backLayout(values: Options) {
+  if (values.backStyle === 'qr' && qrPayload(values)) {
+    const { encodeQr } = await import('@/engines/qr-matrix');
+    return layoutBack(values, measureText, encodeQr);
+  }
+  return layoutBack(values, measureText);
+}
 
 async function renderSide(values: Options, side: 'front' | 'back'): Promise<Uint8Array> {
   const geometry = cardGeometry(values);
   const { width, height } = pixelSize(geometry, PRINT_DPI);
   const canvas = createCanvas(width, height);
-  const layout =
-    side === 'front' ? layoutFront(values, measureText) : layoutBack(values, measureText);
+  const layout = side === 'front' ? layoutFront(values, measureText) : await backLayout(values);
   paintSide(context2d(canvas), layout.ops, geometry, PRINT_DPI, values.font, false);
   return readBytes(await canvasToBlob(canvas, 'image/png'));
 }
@@ -22,6 +36,7 @@ async function renderSide(values: Options, side: 'front' | 'back'): Promise<Uint
 async function buildPdf(values: Options): Promise<Blob> {
   const sides = [await renderSide(values, 'front')];
   if (values.backStyle !== 'none') sides.push(await renderSide(values, 'back'));
+  const { buildCardPdf } = await import('./pdf');
   const bytes = await buildCardPdf(sides, cardGeometry(values), values.cropMarks);
   return new Blob([bytes.slice()], { type: 'application/pdf' });
 }
@@ -33,6 +48,8 @@ function warningsFor(values: Options): string[] {
   ];
   return [...new Set(all)];
 }
+
+let latestPaint = 0;
 
 export default function BusinessCardMaker() {
   return (
@@ -49,11 +66,11 @@ export default function BusinessCardMaker() {
           const name = values.name.trim();
           return name ? s.alt(side, name) : s.altEmpty(side);
         },
-        draw: (context, values) => {
+        draw: async (context, values) => {
+          const ticket = ++latestPaint;
           const layout =
-            values.side === 'front'
-              ? layoutFront(values, measureText)
-              : layoutBack(values, measureText);
+            values.side === 'front' ? layoutFront(values, measureText) : await backLayout(values);
+          if (ticket !== latestPaint) return;
           paintSide(
             context,
             layout.ops,

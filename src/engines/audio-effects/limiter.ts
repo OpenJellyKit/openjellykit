@@ -1,34 +1,14 @@
 import type { AudioData } from '@/engines/audio-buffer';
-import { BLOCK, checkAudio, inRange, outputChannels, ticker, type RunContext } from './core';
-import { s } from './strings';
+import { BLOCK, checkAudio, outputChannels, ticker, type RunContext } from './core';
+import {
+  checkLimit,
+  DEFAULT_LOOKAHEAD,
+  DEFAULT_RELEASE,
+  type LimitParams,
+  type LimitReport,
+} from './params';
 
-export type LimitParams = {
-  /** The highest level a sample may reach, in dBFS (0 is full scale). */
-  ceilingDb: number;
-  /** Seconds for the gain to recover after a peak. Default 0.15. */
-  release?: number;
-  /** Seconds the gain starts falling before a peak. Default 0.005. */
-  lookahead?: number;
-};
-
-/** What the limiter did, as facts. */
-export type LimitReport = {
-  /** True when any sample was turned down. */
-  acted: boolean;
-  /** The deepest gain reduction, in dB (0 when it did not act). */
-  maxReductionDb: number;
-  /** How long, in seconds, the gain was below 1. */
-  reducedSeconds: number;
-};
-
-export const DEFAULT_RELEASE = 0.15;
-export const DEFAULT_LOOKAHEAD = 0.005;
-
-export function checkLimit(params: LimitParams): void {
-  inRange(params.ceilingDb, -20, 0, s.badCeiling);
-  inRange(params.release ?? DEFAULT_RELEASE, 0.01, 2, s.badRelease);
-  inRange(params.lookahead ?? DEFAULT_LOOKAHEAD, 0.0005, 0.02, s.badLookahead);
-}
+export { checkLimit, DEFAULT_LOOKAHEAD, DEFAULT_RELEASE, type LimitParams, type LimitReport };
 
 /**
  * A look-ahead peak limiter with one gain for all channels, so the stereo

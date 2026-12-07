@@ -1,39 +1,32 @@
 import type { AudioData } from '@/engines/audio-buffer';
-import { BLOCK, checkAudio, inRange, outputChannels, ticker, type RunContext } from './core';
-import { s } from './strings';
+import { BLOCK, checkAudio, outputChannels, ticker, type RunContext } from './core';
+import {
+  checkGain,
+  checkRingMod,
+  checkSaturate,
+  MAX_CARRIER_HZ,
+  MAX_DRIVE,
+  MAX_GAIN_DB,
+  MIN_CARRIER_HZ,
+  MIN_GAIN_DB,
+  type GainParams,
+  type RingModParams,
+  type SaturateParams,
+} from './params';
 
-export type RingModParams = {
-  /** The carrier's frequency in Hz. Low (30 to 100 Hz) for a robot voice, higher for a bell-like one. */
-  frequency: number;
-  /** 0 leaves the sound alone, 1 is the plain product with the carrier. */
-  mix: number;
+export {
+  checkGain,
+  checkRingMod,
+  checkSaturate,
+  MAX_CARRIER_HZ,
+  MAX_DRIVE,
+  MAX_GAIN_DB,
+  MIN_CARRIER_HZ,
+  MIN_GAIN_DB,
+  type GainParams,
+  type RingModParams,
+  type SaturateParams,
 };
-
-export type SaturateParams = {
-  /** 1 is nearly clean; higher values round off loud parts more. */
-  drive: number;
-};
-
-export type GainParams = { db: number };
-
-export const MIN_CARRIER_HZ = 1;
-export const MAX_CARRIER_HZ = 5000;
-export const MAX_DRIVE = 30;
-export const MIN_GAIN_DB = -60;
-export const MAX_GAIN_DB = 36;
-
-export function checkRingMod(params: RingModParams): void {
-  inRange(params.frequency, MIN_CARRIER_HZ, MAX_CARRIER_HZ, s.badCarrier);
-  inRange(params.mix, 0, 1, s.badMix);
-}
-
-export function checkSaturate(params: SaturateParams): void {
-  inRange(params.drive, 1, MAX_DRIVE, s.badDrive);
-}
-
-export function checkGain(params: GainParams): void {
-  inRange(params.db, MIN_GAIN_DB, MAX_GAIN_DB, s.badGain);
-}
 
 /** Applies `shape(sample, frame)` to every sample, in place when asked. */
 function mapSamples(

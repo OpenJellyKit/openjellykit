@@ -1,36 +1,18 @@
 import type { AudioData } from '@/engines/audio-buffer';
 import { ToolError } from '@/lib/errors';
+import { BLOCK, checkAudio, fadeTail, ticker, TINY, type RunContext } from './core';
 import {
-  BLOCK,
-  checkAudio,
-  fadeTail,
-  inRange,
-  MAX_TAIL_SECONDS,
-  ticker,
-  TINY,
-  type RunContext,
-} from './core';
+  checkReverb,
+  MAX_DECAY,
+  MAX_PRE_DELAY,
+  MIN_DECAY,
+  reverbTailFrames,
+  type ReverbParams,
+} from './params';
 import { seededRandom } from './random';
 import { s } from './strings';
 
-export type ReverbParams = {
-  /** 0 to 1: a small room to a large hall. Sets the spacing of the reflections. */
-  size: number;
-  /** Seconds for the reverberation to fall by 60 dB (RT60) at low frequencies. */
-  decay: number;
-  /** 0 to 1: how much faster high frequencies die away than low ones. */
-  damping: number;
-  /** 0 is the dry sound only, 1 the reverberation only: dry × (1 − mix) + wet × mix. */
-  mix: number;
-  /** Seconds before the reverberation starts, 0 to 0.25. Default 0. */
-  preDelay?: number;
-  /** Varies the delay lengths slightly; the same seed always gives the same result. Default 1. */
-  seed?: number;
-};
-
-export const MIN_DECAY = 0.1;
-export const MAX_DECAY = 20;
-export const MAX_PRE_DELAY = 0.25;
+export { checkReverb, MAX_DECAY, MAX_PRE_DELAY, MIN_DECAY, reverbTailFrames, type ReverbParams };
 
 /** Delay lines of the network, in milliseconds at size 0.5 (scale 1.25). */
 const BASE_MS = [19.3, 22.9, 26.5, 29.9, 33.7, 37.1, 41.3, 45.7];
@@ -47,18 +29,6 @@ const MAX_POLE = 0.85;
  */
 const WET_CALIBRATION = 1;
 
-export function checkReverb(params: ReverbParams): void {
-  inRange(params.size, 0, 1, s.badSize);
-  inRange(params.decay, MIN_DECAY, MAX_DECAY, s.badDecay);
-  inRange(params.damping, 0, 1, s.badDamping);
-  inRange(params.mix, 0, 1, s.badMix);
-  inRange(params.preDelay ?? 0, 0, MAX_PRE_DELAY, s.badPreDelay);
-  const seed = params.seed ?? 1;
-  if (!(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff)) {
-    throw new ToolError(s.badSeed);
-  }
-}
-
 /** The lengths of the eight delay lines in frames: distinct, in increasing order. */
 export function lineLengths(params: ReverbParams, sampleRate: number): number[] {
   const random = seededRandom(params.seed ?? 1);
@@ -71,17 +41,6 @@ export function lineLengths(params: ReverbParams, sampleRate: number): number[] 
     if ((lengths[i] as number) <= before) lengths[i] = before + 1;
   }
   return lengths;
-}
-
-/**
- * How much longer the result is than the input, in frames: the pre-delay plus
- * the reverb time, at most `MAX_TAIL_SECONDS` in all. None when the mix is 0.
- */
-export function reverbTailFrames(params: ReverbParams, sampleRate: number): number {
-  checkReverb(params);
-  if (params.mix === 0) return 0;
-  const seconds = Math.min(MAX_TAIL_SECONDS, params.decay + (params.preDelay ?? 0));
-  return Math.round(seconds * sampleRate);
 }
 
 /**

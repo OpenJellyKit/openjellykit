@@ -1,6 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import { PDFDocument, PDFName, PDFArray, type PDFNumber } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
+import { encodeQr } from '@/engines/qr-matrix';
 import { defaultValues } from '@/lib/fields';
 import {
   cardGeometry,
@@ -191,7 +192,7 @@ describe('layoutBack', () => {
   it('draws a QR code for the website inside the safe area', () => {
     const options = { ...defaults, backStyle: 'qr' as const };
     const { width, height } = cardGeometry(options);
-    const { ops, warnings } = layoutBack(options, measure);
+    const { ops, warnings } = layoutBack(options, measure, encodeQr);
     expect(warnings).toEqual([]);
     const qr = ops.find((op) => op.kind === 'qr');
     expect(qr?.kind).toBe('qr');

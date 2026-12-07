@@ -1,22 +1,11 @@
 import { supportedEncodeTypes, type EncodeType } from '@/engines/image-canvas';
 import { effectOutputType, encodePixels, extensionFor, readPixels } from '@/engines/pixel-effects';
-import { createWorkerClient, transfer } from '@/lib/worker';
+import { transfer } from '@/lib/worker';
 import type { Balance, Gains } from './balance';
-import type { ChannelLuts, Histogram, Pixels } from './tone';
-import type { ToneWorkerApi } from './tone.worker';
+import type { Histogram } from './tone';
+import { applyLutsInWorker, toneWorker } from './worker-client';
 
-const worker = createWorkerClient<ToneWorkerApi>(
-  () => new Worker(new URL('./tone.worker.ts', import.meta.url), { type: 'module' }),
-);
-
-/** Tables applied in the worker. The pixels are handed over: do not use them afterwards. */
-export function applyLutsInWorker(
-  pixels: Pixels,
-  luts: ChannelLuts,
-  signal?: AbortSignal,
-): Promise<Pixels> {
-  return worker.run((api) => api.applyLuts(transfer(pixels, [pixels.data.buffer]), luts), signal);
-}
+export { applyLutsInWorker };
 
 export type FileHistogram = {
   histogram: Histogram;
@@ -30,7 +19,7 @@ export async function fileHistogram(file: Blob, signal?: AbortSignal): Promise<F
   const { pixels, animated } = await readPixels(file, signal);
   const { width, height } = pixels;
   signal?.throwIfAborted();
-  const result = await worker.run(
+  const result = await toneWorker.run(
     (api) => api.histogram(transfer(pixels, [pixels.data.buffer])),
     signal,
   );
@@ -52,7 +41,7 @@ export async function whiteBalanceFile(
   const { pixels, format } = await readPixels(file, signal);
   const type = effectOutputType(format, await supportedEncodeTypes(), options.keepFormat);
   signal?.throwIfAborted();
-  const result = await worker.run(
+  const result = await toneWorker.run(
     (api) => api.whiteBalance(transfer(pixels, [pixels.data.buffer]), balance),
     signal,
   );

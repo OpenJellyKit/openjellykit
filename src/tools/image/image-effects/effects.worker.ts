@@ -1,5 +1,6 @@
 import { exposeWorker, transfer } from '@/lib/worker';
-import { runEffect, type Effect, type Pixels } from './logic';
+import type { Effect, Pixels } from './logic';
+import { runEffect } from './run';
 
 const api = {
   apply(pixels: Pixels, effect: Effect): Pixels {

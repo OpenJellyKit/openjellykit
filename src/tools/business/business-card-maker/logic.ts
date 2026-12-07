@@ -1,4 +1,4 @@
-import { encodeQr, type QrMatrix } from '@/engines/qr-matrix';
+import type { QrMatrix } from '@/engines/qr-matrix';
 import { code } from '@/lib/strings';
 import type { Options } from './options';
 import { s } from './strings';
@@ -269,7 +269,9 @@ export function layoutFront(options: Options, measure: Measure): SideLayout {
   return { ops, warnings };
 }
 
-export function layoutBack(options: Options, measure: Measure): SideLayout {
+export type EncodeQr = (payload: string, level: 'M') => QrMatrix;
+
+export function layoutBack(options: Options, measure: Measure, encode?: EncodeQr): SideLayout {
   const { width, height, bleed } = cardGeometry(options);
   const background = safeColor(options.background, '#ffffff');
   const ink = safeColor(options.textColor, '#1f2933');
@@ -330,21 +332,23 @@ export function layoutBack(options: Options, measure: Measure): SideLayout {
     placeLines(lines, column, (height - textHeight) / 2, 0, measure, ops, warnings);
     return { ops, warnings };
   }
-  const matrix = encodeQr(payload, 'M');
   const available = Math.min(width - SAFE_MM * 2, height - SAFE_MM * 2 - textHeight) - 3;
   const size = Math.max(10, Math.min(available, 26));
   const top = (height - size - textHeight) / 2;
   const x = (width - size) / 2;
-  // Dark modules on a white quiet zone, whatever the card's colors: phones read that best.
-  ops.push({
-    kind: 'rect',
-    x: x - 1.5,
-    y: top - 1.5,
-    width: size + 3,
-    height: size + 3,
-    color: '#ffffff',
-  });
-  ops.push({ kind: 'qr', matrix, x, y: top, size, color: '#000000' });
+  if (encode) {
+    const matrix = encode(payload, 'M');
+    // Dark modules on a white quiet zone, whatever the card's colors: phones read that best.
+    ops.push({
+      kind: 'rect',
+      x: x - 1.5,
+      y: top - 1.5,
+      width: size + 3,
+      height: size + 3,
+      color: '#ffffff',
+    });
+    ops.push({ kind: 'qr', matrix, x, y: top, size, color: '#000000' });
+  }
   placeLines(lines, column, top + size + 2.5, 0, measure, ops, warnings);
   return { ops, warnings };
 }

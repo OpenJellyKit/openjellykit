@@ -1,10 +1,6 @@
 import { checkOutputSize } from '@/engines/image-canvas';
-import { applyEffect as applyFilter, type Effect as FilterEffect } from '@/engines/image-filters';
-import {
-  applyEffect as applyPixelEffect,
-  type Effect as PixelEffect,
-  type Pixels,
-} from '@/engines/pixel-effects';
+import type { Effect as FilterEffect } from '@/engines/image-filters';
+import type { Effect as PixelEffect, Pixels } from '@/engines/pixel-effects';
 import type { Options } from './options';
 
 /** Every effect on the page: the tone, blur and gradient filters, and the whole-image pixel effects. */
@@ -23,28 +19,6 @@ export const MAIN_THREAD_PIXELS = 1_000_000;
 /** Refuses a picture too large to process here, or to draw in this browser. */
 export function checkPictureSize(size: { width: number; height: number }, maxCanvas: number) {
   checkOutputSize(size, Math.min(MAX_EFFECT_PIXELS, maxCanvas));
-}
-
-/**
- * Runs one effect and returns the result. The filters work in place and hand back the buffer they
- * were given; the pixel effects return a new one. Either way the input must not be used again.
- */
-export function runEffect(pixels: Pixels, effect: Effect): Pixels {
-  switch (effect.kind) {
-    case 'sepia':
-    case 'invert':
-    case 'hue':
-    case 'posterize':
-    case 'solarize':
-    case 'sharpen':
-    case 'threshold':
-    case 'pixelate':
-    case 'sketch':
-      return applyPixelEffect(pixels, effect);
-    default:
-      applyFilter(pixels, effect);
-      return pixels;
-  }
 }
 
 /** The engine's description of the effect the fields describe. */

@@ -12,7 +12,7 @@ import {
   type ChainReport,
   type ChainShape,
   type EffectChain,
-} from './chain';
+} from './plan';
 import { frames } from './core';
 import { s } from './strings';
 

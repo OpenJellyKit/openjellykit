@@ -38,16 +38,12 @@ export {
 export { effectOutputName, effectOutputType, extensionFor } from './output';
 export { flatten, luma, type Pixels, type Progress } from './pixels';
 export { medianCut, nearestColor, type Rgb } from './quantize';
+export { EFFECT_MAX_PIXELS, EFFECT_QUALITY } from './limits';
+export { encodePixels, imageFacts, readPixels, type ReadImage } from './io';
 export {
   applyEffectToFile,
-  EFFECT_MAX_PIXELS,
-  EFFECT_QUALITY,
-  encodePixels,
   halftoneFile,
-  imageFacts,
-  readPixels,
   type EffectFile,
   type EffectJob,
   type HalftoneFileOptions,
-  type ReadImage,
 } from './browser';

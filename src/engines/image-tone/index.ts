@@ -45,10 +45,5 @@ export {
   type Gains,
   type LinearRgb,
 } from './balance';
-export {
-  applyLutsInWorker,
-  fileHistogram,
-  whiteBalanceFile,
-  type FileHistogram,
-  type ToneFile,
-} from './browser';
+export { applyLutsInWorker } from './worker-client';
+export { fileHistogram, whiteBalanceFile, type FileHistogram, type ToneFile } from './browser';

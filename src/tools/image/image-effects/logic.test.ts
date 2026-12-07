@@ -1,15 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EFFECT_KINDS } from '@/engines/image-filters';
 import { defaultValues } from '@/lib/fields';
-import {
-  checkPictureSize,
-  effectFor,
-  fileName,
-  MAX_EFFECT_PIXELS,
-  runEffect,
-  type Pixels,
-} from './logic';
+import { checkPictureSize, effectFor, fileName, MAX_EFFECT_PIXELS, type Pixels } from './logic';
 import { fields, type Options } from './options';
+import { runEffect } from './run';
 
 /** The effects of the pixel-effects engine this page offers: all of them. */
 const PIXEL_KINDS = [

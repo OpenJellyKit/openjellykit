@@ -1,57 +1,35 @@
 import type { AudioData } from '@/engines/audio-buffer';
-import { ToolError } from '@/lib/errors';
-import { formatNumber } from '@/lib/format';
-import { BLOCK, checkAudio, inRange, outputChannels, ticker, TINY, type RunContext } from './core';
-import { s } from './strings';
+import { BLOCK, checkAudio, outputChannels, ticker, TINY, type RunContext } from './core';
+import {
+  BUTTERWORTH_Q,
+  checkFilter,
+  FILTER_TYPES,
+  MAX_FILTER_FRACTION,
+  MAX_FILTER_GAIN_DB,
+  maxFilterFrequency,
+  MAX_Q,
+  MIN_FILTER_HZ,
+  MIN_Q,
+  type FilterParams,
+  type FilterType,
+} from './params';
 
-export type FilterType = 'lowpass' | 'highpass' | 'bandpass' | 'lowshelf' | 'highshelf' | 'peaking';
-
-export const FILTER_TYPES: readonly FilterType[] = [
-  'lowpass',
-  'highpass',
-  'bandpass',
-  'lowshelf',
-  'highshelf',
-  'peaking',
-];
-
-export type FilterParams = {
-  type: FilterType;
-  /** Corner (pass filters, shelves) or centre (band-pass, peaking) frequency in Hz. */
-  frequency: number;
-  /** Q. Defaults to 1/√2: the flattest pass band, and a shelf with a slope of 1. */
-  q?: number;
-  /** Gain in dB of the shelves and the peaking filter; ignored by the others. */
-  gainDb?: number;
+export {
+  BUTTERWORTH_Q,
+  checkFilter,
+  FILTER_TYPES,
+  MAX_FILTER_FRACTION,
+  MAX_FILTER_GAIN_DB,
+  maxFilterFrequency,
+  MAX_Q,
+  MIN_FILTER_HZ,
+  MIN_Q,
+  type FilterParams,
+  type FilterType,
 };
 
 /** Second-order section, normalised so that a0 is 1. */
 export type Biquad = { b0: number; b1: number; b2: number; a1: number; a2: number };
-
-export const MIN_FILTER_HZ = 10;
-/** The highest corner allowed, as a fraction of the sample rate (just under Nyquist). */
-export const MAX_FILTER_FRACTION = 0.49;
-export const MIN_Q = 0.1;
-export const MAX_Q = 24;
-export const MAX_FILTER_GAIN_DB = 36;
-export const BUTTERWORTH_Q = Math.SQRT1_2;
-
-export const maxFilterFrequency = (sampleRate: number): number =>
-  Math.floor(sampleRate * MAX_FILTER_FRACTION);
-
-/** Checks the parameters against the rate, throwing the message a person reads. */
-export function checkFilter(params: FilterParams, sampleRate: number): void {
-  if (!FILTER_TYPES.includes(params.type)) throw new ToolError(s.badFilterType);
-  const high = maxFilterFrequency(sampleRate);
-  inRange(
-    params.frequency,
-    MIN_FILTER_HZ,
-    high,
-    s.badFrequency(formatNumber(MIN_FILTER_HZ), formatNumber(high)),
-  );
-  inRange(params.q ?? BUTTERWORTH_Q, MIN_Q, MAX_Q, s.badQ);
-  inRange(params.gainDb ?? 0, -MAX_FILTER_GAIN_DB, MAX_FILTER_GAIN_DB, s.badFilterGain);
-}
 
 /**
  * Coefficients from the audio-EQ formulas (bilinear transform of the analogue

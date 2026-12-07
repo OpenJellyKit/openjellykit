@@ -1,19 +1,14 @@
 import type { AudioData } from '@/engines/audio-buffer';
-import { ToolError } from '@/lib/errors';
-import { BLOCK, checkAudio, inRange, ticker, type RunContext } from './core';
-import { s } from './strings';
+import { BLOCK, checkAudio, ticker, type RunContext } from './core';
+import {
+  checkRotate,
+  MAX_PERIOD,
+  MIN_PERIOD,
+  type RotateDirection,
+  type RotateParams,
+} from './params';
 
-export type RotateDirection = 'clockwise' | 'counterclockwise';
-
-export type RotateParams = {
-  /** Seconds for one full turn around the listener. */
-  period: number;
-  /** Seen from above: clockwise goes front, right, behind, left. */
-  direction: RotateDirection;
-};
-
-export const MIN_PERIOD = 1;
-export const MAX_PERIOD = 120;
+export { checkRotate, MAX_PERIOD, MIN_PERIOD, type RotateDirection, type RotateParams };
 
 /** The extra time the sound takes to reach the far ear when it is fully to one side. */
 export const MAX_EAR_DELAY_SECONDS = 0.00065;
@@ -23,13 +18,6 @@ export const BEHIND_LEVEL = 0.75;
 export const BEHIND_DULLING = 0.6;
 /** Corner of the one-pole low-pass that dulls the sound from behind. */
 export const BEHIND_CORNER_HZ = 2500;
-
-export function checkRotate(params: RotateParams): void {
-  inRange(params.period, MIN_PERIOD, MAX_PERIOD, s.badPeriod);
-  if (params.direction !== 'clockwise' && params.direction !== 'counterclockwise') {
-    throw new ToolError(s.badDirection);
-  }
-}
 
 /** The angle in radians at `seconds`: 0 is in front, π/2 to the right, π behind. */
 export function angleAt(params: RotateParams, seconds: number): number {
