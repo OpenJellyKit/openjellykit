@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '@e2e/support';
 
 test.describe('files/ics-calendar-tool', () => {
   test('inspects .ics events, switches CSV/JSON exports, and builds a new .ics event', async ({

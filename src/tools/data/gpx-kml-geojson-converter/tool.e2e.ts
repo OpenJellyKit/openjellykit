@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '@e2e/support';
 
 test.describe('data/gpx-kml-geojson-converter', () => {
   test('auto-detects GPX, converts across GeoJSON/KML/CSV, and renders offline SVG preview', async ({

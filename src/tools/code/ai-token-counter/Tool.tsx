@@ -460,15 +460,22 @@ export default function AiTokenCounter() {
                   aria-valuemin={0}
                   aria-valuemax={analysis.context.limit}
                   aria-valuenow={Math.min(analysis.context.used, analysis.context.limit)}
-                  className="flex h-2.5 w-full overflow-hidden rounded-full border border-line bg-sunken"
+                  className="relative h-2.5 w-full overflow-hidden rounded-full border border-line bg-sunken"
                 >
                   <div
-                    className={cx('h-full transition-[width]', contextBarFillClass)}
-                    style={{ width: `${Math.min(100, analysis.context.inputPercent)}%` }}
+                    className="absolute inset-0 origin-left bg-ink-faint/45 transition-transform duration-150"
+                    style={{
+                      transform: `scaleX(${Math.min(1, (analysis.context.inputPercent + analysis.context.outputPercent) / 100)})`,
+                    }}
                   />
                   <div
-                    className="h-full bg-ink-faint/45 transition-[width]"
-                    style={{ width: `${Math.min(100, analysis.context.outputPercent)}%` }}
+                    className={cx(
+                      'absolute inset-0 origin-left transition-transform duration-150',
+                      contextBarFillClass,
+                    )}
+                    style={{
+                      transform: `scaleX(${Math.min(1, analysis.context.inputPercent / 100)})`,
+                    }}
                   />
                 </div>
 

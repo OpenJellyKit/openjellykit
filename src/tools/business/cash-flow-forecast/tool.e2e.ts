@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '@e2e/support';
 
 test('business/cash-flow-forecast computes presets, updates horizon, and adds cash lines', async ({
   page,

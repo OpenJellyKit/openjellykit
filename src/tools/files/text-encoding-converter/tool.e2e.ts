@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '@e2e/support';
 
 test('files/text-encoding-converter detects samples, switches target encoding, and fixes mojibake', async ({
   page,

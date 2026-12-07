@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '@e2e/support';
 
 test.describe('code/ai-token-counter', () => {
   test('counts tokens live, renders token chips, switches encoding and updates cost', async ({
