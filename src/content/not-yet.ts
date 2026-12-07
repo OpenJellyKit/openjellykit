@@ -29,18 +29,6 @@ export type NotYetEntry = {
 
 export const notYetEntries: readonly NotYetEntry[] = [
   {
-    key: 'edit-pdf',
-    title: 'Edit a PDF',
-    planned: 'pdf/pdf-editor',
-    words: [
-      ['edit', 'pdf'],
-      ['pdf', 'editor'],
-      ['annotate', 'pdf'],
-      ['write', 'pdf'],
-    ],
-    closest: 'pdf/watermark-pdf',
-  },
-  {
     key: 'ai-background',
     title: 'AI background removal',
     planned: 'image/ai-background-remover',

@@ -189,13 +189,13 @@ test.describe('search that always answers', () => {
   }) => {
     const dialog = await openPalette(page, hasTouch);
     const input = dialog.getByRole('combobox');
-    await input.fill('edit pdf');
+    await input.fill('speech to text');
     const first = dialog.getByRole('option').first();
-    await expect(first).toContainText('Not here yet: Edit a PDF');
-    await expect(first).toContainText('Closest: Watermark PDF');
+    await expect(first).toContainText('Not here yet: Speech to text');
+    await expect(first).toContainText('Closest: Voice Recorder');
     await expect(first).toHaveAttribute('aria-selected', 'true');
     await input.press('Enter');
-    await expect(page).toHaveURL(/\/pdf\/watermark-pdf\/$/);
+    await expect(page).toHaveURL(/\/media\/voice-recorder\/$/);
   });
 
   test('nothing typed into search leaves the page or is stored', async ({ page, hasTouch }) => {

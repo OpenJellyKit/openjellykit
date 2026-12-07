@@ -118,6 +118,18 @@ describe('search rows', () => {
     }
   });
 
+  it('answers a request to edit a PDF with the editor, first', () => {
+    for (const query of [
+      'edit pdf',
+      'pdf editor',
+      'annotate pdf',
+      'edit pdf file',
+      'write on pdf',
+    ]) {
+      expect(rows(query)[0], query).toBe('tool:pdf/pdf-editor');
+    }
+  });
+
   it('still names a way out when nothing at all matches', () => {
     const view = searchView(context, 'qwxzv', false);
     expect(view.exact).toBe(false);
@@ -125,11 +137,11 @@ describe('search rows', () => {
   });
 
   it('puts one honest "not here yet" row first, opening the closest tool', () => {
-    const view = searchView(context, 'edit pdf', false);
+    const view = searchView(context, 'speech to text', false);
     expect(view.rows[0]).toMatchObject({
       type: 'not-yet',
-      entry: { key: 'edit-pdf' },
-      closest: { tool: 'pdf/watermark-pdf' },
+      entry: { key: 'speech-to-text' },
+      closest: { tool: 'media/voice-recorder' },
     });
     expect(view.rows.filter((row) => row.type === 'not-yet')).toHaveLength(1);
     expect(searchView(context, 'merge videos', false).rows[0]).toMatchObject({
@@ -159,7 +171,7 @@ describe('findNotYet', () => {
   it('matches word sets with generic words around them, but nothing more specific', () => {
     expect(find('remove background from image')).toBe('ai-background');
     expect(find('remove white background')).toBeUndefined();
-    expect(find('edit pdf file')).toBe('edit-pdf');
+    expect(find('upscale image file')).toBe('image-upscaler');
     // Shipped: sign-pdf and redact-pdf are live tools.
     expect(find('sign pdf file')).toBeUndefined();
     expect(find('esign')).toBeUndefined();
@@ -171,6 +183,9 @@ describe('findNotYet', () => {
     expect(find('circle crop')).toBeUndefined();
     expect(find('compare pdf')).toBeUndefined();
     expect(find('pdf diff')).toBeUndefined();
+    expect(find('edit pdf')).toBeUndefined();
+    expect(find('pdf editor')).toBeUndefined();
+    expect(find('annotate pdf file')).toBeUndefined();
   });
 
   it('matches phrases word for word and in order', () => {
@@ -181,8 +196,8 @@ describe('findNotYet', () => {
 
   it('works without a kind table', () => {
     const empty = createKindLookup([]);
-    const answer = { words: ['edit', 'pdf'], conversion: null };
-    expect(findNotYet('edit pdf', notYetEntries, answer, empty)?.key).toBe('edit-pdf');
+    const answer = { words: ['spell', 'check'], conversion: null };
+    expect(findNotYet('spell check', notYetEntries, answer, empty)?.key).toBe('spell-checker');
   });
 });
 

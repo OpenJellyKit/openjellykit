@@ -97,6 +97,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
       id: 'edit',
       label: 'Sign, fill & stamp',
       tools: [
+        'pdf-editor',
         'sign-pdf',
         'fill-pdf-form',
         'watermark-pdf',
