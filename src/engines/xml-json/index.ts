@@ -214,7 +214,7 @@ export function toXmlName(name: string): string {
 // XML 1.0 cannot hold control characters other than tab, line feed and carriage return, lone
 // surrogates, or U+FFFE and U+FFFF.
 const NOT_XML_CHAR =
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+  /([\uD800-\uDBFF][\uDC00-\uDFFF])|[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\uD800-\uDFFF]/g;
 
 type WriteState = {
   options: JsonToXmlOptions;
@@ -225,9 +225,10 @@ type WriteState = {
 };
 
 function clean(text: string, state: WriteState): string {
-  return text.replace(NOT_XML_CHAR, () => {
+  return text.replace(NOT_XML_CHAR, (_match, pair?: string) => {
+    if (pair !== undefined) return pair;
     state.replaced++;
-    return '�';
+    return '\uFFFD';
   });
 }
 

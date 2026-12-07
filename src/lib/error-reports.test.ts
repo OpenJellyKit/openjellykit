@@ -128,6 +128,18 @@ describe('scrubMessage', () => {
     expect(scrub('getContextAttributes failed')).toBe('getContextAttributes failed');
   });
 
+  it('respects word boundaries around single-quoted text and long numbers across Unicode and astral characters', () => {
+    // Apostrophes after ASCII, non-ASCII and astral letters are kept; quotes after punctuation or emoji are scrubbed.
+    expect(scrub("can't access 'secret'")).toBe("can't access '[text]'");
+    expect(scrub("d'un 'secret'")).toBe("d'un '[text]'");
+    expect(scrub("𐐀's 'secret'")).toBe("𐐀's '[text]'");
+    expect(scrub("😀'secret'")).toBe("😀'[text]'");
+    // Word-attached digits stay untouched, while a following standalone long number is scrubbed.
+    expect(scrub('id1234567 and 1234567')).toBe('id1234567 and [number]');
+    expect(scrub('x12 345678')).toBe('x12 [number]');
+    expect(scrub('𐐀1234567 and 😀1234567')).toBe('𐐀1234567 and 😀[number]');
+  });
+
   it('replaces a value the browser copies into its own message unquoted', () => {
     // Messages as V8 and Firefox write them for a person's input.
     expect(scrub('Invalid regular expression: /my secret (/: Unterminated group')).toBe(

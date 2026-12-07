@@ -4,23 +4,29 @@ import { code } from '@/lib/strings';
 import { VisualShell } from '@/shells';
 import { ErrorNotice, Notice } from '@/ui';
 import {
-  agreementToDocx,
-  agreementToPdf,
   agreementToText,
   buildAgreement,
   pdfProblems,
   signatureLines,
   type Agreement,
-} from './logic';
+} from './agreement';
 import { fields, type Options } from './options';
 import { s } from './strings';
 
-function attempt(values: Options): { agreement: Agreement } | { error: unknown } {
+type Attempt = { agreement: Agreement } | { error: unknown };
+const attempts = new WeakMap<Options, Attempt>();
+
+function attempt(values: Options): Attempt {
+  const cached = attempts.get(values);
+  if (cached) return cached;
+  let result: Attempt;
   try {
-    return { agreement: buildAgreement(values) };
+    result = { agreement: buildAgreement(values) };
   } catch (error) {
-    return { error };
+    result = { error };
   }
+  attempts.set(values, result);
+  return result;
 }
 
 function AgreementPreview({ agreement }: { agreement: Agreement }) {
@@ -105,21 +111,25 @@ export default function NdaGenerator() {
         {
           label: s.downloadWord,
           filename: fileName(values, 'docx'),
-          build: async () =>
-            new Blob([(await agreementToDocx(buildAgreement(values))) as BlobPart], {
+          build: async () => {
+            const { agreementToDocx } = await import('./export');
+            return new Blob([(await agreementToDocx(buildAgreement(values))) as BlobPart], {
               type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            }),
+            });
+          },
         },
         {
           label: s.downloadPdf,
           filename: fileName(values, 'pdf'),
-          build: async () =>
-            new Blob(
+          build: async () => {
+            const { agreementToPdf } = await import('./export');
+            return new Blob(
               [(await agreementToPdf(buildAgreement(values), values.pageSize)) as BlobPart],
               {
                 type: 'application/pdf',
               },
-            ),
+            );
+          },
         },
         {
           label: s.downloadText,

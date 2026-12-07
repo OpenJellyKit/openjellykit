@@ -68,9 +68,19 @@ export default function AudioWaveformImage() {
     return waveformGeometry(source, values);
   }, [loaded, values]);
 
+  const hasCanvas = Boolean(loaded && geometry);
+
+  useEffect(() => {
+    if (!hasCanvas) return;
+    const element = canvas.current;
+    return () => releaseCanvas(element);
+  }, [hasCanvas]);
+
   useEffect(() => {
     const element = canvas.current;
     if (!element || !geometry) return;
+    if (element.width !== geometry.width) element.width = geometry.width;
+    if (element.height !== geometry.height) element.height = geometry.height;
     const context = element.getContext('2d');
     if (context) drawGeometry(context, geometry);
   }, [geometry]);

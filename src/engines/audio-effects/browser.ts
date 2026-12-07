@@ -1,4 +1,4 @@
-import { decodeAudio, probeDuration, type AudioData, type WavOutput } from '@/engines/audio-buffer';
+import type { AudioData, WavOutput } from '@/engines/audio-buffer';
 import { throwIfAborted } from '@/lib/errors';
 import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
 import type { EffectsWorkerApi } from './effects.worker';
@@ -47,6 +47,8 @@ export function createBrowserEffectSession(maxSeconds: number) {
   return createEffectSession(
     {
       decode: async (file, signal) => {
+        const { decodeAudio, probeDuration } = await import('@/engines/audio-buffer');
+        throwIfAborted(signal);
         const expectedSeconds = await probeDuration(file);
         throwIfAborted(signal);
         return decodeAudio(file, { expectedSeconds, signal });

@@ -9,6 +9,7 @@ import {
   imageFacts,
   readPixels,
 } from '@/engines/pixel-effects';
+import { ToolError } from '@/lib/errors';
 import { readText, type OutputFile } from '@/lib/files';
 import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
 import { FileConverterShell } from '@/shells';
@@ -25,7 +26,7 @@ async function describe(file: File) {
   if (isCubeFile(file)) {
     try {
       const text = await readText(file);
-      return describeLut(await worker.run((api) => api.parse(text)));
+      return describeLut(await worker.run((api) => api.inspect(text)));
     } catch {
       return s.lutUnreadable;
     }
@@ -52,10 +53,12 @@ export default function LutColorGrading() {
         progress(null, s.readingLut);
         const text = cube ? await readText(cube) : null;
         signal.throwIfAborted();
-        const lut = await worker.run(
-          (api) => (text === null ? api.look(options.look) : api.parse(text)),
-          signal,
-        );
+        const prepare = () =>
+          worker.run(
+            (api) => (text === null ? api.prepareLook(options.look) : api.prepareCube(text)),
+            signal,
+          );
+        let { id: lutId } = await prepare();
         const writable = await supportedEncodeTypes();
         const outputs: OutputFile[] = [];
         for (const [index, image] of images.entries()) {
@@ -63,22 +66,39 @@ export default function LutColorGrading() {
           progress(index / total, s.grading(index + 1, total));
           const { pixels, format } = await readPixels(image, signal);
           const type = effectOutputType(format, writable, KEEP_FORMAT);
-          const graded = await worker.run(
+          const onProgress = workerCallback((fraction: number) =>
+            progress((index + fraction) / total, s.grading(index + 1, total)),
+          );
+          let result = await worker.run(
             (api) =>
               api.apply(
                 transfer(pixels, [pixels.data.buffer]),
-                lut,
+                lutId,
                 options.intensity,
-                workerCallback((fraction: number) =>
-                  progress((index + fraction) / total, s.grading(index + 1, total)),
-                ),
+                onProgress,
               ),
             signal,
           );
+          if (!result.hit) {
+            // Worker restarted and dropped its LUT cache; re-prepare and retry with returned pixels.
+            ({ id: lutId } = await prepare());
+            const returned = result.pixels;
+            result = await worker.run(
+              (api) =>
+                api.apply(
+                  transfer(returned, [returned.data.buffer]),
+                  lutId,
+                  options.intensity,
+                  onProgress,
+                ),
+              signal,
+            );
+            if (!result.hit) throw new ToolError(s.lutUnreadable);
+          }
           signal.throwIfAborted();
           outputs.push({
             name: effectOutputName(image.name, SUFFIX, extensionFor(type)),
-            blob: await encodePixels(graded, type),
+            blob: await encodePixels(result.pixels, type),
           });
         }
         return outputs;

@@ -4,6 +4,7 @@ import {
   assertCanvasTrustworthy,
   baseName,
   type CanvasLike,
+  canvasToBlob,
   createOrientedBitmap,
   dataUrlToBlob,
   decodeImage,
@@ -486,5 +487,37 @@ describe('createOrientedBitmap', () => {
     await expect(createOrientedBitmap(blob)).resolves.toBe(bitmapB);
     expect(modernMock).toHaveBeenCalledTimes(1);
     expect(modernMock).toHaveBeenCalledWith(blob, { imageOrientation: 'from-image' });
+  });
+});
+
+describe('canvasToBlob', () => {
+  it('rejects empty 0-byte blobs and null results with ToolError', async () => {
+    const emptyOffscreen = {
+      width: 10,
+      height: 10,
+      convertToBlob: async () => new Blob([], { type: 'image/png' }),
+    } as unknown as CanvasLike;
+    await expect(canvasToBlob(emptyOffscreen, 'image/png')).rejects.toThrow(ToolError);
+
+    const emptyHtml = {
+      width: 10,
+      height: 10,
+      toBlob: (cb: BlobCallback) => cb(new Blob([], { type: 'image/png' })),
+    } as unknown as CanvasLike;
+    await expect(canvasToBlob(emptyHtml, 'image/png')).rejects.toThrow(ToolError);
+
+    const nullHtml = {
+      width: 10,
+      height: 10,
+      toBlob: (cb: BlobCallback) => cb(null),
+    } as unknown as CanvasLike;
+    await expect(canvasToBlob(nullHtml, 'image/png')).rejects.toThrow(ToolError);
+
+    const ok = {
+      width: 10,
+      height: 10,
+      convertToBlob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+    } as unknown as CanvasLike;
+    await expect(canvasToBlob(ok, 'image/png')).resolves.toHaveProperty('size', 3);
   });
 });

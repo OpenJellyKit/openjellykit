@@ -80,7 +80,18 @@ function capitalise(word: string): string {
 
 // The pronoun "i" as a whole word. `\b` knows only ASCII letters, so it would
 // find a word boundary inside "și" or "kişi" and capitalise their last letter.
-const PRONOUN_I = /(?<![\p{L}\p{M}\p{N}_])i(?=$|[\s,.!?;:'’])/gu;
+const PRONOUN_I = /i(?=$|[\s,.!?;:'’])/gu;
+const WORD_BEFORE_I = /^[\p{L}\p{M}\p{N}_]$/u;
+
+function precedingChar(text: string, offset: number): string {
+  if (offset <= 0) return '';
+  const unit = text.charCodeAt(offset - 1);
+  if (unit >= 0xdc00 && unit <= 0xdfff && offset >= 2) {
+    const high = text.charCodeAt(offset - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return text.slice(offset - 2, offset);
+  }
+  return text.charAt(offset - 1);
+}
 
 /** Capitalises the first letter of each sentence and lowercases the rest. */
 export function sentenceCase(text: string): string {
@@ -90,7 +101,9 @@ export function sentenceCase(text: string): string {
       /(^|[.!?…]\s+|\n\s*)(\p{L})/gu,
       (_match, lead: string, letter: string) => lead + letter.toLocaleUpperCase(),
     )
-    .replace(PRONOUN_I, 'I');
+    .replace(PRONOUN_I, (match, offset: number, source: string) =>
+      WORD_BEFORE_I.test(precedingChar(source, offset)) ? match : 'I',
+    );
 }
 
 const TITLE_WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu;

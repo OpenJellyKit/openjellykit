@@ -69,6 +69,34 @@ describe('buildGitignore', () => {
     expect(jar.endsWith('# Custom\n*.jar\n')).toBe(true);
   });
 
+  it('matches anchored and unanchored wildcard patterns when checking negations', () => {
+    // Anchored pattern with a slash does not match a deeper path.
+    const anchoredMiss = buildGitignore([], 'foo/*.log\n!a/foo/bar.log\nfoo/*.log');
+    expect(anchoredMiss.text).toBe('# Custom\nfoo/*.log\n!a/foo/bar.log\n');
+    expect(anchoredMiss.removed).toBe(1);
+    // Anchored pattern matching the exact path depth keeps the re-ignore.
+    const anchoredHit = buildGitignore([], 'foo/*.log\n!foo/bar.log\nfoo/*.log');
+    expect(anchoredHit.text).toBe('# Custom\nfoo/*.log\n!foo/bar.log\nfoo/*.log\n');
+    expect(anchoredHit.removed).toBe(0);
+    // Unanchored pattern without a slash matches a basename at any depth.
+    const unanchoredHit = buildGitignore([], '*.tmp\n!deep/dir/cache.tmp\n*.tmp');
+    expect(unanchoredHit.text).toBe('# Custom\n*.tmp\n!deep/dir/cache.tmp\n*.tmp\n');
+    // Unanchored wildcard does not match across path separators.
+    const noSlashCross = buildGitignore([], 'a*b\n!a/b\na*b');
+    expect(noSlashCross.text).toBe('# Custom\na*b\n!a/b\n');
+  });
+
+  it('evaluates pathological multi-wildcard patterns in linear-ish time without ReDoS', () => {
+    const hostile = `${'a*'.repeat(30)}b`;
+    const negation = `!${'a'.repeat(40)}`;
+    const custom = `${hostile}\n${negation}\n${hostile}`;
+    const started = performance.now();
+    const result = buildGitignore([], custom);
+    const elapsed = performance.now() - started;
+    expect(result.text).toBe(`# Custom\n${hostile}\n${negation}\n`);
+    expect(elapsed).toBeLessThan(10);
+  });
+
   it('handles every template at once and a very large custom list', () => {
     const custom = Array.from({ length: 20_000 }, (_, i) => `file-${i % 5_000}.tmp`).join('\n');
     const result = buildGitignore(

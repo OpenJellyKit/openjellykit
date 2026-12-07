@@ -2,7 +2,7 @@
 
 import { AudioWaveform, Download, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { decodeAudio, probeDuration, type AudioData } from '@/engines/audio-buffer';
+import type { AudioData } from '@/engines/audio-buffer';
 import { downloadBlob } from '@/lib/download';
 import { isAbortError } from '@/lib/errors';
 import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
@@ -23,17 +23,17 @@ import {
   useToolRuntime,
 } from '@/ui';
 import { drawSpectrogram } from './draw';
-import {
-  IMAGE,
-  imageName,
-  sampleAudio,
-  spectrogramReadout,
-  upperFrequency,
-  type Analysis,
-} from './logic';
 import { fields } from './options';
 import type { SpectrogramWorkerApi } from './spectrogram.worker';
 import { s } from './strings';
+import {
+  IMAGE,
+  SAMPLE_SPEC,
+  imageName,
+  spectrogramReadout,
+  upperFrequency,
+  type Analysis,
+} from './view';
 
 const worker = createWorkerClient<SpectrogramWorkerApi>(
   () => new Worker(new URL('./spectrogram.worker.ts', import.meta.url), { type: 'module' }),
@@ -63,9 +63,22 @@ export default function AudioSpectrogram() {
     [loaded, values],
   );
 
+  const hasCanvas = Boolean(loaded);
   useEffect(() => {
-    const context = canvas.current?.getContext('2d');
-    if (context && grid && loaded) drawSpectrogram(context, grid, loaded.analysis, values);
+    if (!hasCanvas) return;
+    const target = canvas.current;
+    return () => {
+      if (target) releaseCanvas(target);
+    };
+  }, [hasCanvas]);
+
+  useEffect(() => {
+    const target = canvas.current;
+    if (!target || !grid || !loaded) return;
+    if (target.width !== IMAGE.width) target.width = IMAGE.width;
+    if (target.height !== IMAGE.height) target.height = IMAGE.height;
+    const context = target.getContext('2d');
+    if (context) drawSpectrogram(context, grid, loaded.analysis, values);
   }, [grid, loaded, values]);
 
   useEffect(() => () => job.current?.abort(), []);
@@ -79,6 +92,7 @@ export default function AudioSpectrogram() {
     setBusy(s.decoding);
     try {
       const audio = await read(signal);
+      signal.throwIfAborted();
       setBusy(s.analysing);
       const buffers = audio.channels.map((channel) => channel.buffer as ArrayBuffer);
       const analysis = await worker.run((api) => api.analyse(transfer(audio, buffers)), signal);
@@ -98,9 +112,11 @@ export default function AudioSpectrogram() {
       setError(refusal);
       return;
     }
-    void analyse(file.name, async (signal) =>
-      decodeAudio(file, { expectedSeconds: await probeDuration(file), signal }),
-    );
+    void analyse(file.name, async (signal) => {
+      const { decodeAudio, probeDuration } = await import('@/engines/audio-buffer');
+      signal.throwIfAborted();
+      return decodeAudio(file, { expectedSeconds: await probeDuration(file), signal });
+    });
   }
 
   async function download() {
@@ -179,7 +195,13 @@ export default function AudioSpectrogram() {
                   <Button
                     icon={<Sparkles aria-hidden="true" />}
                     disabled={busy !== null}
-                    onClick={() => void analyse(s.sampleName, () => Promise.resolve(sampleAudio()))}
+                    onClick={() =>
+                      void analyse(s.sampleName, async (signal) => {
+                        const { synthesize } = await import('@/engines/tone-synth');
+                        signal.throwIfAborted();
+                        return synthesize(SAMPLE_SPEC);
+                      })
+                    }
                   >
                     {s.trySample}
                   </Button>

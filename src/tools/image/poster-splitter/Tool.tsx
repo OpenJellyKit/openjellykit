@@ -136,6 +136,14 @@ export default function PosterSplitter() {
   }, [image, values]);
   const plan = planned?.plan ?? null;
 
+  const hasCanvas = Boolean(file && image && plan);
+
+  useEffect(() => {
+    if (!hasCanvas) return;
+    const element = preview.current;
+    return () => releaseCanvas(element);
+  }, [hasCanvas]);
+
   // The preview: the picture with the line where each sheet's left and top edge will fall.
   useEffect(() => {
     const canvas = preview.current;

@@ -1,6 +1,6 @@
 import { drawTextLines } from '@/engines/image-text-layer';
 import { context2d, createCanvas } from '@/lib/files';
-import { LINE_HEIGHT, type StampImage, type StampPlan } from './logic';
+import { LINE_HEIGHT, type StampImage, type StampPlan } from './plan';
 import type { Options } from './options';
 
 type StyleOptions = Pick<Options, 'font' | 'bold' | 'color' | 'outline' | 'outlineColor'>;

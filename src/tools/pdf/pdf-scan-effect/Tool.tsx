@@ -1,7 +1,7 @@
 'use client';
 
 import type { Pixels } from '@/engines/image-filters';
-import { ToolError } from '@/lib/errors';
+import { abortError, ToolError } from '@/lib/errors';
 import { bytesToBlob, canvasToBlob, readBytes, releaseCanvas } from '@/lib/files';
 import { openPdf } from '@/lib/vendor/pdfjs';
 import { createWorkerClient, transfer } from '@/lib/worker';
@@ -70,11 +70,23 @@ export default function PdfScanEffect() {
               flatCanvas = flat.canvas;
               flat.context.fillStyle = '#ffffff';
               flat.context.fillRect(0, 0, size.width, size.height);
-              await page.render({
+              signal.throwIfAborted();
+              const task = page.render({
                 canvas: flat.canvas,
                 canvasContext: flat.context,
                 viewport: page.getViewport({ scale: size.scale }),
-              }).promise;
+              });
+              const stop = () => task.cancel();
+              signal.addEventListener('abort', stop, { once: true });
+              try {
+                await task.promise;
+              } catch (error) {
+                if (signal.aborted) throw abortError();
+                throw error;
+              } finally {
+                signal.removeEventListener('abort', stop);
+              }
+              signal.throwIfAborted();
               page.cleanup();
 
               // Lay the page on the glass: a little crooked, with the scanner lid around it.

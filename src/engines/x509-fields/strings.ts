@@ -53,4 +53,6 @@ export const s = defineStrings('engines/x509-fields', {
   // Keys and signatures
   unsupportedKey:
     'This kind of key cannot sign here. Use an RSA, ECDSA (P-256, P-384, P-521) or Ed25519 key.',
+  noWebCrypto:
+    'This page is not running in a secure context, so the browser cannot sign with Web Crypto. Open the site over HTTPS or localhost.',
 });

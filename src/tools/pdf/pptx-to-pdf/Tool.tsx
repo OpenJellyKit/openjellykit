@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '@/lib/errors';
 import { readBytes, releaseCanvas } from '@/lib/files';
 import { formatBytes } from '@/lib/format';
-import { createWorkerClient, workerCallback } from '@/lib/worker';
+import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
 import {
   Button,
   DownloadButton,
@@ -125,7 +125,7 @@ export default function PptxToPdf() {
       const conversion = await worker.run(
         (api) =>
           api.convert(
-            bytes,
+            transfer(bytes, [bytes.buffer as ArrayBuffer]),
             values,
             // Progress travels on its own channel and can arrive after the result
             // (Firefox, Safari): it only ever updates a job that is still running.

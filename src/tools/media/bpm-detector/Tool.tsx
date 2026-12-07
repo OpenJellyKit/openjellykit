@@ -2,8 +2,6 @@
 
 import { FileAudio, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { decodeAudio, probeDuration } from '@/engines/audio-buffer';
-import { synthToWav } from '@/engines/tone-synth';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { createWorkerClient, transfer } from '@/lib/worker';
 import {
@@ -21,16 +19,9 @@ import {
   useInputLimits,
   useToolRuntime,
 } from '@/ui';
-import {
-  ANALYSIS_RATE,
-  findTempo,
-  sampleGroove,
-  tapMessage,
-  tapTempo,
-  tempoReadout,
-  type Rhythm,
-} from './logic';
+import { ANALYSIS_RATE, tapTempo } from './estimate';
 import { fields } from './options';
+import { findTempo, sampleGroove, tapMessage, tempoReadout, type Rhythm } from './readout';
 import type { RhythmWorkerApi } from './rhythm.worker';
 import { s } from './strings';
 
@@ -38,7 +29,9 @@ const worker = createWorkerClient<RhythmWorkerApi>(
   () => new Worker(new URL('./rhythm.worker.ts', import.meta.url), { type: 'module' }),
 );
 
-function sampleFile(): File {
+async function sampleFile(signal: AbortSignal): Promise<File> {
+  const { synthToWav } = await import('@/engines/tone-synth');
+  signal.throwIfAborted();
   const bytes = synthToWav(sampleGroove(), { bitDepth: '16' });
   return new File([bytes as Uint8Array<ArrayBuffer>], s.sampleName, { type: 'audio/wav' });
 }
@@ -72,25 +65,32 @@ export default function BpmDetector() {
   useEffect(
     () => () => {
       job.current?.abort();
-      if (playing.current) URL.revokeObjectURL(playing.current);
+      if (playing.current) {
+        URL.revokeObjectURL(playing.current);
+        playing.current = null;
+      }
     },
     [],
   );
 
-  async function analyse(chosen: File) {
+  async function analyse(source: File | ((signal: AbortSignal) => Promise<File>)) {
     job.current?.abort();
     const controller = new AbortController();
     job.current = controller;
     const { signal } = controller;
     setError(null);
     setAnalysed(null);
-    setFile(chosen);
     setListening(false);
-    if (playing.current) URL.revokeObjectURL(playing.current);
-    playing.current = URL.createObjectURL(chosen);
-    setUrl(playing.current);
     setBusy(s.decoding);
     try {
+      const chosen = typeof source === 'function' ? await source(signal) : source;
+      signal.throwIfAborted();
+      setFile(chosen);
+      if (playing.current) URL.revokeObjectURL(playing.current);
+      playing.current = URL.createObjectURL(chosen);
+      setUrl(playing.current);
+      const { decodeAudio, probeDuration } = await import('@/engines/audio-buffer');
+      signal.throwIfAborted();
       const audio = await decodeAudio(chosen, {
         sampleRate: ANALYSIS_RATE,
         expectedSeconds: await probeDuration(chosen),
@@ -223,7 +223,8 @@ export default function BpmDetector() {
                 actions={
                   <Button
                     icon={<Sparkles aria-hidden="true" />}
-                    onClick={() => void analyse(sampleFile())}
+                    disabled={busy !== null}
+                    onClick={() => void analyse(sampleFile)}
                   >
                     {s.trySample}
                   </Button>

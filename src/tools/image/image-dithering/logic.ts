@@ -96,47 +96,63 @@ export function orderedSpread(palette: readonly Rgb[]): number {
   return total / palette.length / Math.sqrt(3);
 }
 
-/** Nearest palette entry by squared RGB distance, remembered for every exact colour seen. */
+/**
+ * Nearest palette entry by integer perceptual redmean distance. Small palettes (≤ 4 colours)
+ * scan directly with no table; larger palettes cache answers in a 6-bit-per-channel LUT (256 KB).
+ */
 function nearestIndex(palette: readonly Rgb[]): (r: number, g: number, b: number) => number {
-  const cache = new Int8Array(1 << 24).fill(-1);
-  return (r, g, b) => {
-    const key = (r << 16) | (g << 8) | b;
-    const hit = cache[key] ?? -1;
-    if (hit >= 0) return hit;
+  const len = palette.length;
+  if (len <= 1) return () => 0;
+  const palR = new Int32Array(len);
+  const palG = new Int32Array(len);
+  const palB = new Int32Array(len);
+  for (let i = 0; i < len; i++) {
+    const c = palette[i];
+    palR[i] = c ? c[0] : 0;
+    palG[i] = c ? c[1] : 0;
+    palB[i] = c ? c[2] : 0;
+  }
+
+  const scan = (r: number, g: number, b: number): number => {
     let best = 0;
     let bestDistance = Infinity;
-    for (let i = 0; i < palette.length; i++) {
-      const c = palette[i] ?? [0, 0, 0];
-      const d = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2;
+    for (let i = 0; i < len; i++) {
+      const pr = palR[i]!;
+      const pg = palG[i]!;
+      const pb = palB[i]!;
+      const rmean = (r + pr) >> 1;
+      const dr = r - pr;
+      const dg = g - pg;
+      const db = b - pb;
+      const d = (((512 + rmean) * dr * dr) >> 8) + 4 * dg * dg + (((767 - rmean) * db * db) >> 8);
       if (d < bestDistance) {
         bestDistance = d;
         best = i;
+        if (d === 0) break;
       }
     }
-    cache[key] = best;
+    return best;
+  };
+
+  if (len <= 4) return scan;
+
+  // Zero-initialised 6-bit-per-channel LUT storing `index + 1` (0 means uncached).
+  const cache = len <= 255 ? new Uint8Array(1 << 18) : new Uint16Array(1 << 18);
+  return (r, g, b) => {
+    const r6 = r >> 2;
+    const g6 = g >> 2;
+    const b6 = b >> 2;
+    const key = (r6 << 12) | (g6 << 6) | b6;
+    const hit = cache[key]!;
+    if (hit !== 0) return hit - 1;
+    // Evaluate at the 6-bit cell centre so results are independent of pixel visit order.
+    const best = scan((r6 << 2) | 2, (g6 << 2) | 2, (b6 << 2) | 2);
+    cache[key] = best + 1;
     return best;
   };
 }
 
 const clampByte = (v: number) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
-
-/** [dx, dy, weight] for each error-diffusion method. Atkinson passes on only 6/8 of the error. */
-const KERNELS: Record<'floyd-steinberg' | 'atkinson', [number, number, number][]> = {
-  'floyd-steinberg': [
-    [1, 0, 7 / 16],
-    [-1, 1, 3 / 16],
-    [0, 1, 5 / 16],
-    [1, 1, 1 / 16],
-  ],
-  atkinson: [
-    [1, 0, 1 / 8],
-    [2, 0, 1 / 8],
-    [-1, 1, 1 / 8],
-    [0, 1, 1 / 8],
-    [1, 1, 1 / 8],
-    [0, 2, 1 / 8],
-  ],
-};
 
 /**
  * Reduces every pixel to a palette colour, spreading the difference as `method` says. Alpha is
@@ -183,38 +199,152 @@ export function dither(
     return { width, height, data: out };
   }
 
-  const kernel = KERNELS[method];
-  // Three rolling rows of carried error (this row and the next two), three channels each.
-  const rows = [0, 1, 2].map(() => new Float32Array(width * 3));
+  const lastX = width - 1;
+
+  if (method === 'floyd-steinberg') {
+    // Two rolling rows with serpentine scanning (alternating direction each row) to break up worms.
+    let curr = new Float32Array(width * 3);
+    let next = new Float32Array(width * 3);
+    for (let y = 0; y < height; y++) {
+      const rowBase = y * width;
+      if ((y & 1) === 0) {
+        for (let x = 0; x < width; x++) {
+          const i = (rowBase + x) * 4;
+          const a = data[i + 3] ?? 0;
+          out[i + 3] = a;
+          if (a === 0) continue;
+          const e = x * 3;
+          const r = clampByte((data[i] ?? 0) + curr[e]!);
+          const g = clampByte((data[i + 1] ?? 0) + curr[e + 1]!);
+          const b = clampByte((data[i + 2] ?? 0) + curr[e + 2]!);
+          const c = palette[nearest(r, g, b)] ?? palette[0]!;
+          out[i] = c[0];
+          out[i + 1] = c[1];
+          out[i + 2] = c[2];
+          const er = r - c[0];
+          const eg = g - c[1];
+          const eb = b - c[2];
+          if (x < lastX) {
+            const r1 = e + 3;
+            curr[r1] = curr[r1]! + er * (7 / 16);
+            curr[r1 + 1] = curr[r1 + 1]! + eg * (7 / 16);
+            curr[r1 + 2] = curr[r1 + 2]! + eb * (7 / 16);
+            next[r1] = next[r1]! + er * (1 / 16);
+            next[r1 + 1] = next[r1 + 1]! + eg * (1 / 16);
+            next[r1 + 2] = next[r1 + 2]! + eb * (1 / 16);
+          }
+          if (x > 0) {
+            const l1 = e - 3;
+            next[l1] = next[l1]! + er * (3 / 16);
+            next[l1 + 1] = next[l1 + 1]! + eg * (3 / 16);
+            next[l1 + 2] = next[l1 + 2]! + eb * (3 / 16);
+          }
+          next[e] = next[e]! + er * (5 / 16);
+          next[e + 1] = next[e + 1]! + eg * (5 / 16);
+          next[e + 2] = next[e + 2]! + eb * (5 / 16);
+        }
+      } else {
+        for (let x = lastX; x >= 0; x--) {
+          const i = (rowBase + x) * 4;
+          const a = data[i + 3] ?? 0;
+          out[i + 3] = a;
+          if (a === 0) continue;
+          const e = x * 3;
+          const r = clampByte((data[i] ?? 0) + curr[e]!);
+          const g = clampByte((data[i + 1] ?? 0) + curr[e + 1]!);
+          const b = clampByte((data[i + 2] ?? 0) + curr[e + 2]!);
+          const c = palette[nearest(r, g, b)] ?? palette[0]!;
+          out[i] = c[0];
+          out[i + 1] = c[1];
+          out[i + 2] = c[2];
+          const er = r - c[0];
+          const eg = g - c[1];
+          const eb = b - c[2];
+          if (x > 0) {
+            const l1 = e - 3;
+            curr[l1] = curr[l1]! + er * (7 / 16);
+            curr[l1 + 1] = curr[l1 + 1]! + eg * (7 / 16);
+            curr[l1 + 2] = curr[l1 + 2]! + eb * (7 / 16);
+            next[l1] = next[l1]! + er * (1 / 16);
+            next[l1 + 1] = next[l1 + 1]! + eg * (1 / 16);
+            next[l1 + 2] = next[l1 + 2]! + eb * (1 / 16);
+          }
+          if (x < lastX) {
+            const r1 = e + 3;
+            next[r1] = next[r1]! + er * (3 / 16);
+            next[r1 + 1] = next[r1 + 1]! + eg * (3 / 16);
+            next[r1 + 2] = next[r1 + 2]! + eb * (3 / 16);
+          }
+          next[e] = next[e]! + er * (5 / 16);
+          next[e + 1] = next[e + 1]! + eg * (5 / 16);
+          next[e + 2] = next[e + 2]! + eb * (5 / 16);
+        }
+      }
+      curr.fill(0);
+      const swap = curr;
+      curr = next;
+      next = swap;
+      if (progress && y % every === 0) progress(y / height);
+    }
+    return { width, height, data: out };
+  }
+
+  // Atkinson: passes 6/8 of the error (1/8 to six neighbours across this and the next two rows).
+  let row0 = new Float32Array(width * 3);
+  let row1 = new Float32Array(width * 3);
+  let row2 = new Float32Array(width * 3);
+  const secondLastX = width - 2;
   for (let y = 0; y < height; y++) {
-    const here = rows[y % 3] ?? new Float32Array(0);
+    const rowBase = y * width;
     for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
+      const i = (rowBase + x) * 4;
       const a = data[i + 3] ?? 0;
       out[i + 3] = a;
       if (a === 0) continue;
-      const r = clampByte((data[i] ?? 0) + (here[x * 3] ?? 0));
-      const g = clampByte((data[i + 1] ?? 0) + (here[x * 3 + 1] ?? 0));
-      const b = clampByte((data[i + 2] ?? 0) + (here[x * 3 + 2] ?? 0));
-      const c = palette[nearest(r, g, b)] ?? [0, 0, 0];
+      const e = x * 3;
+      const r = clampByte((data[i] ?? 0) + row0[e]!);
+      const g = clampByte((data[i + 1] ?? 0) + row0[e + 1]!);
+      const b = clampByte((data[i + 2] ?? 0) + row0[e + 2]!);
+      const c = palette[nearest(r, g, b)] ?? palette[0]!;
       out[i] = c[0];
       out[i + 1] = c[1];
       out[i + 2] = c[2];
-      const er = r - c[0];
-      const eg = g - c[1];
-      const eb = b - c[2];
-      for (const [dx, dy, w] of kernel) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || nx >= width || ny >= height) continue;
-        const target = rows[ny % 3];
-        if (!target) continue;
-        target[nx * 3] = (target[nx * 3] ?? 0) + er * w;
-        target[nx * 3 + 1] = (target[nx * 3 + 1] ?? 0) + eg * w;
-        target[nx * 3 + 2] = (target[nx * 3 + 2] ?? 0) + eb * w;
+      const er = (r - c[0]) * 0.125;
+      const eg = (g - c[1]) * 0.125;
+      const eb = (b - c[2]) * 0.125;
+      if (x < lastX) {
+        const r1 = e + 3;
+        row0[r1] = row0[r1]! + er;
+        row0[r1 + 1] = row0[r1 + 1]! + eg;
+        row0[r1 + 2] = row0[r1 + 2]! + eb;
+        row1[r1] = row1[r1]! + er;
+        row1[r1 + 1] = row1[r1 + 1]! + eg;
+        row1[r1 + 2] = row1[r1 + 2]! + eb;
       }
+      if (x < secondLastX) {
+        const r2 = e + 6;
+        row0[r2] = row0[r2]! + er;
+        row0[r2 + 1] = row0[r2 + 1]! + eg;
+        row0[r2 + 2] = row0[r2 + 2]! + eb;
+      }
+      if (x > 0) {
+        const l1 = e - 3;
+        row1[l1] = row1[l1]! + er;
+        row1[l1 + 1] = row1[l1 + 1]! + eg;
+        row1[l1 + 2] = row1[l1 + 2]! + eb;
+      }
+      row1[e] = row1[e]! + er;
+      row1[e + 1] = row1[e + 1]! + eg;
+      row1[e + 2] = row1[e + 2]! + eb;
+      row2[e] = row2[e]! + er;
+      row2[e + 1] = row2[e + 1]! + eg;
+      row2[e + 2] = row2[e + 2]! + eb;
     }
-    here.fill(0);
+    row0.fill(0);
+    const recycled = row0;
+    row0 = row1;
+    row1 = row2;
+    row2 = recycled;
     if (progress && y % every === 0) progress(y / height);
   }
   return { width, height, data: out };

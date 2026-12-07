@@ -83,23 +83,66 @@ function scan(text: string, pattern: RegExp, accept: (value: string, start: numb
 
 const whole = (ok: boolean, value: string) => (ok ? value.length : 0);
 
+function isWordCode(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+const CARD_AT = /\d(?:[ -]?\d){12,18}(?!\w)/y;
+
+function acceptCard(value: string): number {
+  const separators = value.match(/[ -]/g) ?? [];
+  // A card number is written with one kind of separator, if any.
+  if (separators.length > 0 && new Set(separators).size > 1) return 0;
+  // The run may continue past the card ("4111 1111 1111 1111 2024"): try the longest prefix
+  // that ends at a group boundary and passes the checksum.
+  const ends = [value.length];
+  for (let i = value.length - 1; i > 0; i--) if (value[i] === ' ' || value[i] === '-') ends.push(i);
+  for (const end of ends) {
+    const digits = value.slice(0, end).replace(/\D/g, '').length;
+    if (digits >= 13 && luhnValid(value.slice(0, end))) return end;
+  }
+  return 0;
+}
+
 export function findCards(text: string): Match[] {
-  return scan(text, /(?<!\w)\d(?:[ -]?\d){12,18}(?!\w)/g, (value, start) => {
-    if (WORD.test(text[start - 1] ?? '')) return 0;
-    const separators = value.match(/[ -]/g) ?? [];
-    // A card number is written with one kind of separator, if any.
-    if (separators.length > 0 && new Set(separators).size > 1) return 0;
-    // The run may continue past the card ("4111 1111 1111 1111 2024"): try the longest prefix
-    // that ends at a group boundary and passes the checksum.
-    const ends = [value.length];
-    for (let i = value.length - 1; i > 0; i--)
-      if (value[i] === ' ' || value[i] === '-') ends.push(i);
-    for (const end of ends) {
-      const digits = value.slice(0, end).replace(/\D/g, '').length;
-      if (digits >= 13 && luhnValid(value.slice(0, end))) return end;
+  const found: Match[] = [];
+  let prevWord = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 48 && code <= 57 && !prevWord) {
+      let runEnd = i + 1;
+      while (
+        runEnd < text.length &&
+        text.charCodeAt(runEnd) >= 48 &&
+        text.charCodeAt(runEnd) <= 57
+      ) {
+        runEnd++;
+      }
+      if (runEnd - i > 19) {
+        i = runEnd - 1;
+        prevWord = true;
+        continue;
+      }
+      CARD_AT.lastIndex = i;
+      const m = CARD_AT.exec(text);
+      if (m) {
+        const length = acceptCard(m[0]);
+        if (length > 0) {
+          found.push({ start: i, end: i + length, kind: 'card' });
+          i += length - 1;
+          prevWord = true;
+          continue;
+        }
+      }
     }
-    return 0;
-  }).map((m) => ({ ...m, kind: 'card' }));
+    prevWord = isWordCode(code);
+  }
+  return found;
 }
 
 const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
@@ -150,22 +193,53 @@ export function findIps(text: string): Match[] {
   return found;
 }
 
-// The lookbehinds stop a match from starting inside a run of digits, where trying every way of
-// splitting the run into groups would take seconds on a long number.
-const PHONE =
-  /(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d{2,4}(?:[ .-]?\d{2,5}){1,4}(?!\w)/g;
+// Sticky match checked only at non-[\w+] boundaries (no RegExp lookbehind, for Safari < 16.4),
+// with >15-digit runs skipped in linear time before running the group matcher.
+const PHONE_AT = /(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d{2,4}(?:[ .-]?\d{2,5}){1,4}(?!\w)/y;
+
+function isValidPhone(value: string): boolean {
+  const digits = value.replace(/\D/g, '').length;
+  if (digits < 7 || digits > 15) return false;
+  if (!/[+() .-]/.test(value) && digits < 10) return false;
+  // Dates and decimal numbers look like separated digit groups.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) || /^\d{2}[./-]\d{2}[./-]\d{4}$/.test(value)) return false;
+  return !/^\d+\.\d+$/.test(value);
+}
 
 export function findPhones(text: string): Match[] {
-  return scan(text, PHONE, (value, start) => {
-    const before = text[start - 1] ?? '';
-    if (WORD.test(before) || before === '+') return 0;
-    const digits = value.replace(/\D/g, '').length;
-    if (digits < 7 || digits > 15) return 0;
-    if (!/[+() .-]/.test(value) && digits < 10) return 0;
-    // Dates and decimal numbers look like separated digit groups.
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value) || /^\d{2}[./-]\d{2}[./-]\d{4}$/.test(value)) return 0;
-    return whole(!/^\d+\.\d+$/.test(value), value);
-  }).map((m) => ({ ...m, kind: 'phone' }));
+  const found: Match[] = [];
+  let prevBlocked = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const isStartChar = (code >= 48 && code <= 57) || code === 43 || code === 40;
+    if (isStartChar && !prevBlocked) {
+      if (code >= 48 && code <= 57) {
+        let runEnd = i + 1;
+        while (
+          runEnd < text.length &&
+          text.charCodeAt(runEnd) >= 48 &&
+          text.charCodeAt(runEnd) <= 57
+        ) {
+          runEnd++;
+        }
+        if (runEnd - i > 15) {
+          i = runEnd - 1;
+          prevBlocked = true;
+          continue;
+        }
+      }
+      PHONE_AT.lastIndex = i;
+      const m = PHONE_AT.exec(text);
+      if (m && isValidPhone(m[0])) {
+        found.push({ start: i, end: i + m[0].length, kind: 'phone' });
+        i += m[0].length - 1;
+        prevBlocked = true;
+        continue;
+      }
+    }
+    prevBlocked = isWordCode(code) || code === 43;
+  }
+  return found;
 }
 
 function escapeRegExp(text: string): string {

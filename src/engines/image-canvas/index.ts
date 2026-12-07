@@ -47,6 +47,7 @@ export {
   knownEncodeTypes,
   LARGE_CANVAS_PIXELS,
   maxCanvasPixels,
+  prepareSvgBlob,
   releaseCanvas,
   renderToCanvas,
   SMALL_CANVAS_PIXELS,

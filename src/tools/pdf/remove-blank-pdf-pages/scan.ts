@@ -32,28 +32,33 @@ export async function scanPages(pdf: PDFDocumentProxy, options: ScanOptions): Pr
       onPage(pageIndex, total);
       try {
         const page = await pdf.getPage(pageIndex + 1);
-        const shown = page.getViewport({ scale: 1 });
-        const size = renderSize(shown.width, shown.height);
-        canvas.width = size.width;
-        canvas.height = size.height;
-        context.fillStyle = '#ffffff';
-        context.fillRect(0, 0, size.width, size.height);
-        const task = page.render({
-          canvas,
-          canvasContext: context,
-          viewport: page.getViewport({ scale: size.scale }),
-          annotationMode: AnnotationMode.ENABLE,
-        });
-        const stop = () => task.cancel();
-        signal.addEventListener('abort', stop, { once: true });
         try {
-          await task.promise;
+          signal.throwIfAborted();
+          const shown = page.getViewport({ scale: 1 });
+          const size = renderSize(shown.width, shown.height);
+          canvas.width = size.width;
+          canvas.height = size.height;
+          context.fillStyle = '#ffffff';
+          context.fillRect(0, 0, size.width, size.height);
+          const task = page.render({
+            canvas,
+            canvasContext: context,
+            viewport: page.getViewport({ scale: size.scale }),
+            annotationMode: AnnotationMode.ENABLE,
+          });
+          const stop = () => task.cancel();
+          signal.addEventListener('abort', stop, { once: true });
+          try {
+            await task.promise;
+          } finally {
+            signal.removeEventListener('abort', stop);
+          }
+          signal.throwIfAborted();
+          const pixels = context.getImageData(0, 0, size.width, size.height).data;
+          scans.push({ pageIndex, measure: measureInk(pixels, size.width, size.height) });
         } finally {
-          signal.removeEventListener('abort', stop);
+          page.cleanup();
         }
-        const pixels = context.getImageData(0, 0, size.width, size.height).data;
-        scans.push({ pageIndex, measure: measureInk(pixels, size.width, size.height) });
-        page.cleanup();
       } catch (error) {
         if (signal.aborted || isAbortError(error)) throw error;
         scans.push({ pageIndex, failed: true });

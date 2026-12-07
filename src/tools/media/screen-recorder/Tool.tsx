@@ -168,12 +168,12 @@ export default function ScreenRecorder() {
         },
       });
       recorderRef.current = recorder;
+      recorder.start();
       openingRef.current = null;
       setSurface(surfaceText(videoTracks[0]?.getSettings().displaySurface));
       setSound(soundText(screenSound, microphone !== null));
       setWarnings(found);
       setCanPause(recorder.canPause);
-      recorder.start();
       void recorder.done.then((result) => {
         if (recorderRef.current !== recorder) return;
         recorderRef.current = null;
@@ -187,8 +187,8 @@ export default function ScreenRecorder() {
     } catch (caught) {
       // Read before releasing: release aborts the request it finds open.
       const cancelled = signal.aborted || isAbortError(caught);
-      recorderRef.current = null;
       if (openingRef.current === opening) {
+        recorderRef.current = null;
         openingRef.current = null;
         release();
       }

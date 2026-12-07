@@ -106,6 +106,8 @@ export async function signTbs(
   tbs: Uint8Array,
   privateKey: CryptoKey,
 ): Promise<{ algorithm: AlgorithmIdentifier; signature: Uint8Array<ArrayBuffer> }> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new ToolError(s.noWebCrypto);
   const { pkijs, asn1js } = await loadPki();
   const data = Uint8Array.from(tbs);
   const algorithm = privateKey.algorithm as KeyAlgorithm & {
@@ -115,7 +117,7 @@ export async function signTbs(
   if (algorithm.name === 'RSASSA-PKCS1-v1_5') {
     const oid = RSA_SIGNATURES[algorithm.hash?.name ?? ''];
     if (!oid) throw new ToolError(s.unsupportedKey);
-    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, data);
+    const signature = await subtle.sign('RSASSA-PKCS1-v1_5', privateKey, data);
     return {
       algorithm: new pkijs.AlgorithmIdentifier({
         algorithmId: oid,
@@ -127,14 +129,14 @@ export async function signTbs(
   if (algorithm.name === 'ECDSA') {
     const choice = ECDSA_BY_CURVE[algorithm.namedCurve ?? ''];
     if (!choice) throw new ToolError(s.unsupportedKey);
-    const raw = await crypto.subtle.sign({ name: 'ECDSA', hash: choice.hash }, privateKey, data);
+    const raw = await subtle.sign({ name: 'ECDSA', hash: choice.hash }, privateKey, data);
     return {
       algorithm: new pkijs.AlgorithmIdentifier({ algorithmId: choice.oid }),
       signature: new Uint8Array(pkijs.createCMSECDSASignature(raw)),
     };
   }
   if (algorithm.name === 'Ed25519') {
-    const signature = await crypto.subtle.sign('Ed25519', privateKey, data);
+    const signature = await subtle.sign('Ed25519', privateKey, data);
     return {
       algorithm: new pkijs.AlgorithmIdentifier({ algorithmId: ED25519 }),
       signature: new Uint8Array(signature),

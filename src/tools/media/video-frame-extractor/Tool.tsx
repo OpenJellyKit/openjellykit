@@ -115,16 +115,28 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
     };
   }, [file]);
 
+  const size = useMemo(() => (video ? previewSize(video, PREVIEW_WIDTH) : null), [video]);
+  const hasCanvas = Boolean(file && size);
+
+  useEffect(() => {
+    if (!hasCanvas) return;
+    const element = preview.current;
+    return () => releaseCanvas(element);
+  }, [hasCanvas]);
+
   // Draw the frame at the chosen time, shortly after the scrubber stops moving.
   useEffect(() => {
-    if (!video || working) return;
+    if (!video || !size || working) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       video.seek(values.time).then(
         () => {
           const canvas = preview.current;
-          const context = canvas?.getContext('2d');
-          if (cancelled || !canvas || !context) return;
+          if (cancelled || !canvas) return;
+          if (canvas.width !== size.width) canvas.width = size.width;
+          if (canvas.height !== size.height) canvas.height = size.height;
+          const context = canvas.getContext('2d');
+          if (!context) return;
           video.draw(context, 0, 0, canvas.width, canvas.height);
           setPreviewError(null);
         },
@@ -137,7 +149,7 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [video, values.time, working]);
+  }, [video, size, values.time, working]);
 
   const planned = useMemo(() => {
     if (!video) return null;
@@ -250,7 +262,6 @@ function Extractor({ fields, notice }: { fields: typeof allFields; notice: React
     );
   }
 
-  const size = video ? previewSize(video, PREVIEW_WIDTH) : null;
   const last = video ? lastFrameTime(video.duration) : 0;
   const shownTime = formatTimecode(values.time, 3);
 

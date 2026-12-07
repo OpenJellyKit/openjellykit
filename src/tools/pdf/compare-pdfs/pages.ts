@@ -97,6 +97,10 @@ export async function scanPage(
 /** The text of one page, as lines rebuilt from where each string sits. Empty for a scan. */
 export async function pageText(pdf: PDFDocumentProxy, page: number): Promise<string> {
   const proxy = await pdf.getPage(page);
-  const content = await proxy.getTextContent();
-  return comparableText(layoutText(toRuns(content.items)));
+  try {
+    const content = await proxy.getTextContent();
+    return comparableText(layoutText(toRuns(content.items)));
+  } finally {
+    proxy.cleanup();
+  }
 }

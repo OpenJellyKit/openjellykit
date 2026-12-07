@@ -1,5 +1,6 @@
 import { clipFromEncoded, type EncodedClip } from '@/engines/video-transcode';
 import { ToolError } from '@/lib/errors';
+import { releaseCanvas, type CanvasLike } from '@/lib/files';
 import { s } from './strings';
 
 /*
@@ -60,17 +61,22 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function makeCanvas(): { canvas: CanvasImageSource; context: Context } | null {
+function makeCanvas(): { canvas: CanvasLike; context: Context } | null {
   if (typeof OffscreenCanvas === 'function') {
     const canvas = new OffscreenCanvas(WIDTH, HEIGHT);
     const context = canvas.getContext('2d');
     if (context) return { canvas, context };
+    releaseCanvas(canvas);
   }
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const context = canvas.getContext('2d');
-  return context ? { canvas, context } : null;
+  if (!context) {
+    releaseCanvas(canvas);
+    return null;
+  }
+  return { canvas, context };
 }
 
 type Chunk = EncodedClip['chunks'][number];
@@ -97,32 +103,33 @@ async function encode(codec: string, signal?: AbortSignal): Promise<EncodedClip[
   const chunks: Chunk[][] = [[], []];
   let description = '';
   let failed = false;
-  const encoder = new VideoEncoder({
-    output: (chunk, meta) => {
-      const given = meta?.decoderConfig?.description;
-      if (given) {
-        description = toBase64(
-          ArrayBuffer.isView(given)
-            ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength)
-            : new Uint8Array(given),
-        );
-      }
-      const data = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(data);
-      const index = Math.round(chunk.timestamp / step);
-      const clip = index >= firstOfSecond ? 1 : 0;
-      chunks[clip]?.push({
-        key: chunk.type === 'key',
-        // Each clip is a file of its own, so its times start at zero.
-        ts: chunk.timestamp - (clip === 1 ? firstOfSecond * step : 0),
-        data: toBase64(data),
-      });
-    },
-    error: () => {
-      failed = true;
-    },
-  });
+  let encoder: VideoEncoder | null = null;
   try {
+    encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        const given = meta?.decoderConfig?.description;
+        if (given) {
+          description = toBase64(
+            ArrayBuffer.isView(given)
+              ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength)
+              : new Uint8Array(given),
+          );
+        }
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        const index = Math.round(chunk.timestamp / step);
+        const clip = index >= firstOfSecond ? 1 : 0;
+        chunks[clip]?.push({
+          key: chunk.type === 'key',
+          // Each clip is a file of its own, so its times start at zero.
+          ts: chunk.timestamp - (clip === 1 ? firstOfSecond * step : 0),
+          data: toBase64(data),
+        });
+      },
+      error: () => {
+        failed = true;
+      },
+    });
     encoder.configure(config);
     let index = 0;
     for (const [clip, frames] of FRAMES.entries()) {
@@ -150,7 +157,8 @@ async function encode(codec: string, signal?: AbortSignal): Promise<EncodedClip[
     if (signal?.aborted) throw error;
     return null;
   } finally {
-    if (encoder.state !== 'closed') encoder.close();
+    if (encoder && encoder.state !== 'closed') encoder.close();
+    releaseCanvas(surface.canvas);
   }
   // Every frame of each clip, the first a keyframe, in the order shown: an encoder that reorders
   // its frames would need decode times these plain files do not carry.

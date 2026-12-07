@@ -197,12 +197,12 @@ const ADDRESS =
 const QUOTED = [
   /"[^"]{1,500}?"/g,
   /`[^`]{1,500}?`/g,
-  /(?<![\p{L}\p{N}])'[^']{1,500}?'(?![\p{L}\p{N}])/gu,
   /“[^”]{1,500}?”/g,
   /‘[^’]{1,500}?’/g,
   /«[^»]{1,500}?»/g,
   /„[^“”]{1,500}?[“”]/g,
 ];
+const SINGLE_QUOTED = /'[^']{1,500}?'(?![\p{L}\p{N}])/gu;
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const PATH = /(?:\b[A-Za-z]:)?(?:[\\/][^\s\\/'"`<>]+){2,}[\\/]?/g;
 const FILE_NAME = new RegExp(
@@ -225,7 +225,54 @@ const ENGINE_VALUES = [
   /(URL constructor: )(.+)( is not a valid URL)/gs,
   /(Value )(.+)( out of range for )/gs,
 ];
-const NUMBER = /(?<![\p{L}\p{N}])\d(?:[ .,-]?\d){5,}(?![\p{L}\p{N}])/gu;
+const NUMBER = /\d(?:[ .,-]?\d){5,}(?![\p{L}\p{N}])/gu;
+const WORD_CHAR = /^[\p{L}\p{N}]$/u;
+
+/** The full Unicode character immediately before `offset`, handling astral surrogate pairs. */
+function precedingChar(text: string, offset: number): string {
+  if (offset <= 0) return '';
+  const unit = text.charCodeAt(offset - 1);
+  if (unit >= 0xdc00 && unit <= 0xdfff && offset >= 2) {
+    const high = text.charCodeAt(offset - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return text.slice(offset - 2, offset);
+  }
+  return text.charAt(offset - 1);
+}
+
+/**
+ * Replaces matches of `pattern` that are not immediately preceded by a Unicode letter or digit
+ * (matching the semantics of a negative lookbehind on `[\p{L}\p{N}]`, which Safari < 16.4 rejects
+ * at parse time). Rejected matches retry past their blocked prefix so a rejected apostrophe or
+ * word-attached digit cannot swallow a valid match starting further inside it.
+ */
+function replaceNotAfterWord(
+  text: string,
+  pattern: RegExp,
+  replace: (match: string) => string,
+  skipWhile?: (char: string) => boolean,
+): string {
+  pattern.lastIndex = 0;
+  let out = '';
+  let cursor = 0;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    if (match[0].length === 0) {
+      pattern.lastIndex += 1;
+      continue;
+    }
+    if (WORD_CHAR.test(precedingChar(text, match.index))) {
+      let next = match.index + 1;
+      if (skipWhile) {
+        while (next < text.length && skipWhile(text[next]!)) next += 1;
+      }
+      pattern.lastIndex = next;
+      continue;
+    }
+    out += text.slice(cursor, match.index) + replace(match[0]);
+    cursor = match.index + match[0].length;
+    pattern.lastIndex = cursor;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
 
 function scrubAddress(address: string, origin: string): string {
   try {
@@ -261,14 +308,24 @@ export function scrubMessage(message: unknown, origin: string): string {
   for (const quoted of QUOTED) {
     text = text.replace(quoted, (match) => `${match[0]}${REDACTED.text}${match.at(-1)}`);
   }
+  text = replaceNotAfterWord(
+    text,
+    SINGLE_QUOTED,
+    (match) => `${match[0]}${REDACTED.text}${match.at(-1)}`,
+  );
   text = text
     .replace(EMAIL, REDACTED.email)
     .replace(PATH, REDACTED.file)
     .replace(FILE_NAME, REDACTED.file)
     .replace(TOKEN, (token) =>
       token.length >= 32 || (/\d/.test(token) && /[A-Za-z]/.test(token)) ? REDACTED.token : token,
-    )
-    .replace(NUMBER, REDACTED.number);
+    );
+  text = replaceNotAfterWord(
+    text,
+    NUMBER,
+    () => REDACTED.number,
+    (char) => char >= '0' && char <= '9',
+  );
   // Last, so that a value the rules above only partly replaced goes whole.
   for (const engine of ENGINE_VALUES) {
     text = text.replace(

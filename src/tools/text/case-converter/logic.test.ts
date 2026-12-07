@@ -75,6 +75,7 @@ describe('writing styles', () => {
     expect(sentenceCase('ion s\u{326}i maria')).toBe('Ion s\u{326}i maria');
     expect(sentenceCase('row_i is an index, i think')).toBe('Row_i is an index, I think');
     expect(sentenceCase("i'm sure it was i")).toBe("I'm sure it was I");
+    expect(sentenceCase('a 𐐨i b 😀i c')).toBe('A 𐐨i b 😀I c');
   });
 
   it('writes title case with small words lowered except at the edges', () => {

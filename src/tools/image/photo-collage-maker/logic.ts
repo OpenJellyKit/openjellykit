@@ -159,62 +159,105 @@ export function autoColumns(count: number, area: Size, photoRatio: number): numb
   return best;
 }
 
-/**
- * Splits ratios, in order, into `rows` runs whose sums are as even as possible (least squares,
- * by dynamic programming). Returns the index where each row starts.
- */
-export function partitionRows(ratios: readonly number[], rows: number): number[] {
-  const n = ratios.length;
-  const total = ratios.reduce((sum, ratio) => sum + ratio, 0);
-  const target = total / rows;
-  const prefix = [0];
-  for (const ratio of ratios) prefix.push((prefix[prefix.length - 1] ?? 0) + ratio);
-  const sum = (from: number, to: number) => (prefix[to] ?? 0) - (prefix[from] ?? 0);
-  // cost[r][i]: best cost of putting the first i photos into r rows.
-  const cost: number[][] = [];
-  const cut: number[][] = [];
-  for (let r = 0; r <= rows; r++) {
-    cost.push(new Array<number>(n + 1).fill(Infinity));
-    cut.push(new Array<number>(n + 1).fill(0));
+type PartitionBuffers = {
+  cost: Float64Array;
+  cut: Int32Array;
+};
+
+function ensureBuffers(
+  buffers: PartitionBuffers | undefined,
+  rows: number,
+  stride: number,
+): PartitionBuffers {
+  const needed = (rows + 1) * stride;
+  if (buffers && buffers.cost.length >= needed && buffers.cut.length >= needed) {
+    return buffers;
   }
-  cost[0]![0] = 0;
+  return { cost: new Float64Array(needed), cut: new Int32Array(needed) };
+}
+
+function buildPrefix(ratios: readonly number[]): Float64Array {
+  const prefix = new Float64Array(ratios.length + 1);
+  for (let i = 0; i < ratios.length; i++) {
+    prefix[i + 1] = prefix[i]! + (ratios[i] ?? 0);
+  }
+  return prefix;
+}
+
+function partitionRowsFromPrefix(
+  prefix: Float64Array,
+  n: number,
+  rows: number,
+  buffers?: PartitionBuffers,
+): number[] {
+  const target = prefix[n]! / rows;
+  const stride = n + 1;
+  const { cost, cut } = ensureBuffers(buffers, rows, stride);
+  cost.fill(Infinity, 0, (rows + 1) * stride);
+  cost[0] = 0;
   for (let r = 1; r <= rows; r++) {
-    for (let i = r; i <= n - (rows - r); i++) {
+    const rowOffset = r * stride;
+    const prevOffset = (r - 1) * stride;
+    const maxI = n - (rows - r);
+    for (let i = r; i <= maxI; i++) {
+      const pi = prefix[i]!;
+      let bestCost = Infinity;
+      let bestCut = r - 1;
       for (let j = r - 1; j < i; j++) {
-        const previous = cost[r - 1]![j] ?? Infinity;
+        const previous = cost[prevOffset + j]!;
         if (previous === Infinity) continue;
-        const candidate = previous + (sum(j, i) - target) ** 2;
-        if (candidate < cost[r]![i]!) {
-          cost[r]![i] = candidate;
-          cut[r]![i] = j;
+        const diff = pi - prefix[j]! - target;
+        const candidate = previous + diff * diff;
+        if (candidate < bestCost) {
+          bestCost = candidate;
+          bestCut = j;
         }
       }
+      cost[rowOffset + i] = bestCost;
+      cut[rowOffset + i] = bestCut;
     }
   }
   const starts: number[] = [];
   let end = n;
   for (let r = rows; r >= 1; r--) {
-    const start = cut[r]![end] ?? 0;
-    starts.unshift(start);
+    const start = cut[r * stride + end] ?? 0;
+    starts.push(start);
     end = start;
   }
+  starts.reverse();
   return starts;
 }
 
-function mosaicFor(sizes: readonly Size[], rows: number, options: PlanOptions) {
+/**
+ * Splits ratios, in order, into `rows` runs whose sums are as even as possible (least squares,
+ * by dynamic programming). Returns the index where each row starts.
+ */
+export function partitionRows(ratios: readonly number[], rows: number): number[] {
+  const prefix = buildPrefix(ratios);
+  return partitionRowsFromPrefix(prefix, ratios.length, rows);
+}
+
+function mosaicFor(
+  sizes: readonly Size[],
+  ratios: readonly number[],
+  prefix: Float64Array,
+  rows: number,
+  options: PlanOptions,
+  buffers: PartitionBuffers,
+) {
   const width = options.width;
   const inner = width - 2 * options.margin;
-  const ratios = sizes.map((size) => size.width / size.height);
-  const starts = partitionRows(ratios, rows);
+  const starts = partitionRowsFromPrefix(prefix, sizes.length, rows, buffers);
   const placements: Placement[] = [];
   let y = options.margin;
   let crowded = false;
-  starts.forEach((start, row) => {
+  const border = options.border;
+  for (let row = 0; row < starts.length; row++) {
+    const start = starts[row]!;
     const end = starts[row + 1] ?? sizes.length;
-    const share = ratios.slice(start, end).reduce((sum, ratio) => sum + ratio, 0);
+    const share = prefix[end]! - prefix[start]!;
     // The border wraps each photo, so it comes out of the row's width before the photos share it:
     // otherwise the inset photo loses its proportions and gets cropped.
-    const border = options.border;
     const usable = inner - options.spacing * (end - start - 1) - 2 * border * (end - start);
     const photoHeight = usable / share;
     const height = photoHeight + 2 * border;
@@ -222,31 +265,77 @@ function mosaicFor(sizes: readonly Size[], rows: number, options: PlanOptions) {
     let x = options.margin;
     for (let i = start; i < end; i++) {
       const frame = { x, y, width: photoHeight * (ratios[i] ?? 1) + 2 * border, height };
-      placements.push(placeInCell(sizes[i]!, frame, 'cover', options.border));
+      placements.push(placeInCell(sizes[i]!, frame, 'cover', border));
       x += frame.width + options.spacing;
     }
     y += height + options.spacing;
-  });
+  }
   const height = Math.round(y - options.spacing + options.margin);
   return { width, height, placements, crowded };
 }
 
 /** Justified rows, with the row count whose overall shape is closest to the chosen one. */
 function planMosaic(sizes: readonly Size[], options: PlanOptions): CollagePlan {
+  const n = sizes.length;
   const target = shapeRatio(options.shape);
+  const ratios = sizes.map((size) => size.width / size.height);
+  const prefix = buildPrefix(ratios);
+  const totalAspect = prefix[n]!;
+  const stride = n + 1;
+
+  // Small inputs check every row count 1..n; larger inputs search a window around the ideal count.
+  let lo = 1;
+  let hi = n;
+  if (n > 12) {
+    const ideal = Math.min(n, Math.max(1, Math.round(Math.sqrt(totalAspect / target))));
+    const radius = Math.max(4, Math.ceil(ideal * 0.4));
+    lo = Math.max(1, ideal - radius);
+    hi = Math.min(n, ideal + radius);
+  }
+
+  let buffers = ensureBuffers(undefined, hi, stride);
   let best: ReturnType<typeof mosaicFor> | null = null;
   let bestError = Infinity;
-  for (let rows = 1; rows <= sizes.length; rows++) {
-    const plan = mosaicFor(sizes, rows, options);
-    if (plan.crowded || plan.height <= 0) continue;
+  let bestRows = 0;
+
+  const evaluate = (rows: number): number => {
+    buffers = ensureBuffers(buffers, rows, stride);
+    const plan = mosaicFor(sizes, ratios, prefix, rows, options, buffers);
+    if (plan.crowded || plan.height <= 0) return Infinity;
     const error = Math.abs(Math.log(plan.width / plan.height / target));
     if (error < bestError) {
       best = plan;
       bestError = error;
+      bestRows = rows;
+    }
+    return error;
+  };
+
+  for (let rows = lo; rows <= hi; rows++) {
+    evaluate(rows);
+  }
+
+  if (n > 12) {
+    if (!best) {
+      // Heavy spacing or borders crowded the window; expand upward until a valid layout fits.
+      for (let rows = hi + 1; rows <= n; rows++) {
+        const error = evaluate(rows);
+        if (best && error > bestError) break;
+      }
+    } else if (bestRows === lo && lo > 1) {
+      for (let rows = lo - 1; rows >= 1; rows--) {
+        if (evaluate(rows) > bestError) break;
+      }
+    } else if (bestRows === hi && hi < n) {
+      for (let rows = hi + 1; rows <= n; rows++) {
+        if (evaluate(rows) > bestError) break;
+      }
     }
   }
-  if (!best) throw new ToolError(s.tooCrowded(sizes.length));
-  return { width: best.width, height: best.height, placements: best.placements };
+
+  if (!best) throw new ToolError(s.tooCrowded(n));
+  const chosen: ReturnType<typeof mosaicFor> = best;
+  return { width: chosen.width, height: chosen.height, placements: chosen.placements };
 }
 
 function columnsFor(options: PlanOptions, count: number, area: Size, sizes: readonly Size[]) {

@@ -12,14 +12,15 @@ let cached: { key: string; delimiter: Options['delimiter']; book: Book } | null 
 
 async function load(
   key: string,
-  bytes: Uint8Array,
+  bytes: Uint8Array | null,
   name: string,
   delimiter: Options['delimiter'],
-): Promise<Book> {
+): Promise<Book | null> {
   if (cached && cached.key === key) {
     // The delimiter only changes how text files are read.
     if (cached.book.delimiter === undefined || cached.delimiter === delimiter) return cached.book;
   }
+  if (!bytes) return null;
   cached = null;
   const book = await readBook(bytes, name, delimiter);
   cached = { key, delimiter, book };
@@ -33,17 +34,20 @@ const api = {
     name: string,
     delimiter: Options['delimiter'],
   ): Promise<BookSummary> {
-    return summarizeBook(await load(key, bytes, name, delimiter));
+    const book = await load(key, bytes, name, delimiter);
+    if (!book) throw new Error('unreachable');
+    return summarizeBook(book);
   },
 
   async convert(
     key: string,
-    bytes: Uint8Array,
+    bytes: Uint8Array | null,
     name: string,
     options: Options,
     onProgress?: (fraction: number) => void,
-  ): Promise<Converted> {
+  ): Promise<Converted | null> {
     const book = await load(key, bytes, name, options.delimiter);
+    if (!book) return null;
     const result = await convertBook(book, name, options, {
       loadFont: (file) => loadVendorFont(file),
       onProgress,

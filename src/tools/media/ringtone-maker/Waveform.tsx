@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { Peaks } from '@/engines/audio-analysis';
 import { cx } from '@/lib/cx';
+import { releaseCanvas } from '@/lib/files';
 import { formatDuration } from '@/lib/format';
 import { code } from '@/lib/strings';
 import {
@@ -126,6 +127,11 @@ export function Waveform({
   const bars = size ? Math.max(1, Math.floor((size.width + GAP) / (BAR + GAP))) : 0;
   const levels = useMemo(() => (peaks && bars > 0 ? barLevels(peaks, bars) : null), [peaks, bars]);
   const { start, end } = selection;
+
+  useEffect(() => {
+    const element = canvasRef.current;
+    return () => releaseCanvas(element);
+  }, []);
 
   // The waveform is redrawn with the selection: its bars change color, and the fades shape them.
   useEffect(() => {

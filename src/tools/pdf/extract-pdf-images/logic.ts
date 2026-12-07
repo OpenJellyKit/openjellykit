@@ -71,9 +71,9 @@ export function isTiny(width: number, height: number): boolean {
   return width < MIN_SIDE || height < MIN_SIDE;
 }
 
-/** Whether every browser can hold the image on a canvas. */
-export function fitsCanvas(width: number, height: number): boolean {
-  return width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_AREA;
+/** Whether this browser can hold the image on a canvas. */
+export function fitsCanvas(width: number, height: number, maxArea = MAX_AREA): boolean {
+  return width <= MAX_SIDE && height <= MAX_SIDE && width * height <= maxArea;
 }
 
 /** pdf.js pixel data to RGBA, as a canvas wants it. 1-bit rows are padded to whole bytes; a set bit is white. */

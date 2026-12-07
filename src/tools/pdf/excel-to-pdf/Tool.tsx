@@ -163,26 +163,34 @@ export default function ExcelToPdf() {
     const startedWith = inputs;
     setJob({ state: 'running', progress: null, label: s.layingOut });
     try {
-      const result = await worker.run(
-        (api) =>
-          api.convert(
-            chosen.key,
-            chosen.bytes,
-            chosen.file.name,
-            values,
-            // Progress can arrive after the result in some browsers: only a running job takes it.
-            workerCallback((fraction: number) => {
-              if (controller.current !== abort || abort.signal.aborted || !mounted.current) return;
-              setJob((now) =>
-                now.state === 'running'
-                  ? { state: 'running', progress: fraction, label: s.layingOut }
-                  : now,
-              );
-            }),
-          ),
-        abort.signal,
-      );
-      if (abort.signal.aborted || !mounted.current) return;
+      const runConvert = (bytes: Uint8Array | null) =>
+        worker.run(
+          (api) =>
+            api.convert(
+              chosen.key,
+              bytes,
+              chosen.file.name,
+              values,
+              // Progress can arrive after the result in some browsers: only a running job takes it.
+              workerCallback((fraction: number) => {
+                if (controller.current !== abort || abort.signal.aborted || !mounted.current) {
+                  return;
+                }
+                setJob((now) =>
+                  now.state === 'running'
+                    ? { state: 'running', progress: fraction, label: s.layingOut }
+                    : now,
+                );
+              }),
+            ),
+          abort.signal,
+        );
+      let result = await runConvert(null);
+      if (!result) {
+        if (abort.signal.aborted || !mounted.current) return;
+        result = await runConvert(chosen.bytes);
+      }
+      if (!result || abort.signal.aborted || !mounted.current) return;
       setJob({
         state: 'done',
         built: {

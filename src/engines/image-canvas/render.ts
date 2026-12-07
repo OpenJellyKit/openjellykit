@@ -21,8 +21,62 @@ import { s } from './strings';
 
 export { LARGE_CANVAS_PIXELS, maxCanvasPixels, releaseCanvas, SMALL_CANVAS_PIXELS };
 
+function attributeNumber(value: number): string {
+  return String(Math.round(value * 10_000) / 10_000);
+}
+
+/**
+ * Normalises an SVG blob so every browser (notably Firefox, which reports `naturalWidth === 0`
+ * for viewBox-only `<svg>` roots and rejects SVGs without an `image/svg+xml` MIME type) can draw
+ * it through an `<img>` element with explicit pixel `width`, `height`, and `xmlns`.
+ */
+export async function prepareSvgBlob(
+  blob: Blob,
+  target?: { width: number; height: number },
+): Promise<Blob> {
+  const text = await blob.text();
+  try {
+    const {
+      attributeOf,
+      intrinsicSize,
+      isSvgRoot,
+      needsNamespace,
+      parseLength,
+      parseViewBox,
+      readRootTag,
+      setRootAttributes,
+      SVG_NAMESPACE,
+    } = await import('@/engines/svg-document');
+    const root = readRootTag(text);
+    if (!isSvgRoot(root)) return new Blob([text], { type: 'image/svg+xml' });
+    const intrinsic = intrinsicSize(root);
+    const hasWidth = parseLength(attributeOf(root, 'width')) !== null;
+    const hasHeight = parseLength(attributeOf(root, 'height')) !== null;
+    const changes: Record<string, string> = {};
+    if (target) {
+      changes.width = String(Math.max(1, Math.round(target.width)));
+      changes.height = String(Math.max(1, Math.round(target.height)));
+      if (!parseViewBox(attributeOf(root, 'viewBox'))) {
+        changes.viewBox = `0 0 ${attributeNumber(intrinsic.width)} ${attributeNumber(intrinsic.height)}`;
+      }
+    } else if (!hasWidth || !hasHeight) {
+      changes.width = String(Math.max(1, Math.round(intrinsic.width)));
+      changes.height = String(Math.max(1, Math.round(intrinsic.height)));
+      if (!parseViewBox(attributeOf(root, 'viewBox'))) {
+        changes.viewBox = `0 0 ${attributeNumber(intrinsic.width)} ${attributeNumber(intrinsic.height)}`;
+      }
+    }
+    if (needsNamespace(root)) changes.xmlns = SVG_NAMESPACE;
+    const markup = Object.keys(changes).length > 0 ? setRootAttributes(text, root, changes) : text;
+    return new Blob([markup], { type: 'image/svg+xml' });
+  } catch {
+    return new Blob([text], { type: 'image/svg+xml' });
+  }
+}
+
 async function viaElement(blob: Blob): Promise<ImageBitmap> {
-  const url = URL.createObjectURL(blob);
+  const source = blob.type === 'image/svg+xml' ? await prepareSvgBlob(blob) : blob;
+  const url = URL.createObjectURL(source);
   try {
     const image = new Image();
     image.src = url;

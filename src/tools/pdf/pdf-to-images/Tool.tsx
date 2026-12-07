@@ -1,6 +1,6 @@
 'use client';
 
-import { ToolError } from '@/lib/errors';
+import { abortError, ToolError } from '@/lib/errors';
 import { canvasToBlob, maxCanvasPixels, readBytes, releaseCanvas } from '@/lib/files';
 import { openPdf } from '@/lib/vendor/pdfjs';
 import { FileConverterShell } from '@/shells';
@@ -45,7 +45,19 @@ export default function PdfToImages() {
               // PDF pages have no background of their own; paper is white.
               context.fillStyle = '#ffffff';
               context.fillRect(0, 0, canvas.width, canvas.height);
-              await page.render({ canvas, canvasContext: context, viewport }).promise;
+              signal.throwIfAborted();
+              const task = page.render({ canvas, canvasContext: context, viewport });
+              const stop = () => task.cancel();
+              signal.addEventListener('abort', stop, { once: true });
+              try {
+                await task.promise;
+              } catch (error) {
+                if (signal.aborted) throw abortError();
+                throw error;
+              } finally {
+                signal.removeEventListener('abort', stop);
+              }
+              signal.throwIfAborted();
 
               const format = FORMATS[options.format];
               outputs.push({

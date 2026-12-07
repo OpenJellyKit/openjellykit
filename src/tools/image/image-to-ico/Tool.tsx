@@ -4,6 +4,7 @@ import {
   decodeImage,
   encodeCanvas,
   oneAtATime,
+  prepareSvgBlob,
   releaseCanvas,
   type Size,
 } from '@/engines/image-canvas';
@@ -32,8 +33,10 @@ const describe = oneAtATime(async (file: File) => {
 /** An SVG drawn from its element is rasterised at each icon size, so small icons stay sharp. */
 async function svgElement(file: File): Promise<HTMLImageElement | null> {
   if (typeof Image === 'undefined') return null;
-  const url = URL.createObjectURL(file);
+  let url: string | null = null;
   try {
+    const blob = await prepareSvgBlob(file);
+    url = URL.createObjectURL(blob);
     const image = new Image();
     image.src = url;
     await image.decode();
@@ -41,7 +44,7 @@ async function svgElement(file: File): Promise<HTMLImageElement | null> {
   } catch {
     return null;
   } finally {
-    URL.revokeObjectURL(url);
+    if (url) URL.revokeObjectURL(url);
   }
 }
 

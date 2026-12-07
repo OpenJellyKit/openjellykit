@@ -177,7 +177,7 @@ export async function canvasToBlob(
   } else {
     blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
   }
-  if (!blob) throw new ToolError(s.encodeFailed);
+  if (!blob || blob.size === 0) throw new ToolError(s.encodeFailed);
   // Browsers silently fall back to PNG for formats they cannot encode.
   if (blob.type && blob.type !== type) {
     throw new ToolError(s.formatUnsupported(type.replace('image/', '').toUpperCase()));

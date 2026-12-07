@@ -1,5 +1,5 @@
 import data from 'unicode-emoji-json/data-by-emoji.json';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { singular } from '@/lib/search';
 import {
   bare,
@@ -256,6 +256,20 @@ describe('searchEmoji', () => {
     expect(names(searchEmoji(catalog, '👋🏽 🐱'))).toEqual(['waving hand', 'cat face']);
     expect(names(searchEmoji(catalog, '❤'))).toEqual(['red heart']);
     expect(names(searchEmoji(catalog, '#️⃣'))).toEqual(['keycap #']);
+  });
+
+  it('still finds pasted emoji sequences when Intl.Segmenter is unavailable', () => {
+    vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined });
+    try {
+      expect(names(searchEmoji(catalog, '😀'))).toEqual(['grinning face']);
+      expect(names(searchEmoji(catalog, '👋🏽 🐱'))).toEqual(['waving hand', 'cat face']);
+      expect(names(searchEmoji(catalog, '❤'))).toEqual(['red heart']);
+      expect(names(searchEmoji(catalog, '#️⃣'))).toEqual(['keycap #']);
+      expect(names(searchEmoji(catalog, '👩‍💻'))).toEqual(['woman technologist']);
+      expect(names(searchEmoji(catalog, '🇫🇷'))).toEqual(['flag France']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('returns nothing for empty, blank, punctuation or unknown words', () => {

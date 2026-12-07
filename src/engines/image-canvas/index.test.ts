@@ -15,6 +15,7 @@ import {
   oneAtATime,
   planRender,
   preferredEncodeType,
+  prepareSvgBlob,
   rotatedSize,
   sniffImageType,
 } from './index';
@@ -1001,5 +1002,41 @@ describe('decodeImage browser orientation fallback', () => {
     expect(second.bitmap).toBe(bitmap);
     expect(createBitmap).toHaveBeenCalledTimes(3);
     expect(createBitmap).toHaveBeenNthCalledWith(3, png);
+  });
+});
+
+describe('prepareSvgBlob', () => {
+  it('adds pixel width, height, xmlns and image/svg+xml MIME type to a viewBox-only SVG', async () => {
+    const raw = new Blob(['<svg viewBox="0 0 24 32"><rect width="24" height="32"/></svg>']);
+    const prepared = await prepareSvgBlob(raw);
+    expect(prepared.type).toBe('image/svg+xml');
+    const text = await prepared.text();
+    expect(text).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(text).toContain('width="24"');
+    expect(text).toContain('height="32"');
+  });
+
+  it('replaces percentage dimensions using the viewBox so Firefox can rasterise it', async () => {
+    const raw = new Blob([
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 64 48"><circle cx="32" cy="24" r="20"/></svg>',
+    ]);
+    const prepared = await prepareSvgBlob(raw);
+    expect(prepared.type).toBe('image/svg+xml');
+    const text = await prepared.text();
+    expect(text).toContain('width="64"');
+    expect(text).toContain('height="48"');
+  });
+
+  it('applies an explicit target size and adds a viewBox when the source had only width/height', async () => {
+    const raw = new Blob(['<svg width="20" height="10"><rect width="20" height="10"/></svg>'], {
+      type: 'image/svg+xml',
+    });
+    const prepared = await prepareSvgBlob(raw, { width: 512, height: 256 });
+    expect(prepared.type).toBe('image/svg+xml');
+    const text = await prepared.text();
+    expect(text).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(text).toContain('viewBox="0 0 20 10"');
+    expect(text).toContain('width="512"');
+    expect(text).toContain('height="256"');
   });
 });

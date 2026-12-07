@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   decodeImage,
   encodeCanvas,
+  prepareSvgBlob,
   renderToCanvas,
   type DecodedImage,
 } from '@/engines/image-canvas';
@@ -204,16 +205,17 @@ async function drawableLogo(file: File, decoded: DecodedImage): Promise<ImageBit
   const longest = Math.max(decoded.width, decoded.height);
   if (decoded.format !== 'svg' || longest >= VECTOR_SIDE) return decoded.bitmap;
   // A vector drawn from an <img> is rasterised at the size it is drawn, not its own size.
-  const url = URL.createObjectURL(new Blob([file], { type: 'image/svg+xml' }));
+  const scale = VECTOR_SIDE / longest;
+  const width = Math.max(1, Math.round(decoded.width * scale));
+  const height = Math.max(1, Math.round(decoded.height * scale));
+  let url: string | null = null;
   try {
+    const blob = await prepareSvgBlob(file, { width, height });
+    url = URL.createObjectURL(blob);
     const image = new Image();
     image.src = url;
     await image.decode();
-    const scale = VECTOR_SIDE / longest;
-    const canvas = renderToCanvas(image, {
-      width: Math.max(1, Math.round(decoded.width * scale)),
-      height: Math.max(1, Math.round(decoded.height * scale)),
-    });
+    const canvas = renderToCanvas(image, { width, height });
     try {
       const bitmap = await createImageBitmap(canvas);
       decoded.close();
@@ -224,7 +226,7 @@ async function drawableLogo(file: File, decoded: DecodedImage): Promise<ImageBit
   } catch {
     return decoded.bitmap;
   } finally {
-    URL.revokeObjectURL(url);
+    if (url) URL.revokeObjectURL(url);
   }
 }
 

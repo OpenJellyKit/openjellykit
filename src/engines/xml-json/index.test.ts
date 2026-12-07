@@ -263,6 +263,15 @@ describe('jsonToXml', () => {
     expect(jsonToXml({ r: 'tab\tnew\nline 😀' }, toXml).replacedCharacters).toBe(0);
   });
 
+  it('replaces lone surrogates and noncharacters without touching valid surrogate pairs', () => {
+    const input = 'hi \uD800 mid \uDC00 rev \uDC00\uD800 adj \uD800😀\uDC00 end \uFFFE\uFFFF 🚀';
+    const result = jsonToXml({ r: input }, toXml);
+    expect(result.xml).toBe(
+      '<r>hi \uFFFD mid \uFFFD rev \uFFFD\uFFFD adj \uFFFD😀\uFFFD end \uFFFD\uFFFD 🚀</r>\n',
+    );
+    expect(result.replacedCharacters).toBe(8);
+  });
+
   it('indents with tabs, four spaces or not at all, with an optional declaration', () => {
     const value = { r: { a: 1 } };
     expect(xml(value, { indent: '\t' })).toBe('<r>\n\t<a>1</a>\n</r>\n');

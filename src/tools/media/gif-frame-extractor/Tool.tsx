@@ -3,7 +3,7 @@
 import { readGif } from '@/engines/gif-decode';
 import { encodeCanvas, oneAtATime, releaseCanvas } from '@/engines/image-canvas';
 import { context2d, createCanvas, readBytes, type OutputFile } from '@/lib/files';
-import { createWorkerClient, workerCallback } from '@/lib/worker';
+import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
 import { FileConverterShell } from '@/shells';
 import type { DecodedFrame, FramesWorkerApi } from './frames.worker';
 import {
@@ -68,7 +68,7 @@ export default function GifFrameExtractor() {
         await worker.run(
           (api) =>
             api.extract(
-              bytes,
+              transfer(bytes, [bytes.buffer as ArrayBuffer]),
               range,
               raw,
               workerCallback(async (frame: DecodedFrame) => {

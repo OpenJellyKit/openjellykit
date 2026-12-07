@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isAbortError } from '@/lib/errors';
 import { formatNumber } from '@/lib/format';
 import { code } from '@/lib/strings';
-import { createWorkerClient } from '@/lib/worker';
+import { createWorkerClient, transfer } from '@/lib/worker';
 import {
   Button,
   CopyButton,
@@ -57,7 +57,10 @@ export default function OdtViewer() {
     try {
       const bytes = await source.read();
       current.signal.throwIfAborted();
-      const document = await worker.run((api) => api.readOdt(bytes), current.signal);
+      const document = await worker.run(
+        (api) => api.readOdt(transfer(bytes, [bytes.buffer as ArrayBuffer])),
+        current.signal,
+      );
       if (!current.signal.aborted) setView({ status: 'ready', name: source.name, document });
     } catch (error) {
       if (current.signal.aborted || isAbortError(error)) return;

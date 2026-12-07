@@ -7,8 +7,8 @@ import { formatBytes } from '@/lib/format';
 import { bytesToBlob, canvasToBlob, readBytes, releaseCanvas } from '@/lib/files';
 import type { Readout as ReadoutData } from '@/lib/readout';
 import { code } from '@/lib/strings';
-import { openPdf, type PDFPageProxy } from '@/lib/vendor/pdfjs';
-import { createOcrWorker, type OcrWorker } from '@/lib/vendor/tesseract';
+import type { PDFPageProxy } from '@/lib/vendor/pdfjs';
+import type { OcrWorker } from '@/lib/vendor/tesseract';
 import { createWorkerClient, transfer } from '@/lib/worker';
 import {
   Button,
@@ -94,12 +94,16 @@ let listener: (fraction: number, label: string) => void = () => undefined;
 
 function startEngine(): Promise<OcrWorker> {
   if (engine) return engine;
-  const pending = createOcrWorker({
-    onProgress: (fraction, label) => listener(fraction, label),
-  }).catch((error: unknown) => {
-    if (engine === pending) engine = null;
-    throw error;
-  });
+  const pending = import('@/lib/vendor/tesseract')
+    .then(({ createOcrWorker }) =>
+      createOcrWorker({
+        onProgress: (fraction, label) => listener(fraction, label),
+      }),
+    )
+    .catch((error: unknown) => {
+      if (engine === pending) engine = null;
+      throw error;
+    });
   engine = pending;
   return pending;
 }
@@ -202,6 +206,8 @@ async function makeSearchable(
   checkPageCount(pageCount);
 
   report({ fraction: null, label: s.loadingPdfEngine });
+  const { openPdf } = await import('@/lib/vendor/pdfjs');
+  signal.throwIfAborted();
   const pdf = await openPdf(forReading);
   try {
     signal.throwIfAborted();

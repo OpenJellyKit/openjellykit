@@ -227,6 +227,47 @@ function scoreWord(
   return 0;
 }
 
+function graphemeSegments(text: string): Iterable<string> {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(segmenter.segment(text), ({ segment }) => segment);
+  }
+  const points = Array.from(text);
+  const segments: string[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    let cluster = points[i]!;
+    const cp = cluster.codePointAt(0)!;
+    // Pair two regional indicator symbols into one flag.
+    if (cp >= 0x1f1e6 && cp <= 0x1f1ff && i + 1 < points.length) {
+      const next = points[i + 1]!.codePointAt(0)!;
+      if (next >= 0x1f1e6 && next <= 0x1f1ff) {
+        cluster += points[i + 1]!;
+        i += 1;
+      }
+    }
+    while (i + 1 < points.length) {
+      const next = points[i + 1]!;
+      const nextCp = next.codePointAt(0)!;
+      if (
+        next === VS16 ||
+        nextCp === 0x20e3 ||
+        (nextCp >= 0x1f3fb && nextCp <= 0x1f3ff) ||
+        (nextCp >= 0xe0020 && nextCp <= 0xe007f)
+      ) {
+        cluster += next;
+        i += 1;
+      } else if (next === ZWJ && i + 2 < points.length) {
+        cluster += next + points[i + 2]!;
+        i += 2;
+      } else {
+        break;
+      }
+    }
+    segments.push(cluster);
+  }
+  return segments;
+}
+
 /**
  * Finds emoji by what someone types: words of the name in any case, singular or plural, whole or
  * the start of a word (or, from three letters, any part of one); a code point (`1F600`,
@@ -248,8 +289,7 @@ export function searchEmoji(catalog: Catalog, query: string): Emoji[] {
 
   if (PICTOGRAPH.test(text)) {
     const found = new Set<Emoji>();
-    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-    for (const { segment } of segmenter.segment(text)) {
+    for (const segment of graphemeSegments(text)) {
       const emoji = catalog.byBare.get(bare(segment));
       if (emoji) found.add(emoji);
     }

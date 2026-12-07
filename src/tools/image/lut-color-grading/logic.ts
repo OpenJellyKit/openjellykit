@@ -266,6 +266,9 @@ export function channelTables(lut: Lut): [Float32Array, Float32Array, Float32Arr
   return tables;
 }
 
+/** Metadata returned to the UI while the float tables stay cached in the worker. */
+export type LutMeta = Pick<Lut, 'title' | 'size1d' | 'size3d'>;
+
 /**
  * Grades pixels in place through a LUT, by trilinear interpolation between the eight nearest
  * table points, mixed with the original by `intensity` (0 to 100). Alpha is kept.
@@ -281,57 +284,144 @@ export function applyLut(
   if (k === 0) return pixels;
   const [tr, tg, tb] = channelTables(lut);
   const table = lut.table3d;
-  const n = lut.size3d;
-  const n2 = n * n;
   const every = Math.max(1, Math.floor(height / 100));
-  const out: Triple = [0, 0, 0];
+
+  if (!table) {
+    const mapR = new Uint8Array(256);
+    const mapG = new Uint8Array(256);
+    const mapB = new Uint8Array(256);
+    for (let v = 0; v < 256; v++) {
+      mapR[v] = Math.round(v + (clamp01(tr[v]!) * 255 - v) * k);
+      mapG[v] = Math.round(v + (clamp01(tg[v]!) * 255 - v) * k);
+      mapB[v] = Math.round(v + (clamp01(tb[v]!) * 255 - v) * k);
+    }
+    for (let y = 0; y < height; y++) {
+      if (progress && y % every === 0) progress(y / height);
+      for (let x = 0, i = y * width * 4; x < width; x++, i += 4) {
+        data[i] = mapR[data[i]!]!;
+        data[i + 1] = mapG[data[i + 1]!]!;
+        data[i + 2] = mapB[data[i + 2]!]!;
+      }
+    }
+    progress?.(1);
+    return pixels;
+  }
+
+  const n = lut.size3d;
+  const last = n - 1;
+  const strideG = n * 3;
+  const strideB = n * n * 3;
+
+  // Precompute strided lower/upper indices and fractional weights for every 8-bit input per channel.
+  const rIdx0 = new Int32Array(256);
+  const rIdx1 = new Int32Array(256);
+  const rFrac = new Float32Array(256);
+  const gIdx0 = new Int32Array(256);
+  const gIdx1 = new Int32Array(256);
+  const gFrac = new Float32Array(256);
+  const bIdx0 = new Int32Array(256);
+  const bIdx1 = new Int32Array(256);
+  const bFrac = new Float32Array(256);
+
+  for (let v = 0; v < 256; v++) {
+    const pr = tr[v]!;
+    const r0 = Math.floor(pr);
+    const r1 = r0 < last ? r0 + 1 : r0;
+    rIdx0[v] = r0 * 3;
+    rIdx1[v] = r1 * 3;
+    rFrac[v] = pr - r0;
+
+    const pg = tg[v]!;
+    const g0 = Math.floor(pg);
+    const g1 = g0 < last ? g0 + 1 : g0;
+    gIdx0[v] = g0 * strideG;
+    gIdx1[v] = g1 * strideG;
+    gFrac[v] = pg - g0;
+
+    const pb = tb[v]!;
+    const b0 = Math.floor(pb);
+    const b1 = b0 < last ? b0 + 1 : b0;
+    bIdx0[v] = b0 * strideB;
+    bIdx1[v] = b1 * strideB;
+    bFrac[v] = pb - b0;
+  }
+
+  const scale = 255 * k;
+  const keep = 1 - k;
 
   for (let y = 0; y < height; y++) {
     if (progress && y % every === 0) progress(y / height);
     for (let x = 0, i = y * width * 4; x < width; x++, i += 4) {
-      const r = data[i] ?? 0;
-      const g = data[i + 1] ?? 0;
-      const b = data[i + 2] ?? 0;
-      if (!table) {
-        out[0] = tr[r] ?? 0;
-        out[1] = tg[g] ?? 0;
-        out[2] = tb[b] ?? 0;
-      } else {
-        const pr = tr[r] ?? 0;
-        const pg = tg[g] ?? 0;
-        const pb = tb[b] ?? 0;
-        const r0 = Math.floor(pr);
-        const g0 = Math.floor(pg);
-        const b0 = Math.floor(pb);
-        const fr = pr - r0;
-        const fg = pg - g0;
-        const fb = pb - b0;
-        const dr = r0 < n - 1 ? 3 : 0;
-        const dg = g0 < n - 1 ? n * 3 : 0;
-        const db = b0 < n - 1 ? n2 * 3 : 0;
-        const base = (r0 + g0 * n + b0 * n2) * 3;
-        for (let c = 0; c < 3; c++) {
-          const p = base + c;
-          const c000 = table[p] ?? 0;
-          const c100 = table[p + dr] ?? 0;
-          const c010 = table[p + dg] ?? 0;
-          const c110 = table[p + dr + dg] ?? 0;
-          const c001 = table[p + db] ?? 0;
-          const c101 = table[p + dr + db] ?? 0;
-          const c011 = table[p + dg + db] ?? 0;
-          const c111 = table[p + dr + dg + db] ?? 0;
-          const c00 = c000 + (c100 - c000) * fr;
-          const c10 = c010 + (c110 - c010) * fr;
-          const c01 = c001 + (c101 - c001) * fr;
-          const c11 = c011 + (c111 - c011) * fr;
-          const c0 = c00 + (c10 - c00) * fg;
-          const c1 = c01 + (c11 - c01) * fg;
-          out[c] = c0 + (c1 - c0) * fb;
-        }
-      }
-      data[i] = Math.round(r + (clamp01(out[0]) * 255 - r) * k);
-      data[i + 1] = Math.round(g + (clamp01(out[1]) * 255 - g) * k);
-      data[i + 2] = Math.round(b + (clamp01(out[2]) * 255 - b) * k);
+      const r = data[i]!;
+      const g = data[i + 1]!;
+      const b = data[i + 2]!;
+
+      const r0 = rIdx0[r]!;
+      const r1 = rIdx1[r]!;
+      const g0 = gIdx0[g]!;
+      const g1 = gIdx1[g]!;
+      const b0 = bIdx0[b]!;
+      const b1 = bIdx1[b]!;
+      const fr = rFrac[r]!;
+      const fg = gFrac[g]!;
+      const fb = bFrac[b]!;
+
+      const g0b0 = g0 + b0;
+      const g1b0 = g1 + b0;
+      const g0b1 = g0 + b1;
+      const g1b1 = g1 + b1;
+
+      const i000 = r0 + g0b0;
+      const i100 = r1 + g0b0;
+      const i010 = r0 + g1b0;
+      const i110 = r1 + g1b0;
+      const i001 = r0 + g0b1;
+      const i101 = r1 + g0b1;
+      const i011 = r0 + g1b1;
+      const i111 = r1 + g1b1;
+
+      // Red channel (+0)
+      const r000 = table[i000]!;
+      const r010 = table[i010]!;
+      const r001 = table[i001]!;
+      const r011 = table[i011]!;
+      const r00 = r000 + (table[i100]! - r000) * fr;
+      const r10 = r010 + (table[i110]! - r010) * fr;
+      const r01 = r001 + (table[i101]! - r001) * fr;
+      const r11 = r011 + (table[i111]! - r011) * fr;
+      const r0g = r00 + (r10 - r00) * fg;
+      const r1g = r01 + (r11 - r01) * fg;
+      const outR = r0g + (r1g - r0g) * fb;
+
+      // Green channel (+1)
+      const g000 = table[i000 + 1]!;
+      const g010 = table[i010 + 1]!;
+      const g001 = table[i001 + 1]!;
+      const g011 = table[i011 + 1]!;
+      const g00 = g000 + (table[i100 + 1]! - g000) * fr;
+      const g10 = g010 + (table[i110 + 1]! - g010) * fr;
+      const g01 = g001 + (table[i101 + 1]! - g001) * fr;
+      const g11 = g011 + (table[i111 + 1]! - g011) * fr;
+      const g0g = g00 + (g10 - g00) * fg;
+      const g1g = g01 + (g11 - g01) * fg;
+      const outG = g0g + (g1g - g0g) * fb;
+
+      // Blue channel (+2)
+      const b000 = table[i000 + 2]!;
+      const b010 = table[i010 + 2]!;
+      const b001 = table[i001 + 2]!;
+      const b011 = table[i011 + 2]!;
+      const b00 = b000 + (table[i100 + 2]! - b000) * fr;
+      const b10 = b010 + (table[i110 + 2]! - b010) * fr;
+      const b01 = b001 + (table[i101 + 2]! - b001) * fr;
+      const b11 = b011 + (table[i111 + 2]! - b011) * fr;
+      const b0g = b00 + (b10 - b00) * fg;
+      const b1g = b01 + (b11 - b01) * fg;
+      const outB = b0g + (b1g - b0g) * fb;
+
+      data[i] = Math.round(r * keep + clamp01(outR) * scale);
+      data[i + 1] = Math.round(g * keep + clamp01(outG) * scale);
+      data[i + 2] = Math.round(b * keep + clamp01(outB) * scale);
     }
   }
   progress?.(1);
@@ -361,6 +451,6 @@ export const SUFFIX = 'graded';
 export const KEEP_FORMAT = true;
 
 /** What the queue says about a .cube file. */
-export function describeLut(lut: Lut): string {
+export function describeLut(lut: Pick<Lut, 'size1d' | 'size3d'>): string {
   return lut.size3d ? s.lutFile(lut.size3d) : s.lutFile1d(lut.size1d);
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeftRight, ClipboardPaste, Eraser, FileUp, Sparkles } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { readClipboardText } from '@/lib/clipboard';
 import { ToolError } from '@/lib/errors';
 import type { Fields, FieldValues } from '@/lib/fields';
@@ -143,6 +143,16 @@ export function TextTransformShell<F extends Fields = NoFields>({
   const [warning, setWarning] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const loadTicket = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      loadTicket.current += 1;
+    };
+  }, []);
 
   const job = useMemo(() => ({ text, values }), [text, values]);
   const { outcome, pending } = useLiveResult(
@@ -165,6 +175,7 @@ export function TextTransformShell<F extends Fields = NoFields>({
    * is. Returns whether the text was taken.
    */
   function take(next: string): boolean {
+    loadTicket.current += 1;
     const tooLarge = checkText(next);
     setRefusal(tooLarge);
     if (tooLarge) return false;
@@ -177,6 +188,7 @@ export function TextTransformShell<F extends Fields = NoFields>({
 
   async function loadFile(file: File | undefined) {
     if (!file) return;
+    const ticket = (loadTicket.current += 1);
     // Decided from the size alone: a file that is too large is never read.
     const tooLarge = checkTextFile(file);
     if (tooLarge) {
@@ -184,8 +196,11 @@ export function TextTransformShell<F extends Fields = NoFields>({
       return;
     }
     try {
-      if (take(await file.text())) setWarning(warnFile(file));
+      const content = await file.text();
+      if (loadTicket.current !== ticket || !mounted.current) return;
+      if (take(content)) setWarning(warnFile(file));
     } catch {
+      if (loadTicket.current !== ticket || !mounted.current) return;
       setRefusal(new ToolError(s.fileUnreadable(file.name)));
     }
   }
@@ -199,7 +214,9 @@ export function TextTransformShell<F extends Fields = NoFields>({
   }
 
   async function paste() {
+    const ticket = (loadTicket.current += 1);
     const clip = await readClipboardText();
+    if (loadTicket.current !== ticket || !mounted.current) return;
     if (clip === null) toast(s.pasteBlocked);
     else take(clip);
   }
@@ -304,6 +321,7 @@ export function TextTransformShell<F extends Fields = NoFields>({
                 const tooLarge = checkText(event.clipboardData.getData('text/plain'));
                 if (!tooLarge) return;
                 event.preventDefault();
+                loadTicket.current += 1;
                 setRefusal(tooLarge);
               }}
               placeholder={input.placeholder ?? s.inputPlaceholder}

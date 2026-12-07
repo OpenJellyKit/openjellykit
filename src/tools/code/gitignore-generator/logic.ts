@@ -17,6 +17,35 @@ function heading(label: string): string {
 }
 
 /**
+ * Deterministic two-pointer glob match for a single path segment (`*` matches zero or more
+ * characters). Runs in worst-case O(pattern.length * text.length) time with zero backtracking.
+ */
+function matchSegment(pattern: string, text: string): boolean {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let match = 0;
+  while (t < text.length) {
+    if (p < pattern.length && pattern[p] === '*') {
+      star = p;
+      match = t;
+      p += 1;
+    } else if (p < pattern.length && pattern[p] === text[t]) {
+      p += 1;
+      t += 1;
+    } else if (star !== -1) {
+      p = star + 1;
+      match += 1;
+      t = match;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === '*') p += 1;
+  return p === pattern.length;
+}
+
+/**
  * Whether repeating `pattern` could ignore again something that the negation
  * `!negated` re-included. Errs towards yes: anything it cannot read for sure
  * (character classes, `?`, `**`, a negation with wildcards) counts as a match.
@@ -26,12 +55,13 @@ function mayReignore(pattern: string, negated: string): boolean {
   if (/[[?\\]|\*\*/.test(pattern) || /[*?[\\]/.test(negated)) return true;
   const body = pattern.replace(/^\//, '').replace(/\/$/, '');
   const path = negated.replace(/^\//, '').replace(/\/$/, '');
-  const glob = body
-    .split('*')
-    .map((part) => part.replace(/[.+^${}()|\]]/g, '\\$&'))
-    .join('[^/]*');
-  const anchored = body.includes('/') ? `^${glob}` : `^(?:.*/)?${glob}`;
-  return new RegExp(`${anchored}(?:/.*)?$`).test(path);
+  const pathSegments = path.split('/');
+  if (body.includes('/')) {
+    const bodySegments = body.split('/');
+    if (pathSegments.length < bodySegments.length) return false;
+    return bodySegments.every((segment, index) => matchSegment(segment, pathSegments[index]!));
+  }
+  return pathSegments.some((segment) => matchSegment(body, segment));
 }
 
 /**

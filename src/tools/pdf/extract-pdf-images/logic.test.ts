@@ -153,6 +153,8 @@ describe('sizes', () => {
     expect(fitsCanvas(16_385, 1)).toBe(false);
     expect(fitsCanvas(10_000, 10_000)).toBe(true);
     expect(fitsCanvas(10_001, 10_000)).toBe(false);
+    expect(fitsCanvas(4096, 4096, 4096 * 4096)).toBe(true);
+    expect(fitsCanvas(4097, 4096, 4096 * 4096)).toBe(false);
   });
 });
 

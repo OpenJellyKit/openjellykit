@@ -2,9 +2,7 @@
 
 import { baseName, readBytes, type OutputFile } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
-import { buildDocument, docxFileName, notesFileName, notesText, writeDocx } from './logic';
 import { fields } from './options';
-import { readPdf } from './reader';
 import { s } from './strings';
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -18,6 +16,9 @@ export default function PdfToDocx() {
       dropTitle={s.dropTitle}
       convert={async (file, options, { signal, progress }) => {
         progress(null, s.loadingEngine);
+        const [{ buildDocument, docxFileName, notesFileName, notesText, writeDocx }, { readPdf }] =
+          await Promise.all([import('./logic'), import('./reader')]);
+        signal.throwIfAborted();
         const read = await readPdf(await readBytes(file), {
           signal,
           images: options.images,

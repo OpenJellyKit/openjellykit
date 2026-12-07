@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { canvasMeasure } from '@/engines/image-text-layer';
 import { isAbortError } from '@/lib/errors';
-import { readBytes } from '@/lib/files';
+import { readBytes, releaseCanvas } from '@/lib/files';
 import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
 import {
   Button,
@@ -24,9 +24,9 @@ import {
   useToolRuntime,
 } from '@/ui';
 import type { GifWorkerApi } from './gif.worker';
+import { fields } from './options';
 import {
   blendStamp,
-  makeSampleGif,
   outputName,
   planMotion,
   planStamp,
@@ -38,8 +38,7 @@ import {
   type GifSummary,
   type JobReport,
   type JobSettings,
-} from './logic';
-import { fields } from './options';
+} from './plan';
 import { renderStamp } from './stamp';
 import { s } from './strings';
 
@@ -163,6 +162,7 @@ export default function AddTextToGif() {
     setRefusal(null);
     const token = ++openToken.current;
     try {
+      const { makeSampleGif } = await import('./sample');
       const bytes = await makeSampleGif();
       if (token !== openToken.current) return;
       await open({ name: SAMPLE_NAME, bytes, size: bytes.length }, token);
@@ -224,10 +224,21 @@ export default function AddTextToGif() {
     };
   }, [summary, frameIndex, values.background]);
 
+  const hasCanvas = Boolean(source && summary);
+  useEffect(() => {
+    if (!hasCanvas) return;
+    const target = canvas.current;
+    return () => {
+      if (target) releaseCanvas(target);
+    };
+  }, [hasCanvas]);
+
   // Draw the frame with the text as it will be on that frame.
   useEffect(() => {
     const target = canvas.current;
     if (!summary || !frameImage || !target) return;
+    if (target.width !== summary.width) target.width = summary.width;
+    if (target.height !== summary.height) target.height = summary.height;
     const context = target.getContext('2d');
     if (!context) return;
     const pixels = new Uint8ClampedArray(frameImage.rgba);

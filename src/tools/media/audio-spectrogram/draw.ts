@@ -8,7 +8,7 @@ import {
   renderPlot,
   timeTicks,
   type Analysis,
-} from './logic';
+} from './view';
 import type { Options } from './options';
 
 type Context2d = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

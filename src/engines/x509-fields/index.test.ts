@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, verify as nodeVerify } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_SANS,
   OID_NAMES,
@@ -477,6 +477,23 @@ describe('fingerprints, colonHex and serialNumberHex', () => {
     );
   });
 
+  it('falls back to @noble/hashes when crypto.subtle is unavailable', async () => {
+    const der = new Uint8Array(5000).map((_, index) => (index * 7) % 256);
+    const expected = (algorithm: string) =>
+      createHash(algorithm).update(der).digest('hex').toUpperCase().match(/../g)?.join(':');
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const result = await fingerprints(der);
+      expect(result.sha1).toBe(expected('sha1'));
+      expect(result.sha256).toBe(expected('sha256'));
+      expect((await fingerprints(new Uint8Array(0))).sha256).toBe(
+        colonHex(fromHex('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('formats hex with colons in upper case', () => {
     expect(colonHex(bytes(0xab, 0x01, 0xff))).toBe('AB:01:FF');
     expect(colonHex(new Uint8Array(0))).toBe('');
@@ -664,6 +681,18 @@ describe('signTbs and verifySignature', () => {
       'sign',
     ]);
     expect(await rejects(signTbs(data, hmac))).toBe(s.unsupportedKey);
+  });
+
+  it('refuses to sign with a plain message when crypto.subtle is unavailable', async () => {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, [
+      'sign',
+    ])) as CryptoKeyPair;
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      expect(await rejects(signTbs(data, pair.privateKey))).toBe(s.noWebCrypto);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('answers unchecked for an algorithm Web Crypto does not have', async () => {

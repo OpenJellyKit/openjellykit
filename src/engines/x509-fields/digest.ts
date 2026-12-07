@@ -11,11 +11,19 @@ export function colonHex(bytes: Uint8Array): string {
  */
 export async function fingerprints(der: Uint8Array): Promise<{ sha1: string; sha256: string }> {
   const data = Uint8Array.from(der);
-  const [sha1, sha256] = await Promise.all([
-    crypto.subtle.digest('SHA-1', data),
-    crypto.subtle.digest('SHA-256', data),
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle) {
+    const [sha1, sha256] = await Promise.all([
+      subtle.digest('SHA-1', data),
+      subtle.digest('SHA-256', data),
+    ]);
+    return { sha1: colonHex(new Uint8Array(sha1)), sha256: colonHex(new Uint8Array(sha256)) };
+  }
+  const [{ sha1 }, { sha256 }] = await Promise.all([
+    import('@noble/hashes/legacy.js'),
+    import('@noble/hashes/sha2.js'),
   ]);
-  return { sha1: colonHex(new Uint8Array(sha1)), sha256: colonHex(new Uint8Array(sha256)) };
+  return { sha1: colonHex(sha1(data)), sha256: colonHex(sha256(data)) };
 }
 
 /**

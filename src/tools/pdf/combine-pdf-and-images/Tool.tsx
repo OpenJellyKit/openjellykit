@@ -3,7 +3,7 @@
 import { oneAtATime, sniffBlob } from '@/engines/image-canvas';
 import { ToolError } from '@/lib/errors';
 import { bytesToBlob, readBytes } from '@/lib/files';
-import { createWorkerClient, workerCallback } from '@/lib/worker';
+import { createWorkerClient, transfer, workerCallback } from '@/lib/worker';
 import { FileConverterShell } from '@/shells';
 import type { CombineInput } from './build';
 import type { CombineWorkerApi } from './combine.worker';
@@ -79,10 +79,16 @@ export default function CombinePdfAndImages() {
           inputs.push({ kind: 'image', name: file.name, block });
         }
         progress(0.3, s.writing);
+        const buffers = new Set<ArrayBuffer>();
+        for (const entry of inputs) {
+          if (entry.kind === 'image' && entry.block.data.buffer instanceof ArrayBuffer) {
+            buffers.add(entry.block.data.buffer);
+          }
+        }
         const bytes = await worker.run(
           (api) =>
             api.combine(
-              inputs,
+              transfer(inputs, [...buffers]),
               options,
               workerCallback((fraction: number) => progress(0.3 + fraction * 0.7, s.writing)),
             ),

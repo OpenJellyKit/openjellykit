@@ -1,7 +1,7 @@
 'use client';
 
 import { ToolError } from '@/lib/errors';
-import { canvasToBlob, readBytes, releaseCanvas } from '@/lib/files';
+import { canvasToBlob, maxCanvasPixels, readBytes, releaseCanvas } from '@/lib/files';
 import { loadPdfJs, openPdf, type PDFPageProxy } from '@/lib/vendor/pdfjs';
 import { FileConverterShell } from '@/shells';
 import {
@@ -13,6 +13,7 @@ import {
   imageFileName,
   isDecodedImage,
   isTiny,
+  MAX_AREA,
   MAX_IMAGES,
   reportFileName,
   reportText,
@@ -97,6 +98,7 @@ export default function ExtractPdfImages() {
           const notSaved: string[] = [];
           const seen = new Set<string>();
           const jpeg = options.format === 'jpeg';
+          const maxArea = Math.min(MAX_AREA, maxCanvasPixels());
           let found = 0;
           pages: for (let number = 1; number <= pdf.numPages; number += 1) {
             signal.throwIfAborted();
@@ -113,7 +115,7 @@ export default function ExtractPdfImages() {
                 if (!image) continue;
                 found += 1;
                 if (options.skipSmall && isTiny(image.width, image.height)) continue;
-                if (!fitsCanvas(image.width, image.height)) {
+                if (!fitsCanvas(image.width, image.height, maxArea)) {
                   notSaved.push(s.tooLarge(number, image.width, image.height));
                   continue;
                 }

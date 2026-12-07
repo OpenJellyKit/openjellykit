@@ -122,11 +122,15 @@ async function decodeForImport(
   checkDeclaredSize(await readBytes(file.slice(0, HEADER_BYTES)));
   let bitmap: ImageBitmap;
   try {
-    // No colour management: pixel art should keep the exact values in the file.
-    bitmap = await createImageBitmap(file, {
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'none',
-    });
+    try {
+      // No colour management: pixel art should keep the exact values in the file.
+      bitmap = await createImageBitmap(file, {
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
+    } catch {
+      bitmap = await createImageBitmap(file);
+    }
   } catch (cause) {
     throw new ToolError(s.unreadable, { cause });
   }

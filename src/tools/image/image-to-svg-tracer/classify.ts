@@ -538,10 +538,12 @@ export function despeckle(
     component.fill(-1);
     const starts: number[] = [];
     let filled = 0;
+    let maxLabel = 0;
     for (let seed = 0; seed < total; seed += 1) {
       if (component[seed] !== -1) continue;
       const id = starts.length;
       const label = current[seed]!;
+      if (label > maxLabel) maxLabel = label;
       starts.push(filled);
       component[seed] = id;
       order[filled] = seed;
@@ -570,6 +572,7 @@ export function despeckle(
       }
     }
     starts.push(total);
+    const bound = Math.min(256, maxLabel + 1);
 
     let changed = false;
     const next = new Uint8Array(current);
@@ -578,8 +581,8 @@ export function despeckle(
       const to = starts[id + 1]!;
       if (to - from >= minArea) continue;
       const own = current[order[from]!]!;
-      counts.fill(0);
-      weak.fill(0);
+      counts.fill(0, 0, bound);
+      weak.fill(0, 0, bound);
       for (let i = from; i < to; i += 1) {
         const pixel = order[i]!;
         const x = pixel % width;
@@ -600,7 +603,7 @@ export function despeckle(
       let target = -1;
       let best = 0;
       for (const table of [counts, weak]) {
-        for (let label = 0; label < 256; label += 1) {
+        for (let label = 0; label < bound; label += 1) {
           if (table[label]! > best) {
             best = table[label]!;
             target = label;
