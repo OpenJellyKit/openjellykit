@@ -4,7 +4,7 @@ import { Cloud as CloudIcon, Download, Eraser, Shuffle, Sparkles } from 'lucide-
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadBlob } from '@/lib/download';
 import type { ToolError } from '@/lib/errors';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { createWorkerClient } from '@/lib/worker';
 import {
   Button,
@@ -85,22 +85,35 @@ export default function WordCloudGenerator() {
   const cloud: Cloud | null =
     placing.outcome?.ok && placing.outcome.value.placed.length > 0 ? placing.outcome.value : null;
 
-  const style: PictureStyle | null = cloud
-    ? {
-        width: cloud.width,
-        height: cloud.height,
-        background: values.transparent ? null : values.background,
-        font: cloud.font,
-        bold: cloud.bold,
-      }
-    : null;
+  const background = values.transparent ? null : values.background;
+  const style: PictureStyle | null = useMemo(
+    () =>
+      cloud
+        ? {
+            width: cloud.width,
+            height: cloud.height,
+            background,
+            font: cloud.font,
+            bold: cloud.bold,
+          }
+        : null,
+    [cloud, background],
+  );
+
+  const hasCloud = cloud !== null;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => releaseCanvas(canvas);
+  }, [hasCloud]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !cloud || !style) return;
+    if (canvas.width !== cloud.width) canvas.width = cloud.width;
+    if (canvas.height !== cloud.height) canvas.height = cloud.height;
     const context = canvas.getContext('2d');
     if (context) paintCloud(context, cloud.placed, style);
-  });
+  }, [cloud, style]);
 
   function take(next: string) {
     const tooLarge = checkText(next);
@@ -113,8 +126,14 @@ export default function WordCloudGenerator() {
     setExportError(null);
     try {
       const canvas = createCanvas(cloud.width, cloud.height);
-      paintCloud(context2d(canvas), cloud.placed, style);
-      downloadBlob(await canvasToBlob(canvas, 'image/png'), 'word-cloud.png');
+      let blob: Blob;
+      try {
+        paintCloud(context2d(canvas), cloud.placed, style);
+        blob = await canvasToBlob(canvas, 'image/png');
+      } finally {
+        releaseCanvas(canvas);
+      }
+      downloadBlob(blob, 'word-cloud.png');
     } catch (error) {
       setExportError(error);
     }

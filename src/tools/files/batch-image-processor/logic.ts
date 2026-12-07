@@ -159,18 +159,25 @@ export async function zipOutputs(
   });
 
   return await new Promise((resolve, reject) => {
-    const stop = zip(files, (error, data) => {
+    let settled = false;
+    let stop: (() => void) | null = null;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      stop?.();
+      reject(abortError());
+    };
+    stop = zip(files, (error, data) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
       if (error) reject(new ToolError(s.zipFailed, { detail: error.message, cause: error }));
       else resolve(data as Uint8Array<ArrayBuffer>);
     });
-    signal?.addEventListener(
-      'abort',
-      () => {
-        stop();
-        reject(abortError());
-      },
-      { once: true },
-    );
+    if (!settled) {
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener('abort', onAbort, { once: true });
+    }
   });
 }
 

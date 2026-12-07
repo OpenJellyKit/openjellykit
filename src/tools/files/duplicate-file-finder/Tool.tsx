@@ -26,7 +26,7 @@ import {
 } from '@/ui';
 import { canPickFolders, droppedDirectories, walkEntries, type PickedFile } from './folder';
 import type { HashWorkerApi } from './hash.worker';
-import { findDuplicates, scanCsv, scanReadout } from './logic';
+import { findDuplicates, scanCsv, scanReadout } from './scan';
 import { fields } from './options';
 import { s } from './strings';
 

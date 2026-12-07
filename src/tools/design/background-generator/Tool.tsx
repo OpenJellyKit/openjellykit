@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { withAlpha } from '@/engines/css-effects';
 import { ToolError } from '@/lib/errors';
+import { releaseCanvas } from '@/lib/files';
 import { VisualShell } from '@/shells';
 import {
   assertDrawable,
@@ -19,6 +21,8 @@ import { s } from './strings';
 
 const KIND_NAMES = { gradient: s.gradient, mesh: s.mesh, noise: s.noise, pattern: s.pattern };
 const NOISE_TILE = 256;
+
+type GrainCache = { size: number; amount: number; image: ImageData };
 
 function makeTile(side: number): HTMLCanvasElement {
   const tile = document.createElement('canvas');
@@ -48,31 +52,56 @@ function drawPattern(context: CanvasRenderingContext2D, values: Options, w: numb
   context.fillRect(0, 0, w, h);
   const { tile: side, shapes } = patternTile(values);
   const tile = makeTile(side);
-  const ink = tile.getContext('2d');
-  if (!ink) throw new ToolError(s.noCanvas);
-  ink.fillStyle = values.ink;
-  for (const shape of shapes) {
-    if (shape.type === 'rect') {
-      ink.fillRect(shape.x, shape.y, shape.width, shape.height);
-    } else {
-      ink.beginPath();
-      ink.arc(shape.cx, shape.cy, shape.r, 0, Math.PI * 2);
-      ink.fill();
+  try {
+    const ink = tile.getContext('2d');
+    if (!ink) throw new ToolError(s.noCanvas);
+    ink.fillStyle = values.ink;
+    for (const shape of shapes) {
+      if (shape.type === 'rect') {
+        ink.fillRect(shape.x, shape.y, shape.width, shape.height);
+      } else {
+        ink.beginPath();
+        ink.arc(shape.cx, shape.cy, shape.r, 0, Math.PI * 2);
+        ink.fill();
+      }
     }
+    fillWithTile(context, tile, w, h, values.pattern === 'checks' ? 0 : values.angle);
+  } finally {
+    releaseCanvas(tile);
   }
-  fillWithTile(context, tile, w, h, values.pattern === 'checks' ? 0 : values.angle);
 }
 
-function drawGrain(context: CanvasRenderingContext2D, amount: number, w: number, h: number) {
+function drawGrain(
+  context: CanvasRenderingContext2D,
+  amount: number,
+  w: number,
+  h: number,
+  cache: { current: GrainCache | null },
+) {
   if (amount <= 0) return;
+  if (cache.current?.size !== NOISE_TILE || cache.current.amount !== amount) {
+    cache.current = {
+      size: NOISE_TILE,
+      amount,
+      image: new ImageData(noiseTile(NOISE_TILE, amount), NOISE_TILE, NOISE_TILE),
+    };
+  }
   const tile = makeTile(NOISE_TILE);
-  const pixels = tile.getContext('2d');
-  if (!pixels) return;
-  pixels.putImageData(new ImageData(noiseTile(NOISE_TILE, amount), NOISE_TILE, NOISE_TILE), 0, 0);
-  fillWithTile(context, tile, w, h);
+  try {
+    const pixels = tile.getContext('2d');
+    if (!pixels) return;
+    pixels.putImageData(cache.current.image, 0, 0);
+    fillWithTile(context, tile, w, h);
+  } finally {
+    releaseCanvas(tile);
+  }
 }
 
-function draw(context: CanvasRenderingContext2D, values: Options) {
+function draw(
+  context: CanvasRenderingContext2D,
+  values: Options,
+  grainCache: { current: GrainCache | null },
+) {
   const { width: w, height: h } = assertDrawable(values);
   const colors = palette(values);
   switch (values.kind) {
@@ -108,16 +137,24 @@ function draw(context: CanvasRenderingContext2D, values: Options) {
       drawPattern(context, values, w, h);
       break;
   }
-  drawGrain(context, values.grain, w, h);
+  drawGrain(context, values.grain, w, h, grainCache);
 }
 
 export default function BackgroundGenerator() {
+  const grainCache = useRef<GrainCache | null>(null);
+  useEffect(
+    () => () => {
+      grainCache.current = null;
+    },
+    [],
+  );
+
   return (
     <VisualShell
       fields={fields}
       canvas={{
         size: (values) => canvasSize(values),
-        draw: (context, values) => draw(context, values),
+        draw: (context, values) => draw(context, values, grainCache),
         filename: (values) => filename(values),
         formats: ['png', 'jpeg'],
         alt: (values) => {

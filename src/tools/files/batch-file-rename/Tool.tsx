@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertTriangle, Download, FolderOpen, Sparkles, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { withTimeoutSignal } from '@/lib/abort';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { formatBytes, formatNumber } from '@/lib/format';
@@ -92,7 +92,17 @@ export default function BatchFileRename() {
     cancel?: () => void;
   } | null>(null);
   const zipJob = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const picker = useMemo(() => directoryPicker(), []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      zipJob.current?.abort();
+      zipJob.current = null;
+    };
+  }, []);
 
   const job = useMemo(
     () => ({
@@ -129,6 +139,7 @@ export default function BatchFileRename() {
 
   function reset() {
     zipJob.current?.abort();
+    zipJob.current = null;
     setSources([]);
     setFolder(null);
     setNotices([]);
@@ -178,11 +189,12 @@ export default function BatchFileRename() {
     try {
       const directory = await picker({ mode: 'readwrite' });
       const listed = await listFolder(directory);
+      if (!mounted.current) return;
       setNotices([]);
       setFolder(directory);
       setSources(listed);
     } catch (error) {
-      if (isAbortError(error)) return;
+      if (!mounted.current || isAbortError(error)) return;
       setFailure(
         error instanceof DOMException && error.name === 'NotAllowedError'
           ? new ToolError(s.permissionDenied)
@@ -219,6 +231,7 @@ export default function BatchFileRename() {
       );
       return;
     }
+    zipJob.current?.abort();
     const controller = new AbortController();
     zipJob.current = controller;
     setFailure(null);
@@ -230,11 +243,16 @@ export default function BatchFileRename() {
         return source ? [{ name: item.to, blob: source.file }] : [];
       });
       const blob = await zipFiles(outputs, { signal: controller.signal });
-      if (!controller.signal.aborted) downloadBlob(blob, s.zipName);
+      if (mounted.current && !controller.signal.aborted) downloadBlob(blob, s.zipName);
     } catch (error) {
-      if (!isAbortError(error)) setFailure(error);
+      if (mounted.current && !isAbortError(error) && !controller.signal.aborted) {
+        setFailure(error);
+      }
     } finally {
-      setBusy(null);
+      if (zipJob.current === controller) {
+        zipJob.current = null;
+        if (mounted.current) setBusy(null);
+      }
     }
   }
 
@@ -258,7 +276,9 @@ export default function BatchFileRename() {
     let completed = 0;
     try {
       for (const step of steps) {
-        setBusy({ label: s.renaming(completed, steps.length), value: completed / steps.length });
+        if (mounted.current) {
+          setBusy({ label: s.renaming(completed, steps.length), value: completed / steps.length });
+        }
         const handle = handles.get(step.from);
         if (!handle?.move) throw new ToolError(s.renameFailed(step.from, renamed.size));
         try {
@@ -273,16 +293,19 @@ export default function BatchFileRename() {
         completed += 1;
         if (!step.to.startsWith('.rename-')) renamed.add(step.to);
       }
-      setDone(s.renamedDone(renamed.size));
+      if (mounted.current) setDone(s.renamedDone(renamed.size));
     } catch (error) {
-      setFailure(error);
+      if (mounted.current) setFailure(error);
     } finally {
-      setBusy(null);
-      // Show the folder as it now is, whatever happened.
-      try {
-        setSources(await listFolder(folder));
-      } catch (error) {
-        setFailure(error);
+      if (mounted.current) {
+        setBusy(null);
+        // Show the folder as it now is, whatever happened.
+        try {
+          const listed = await listFolder(folder);
+          if (mounted.current) setSources(listed);
+        } catch (error) {
+          if (mounted.current) setFailure(error);
+        }
       }
     }
   }

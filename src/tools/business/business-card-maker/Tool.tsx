@@ -1,6 +1,6 @@
 'use client';
 
-import { canvasToBlob, context2d, createCanvas, readBytes } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, readBytes, releaseCanvas } from '@/lib/files';
 import { VisualShell } from '@/shells';
 import { Notice } from '@/ui';
 import { measureText, paintSide } from './draw';
@@ -27,10 +27,14 @@ async function backLayout(values: Options) {
 async function renderSide(values: Options, side: 'front' | 'back'): Promise<Uint8Array> {
   const geometry = cardGeometry(values);
   const { width, height } = pixelSize(geometry, PRINT_DPI);
-  const canvas = createCanvas(width, height);
   const layout = side === 'front' ? layoutFront(values, measureText) : await backLayout(values);
-  paintSide(context2d(canvas), layout.ops, geometry, PRINT_DPI, values.font, false);
-  return readBytes(await canvasToBlob(canvas, 'image/png'));
+  const canvas = createCanvas(width, height);
+  try {
+    paintSide(context2d(canvas), layout.ops, geometry, PRINT_DPI, values.font, false);
+    return readBytes(await canvasToBlob(canvas, 'image/png'));
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
 
 async function buildPdf(values: Options): Promise<Blob> {

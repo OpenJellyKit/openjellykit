@@ -1,4 +1,4 @@
-import { ToolError } from '@/lib/errors';
+import { abortError, ToolError } from '@/lib/errors';
 import { renderScaled, type CanvasLike } from '@/lib/files';
 import { s } from './strings';
 
@@ -13,18 +13,43 @@ export async function drawSvg(
   background: string | undefined,
   signal: AbortSignal,
 ): Promise<CanvasLike> {
+  signal.throwIfAborted();
   const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+  const image = new Image();
+  image.decoding = 'async';
   try {
-    const image = new Image();
-    image.decoding = 'async';
     await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new ToolError(s.cannotDraw, { detail: s.cannotDrawDetail }));
+      const cleanup = () => {
+        image.onload = null;
+        image.onerror = null;
+        signal.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        image.src = '';
+        reject(abortError());
+      };
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      image.onload = () => {
+        cleanup();
+        resolve();
+      };
+      image.onerror = () => {
+        cleanup();
+        reject(new ToolError(s.cannotDraw, { detail: s.cannotDrawDetail }));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
       image.src = url;
     });
     signal.throwIfAborted();
     return renderScaled(image, width, height, { background });
   } finally {
+    image.onload = null;
+    image.onerror = null;
+    image.src = '';
     URL.revokeObjectURL(url);
   }
 }

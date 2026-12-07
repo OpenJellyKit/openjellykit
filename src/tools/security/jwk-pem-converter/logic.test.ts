@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, type KeyObject } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ToolError } from '@/lib/errors';
 import {
   oid,
@@ -170,6 +170,24 @@ describe('PEM to JWK matches OpenSSL', () => {
     expect(await thumbprint(keyFromJwk(ec))).toBe(
       createHash('sha256').update(ecCanonical).digest('base64url'),
     );
+  });
+
+  it('computes RFC 7638 thumbprints when crypto.subtle is unavailable', async () => {
+    const jwk = jwkOf(KEYS.rsa!.publicKey);
+    const canonical = `{"e":"${jwk.e}","kty":"RSA","n":"${jwk.n}"}`;
+    const expected = createHash('sha256').update(canonical).digest('base64url');
+    vi.stubGlobal('crypto', {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
+    });
+    try {
+      expect(await thumbprint(keyFromJwk(jwk))).toBe(expected);
+      const parsed = JSON.parse(
+        await out(pem(KEYS.rsa!.publicKey, 'spki'), { ...PKCS8, kid: true }),
+      ) as { kid: string };
+      expect(parsed.kid).toBe(expected);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('computes the public half when a private key was stored without it', async () => {

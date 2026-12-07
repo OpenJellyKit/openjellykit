@@ -1,11 +1,13 @@
-import { abortError, throwIfAborted, ToolError } from '@/lib/errors';
-import { uniqueNames } from '@/lib/files';
+import { throwIfAborted, ToolError } from '@/lib/errors';
+import { readBytes, uniqueNames } from '@/lib/files';
 import { s } from './strings';
 
 export type ZipLevel = 'store' | 'normal' | 'max';
 export type ZipEntry = { name: string; data: Uint8Array };
 
 const LEVELS: Record<ZipLevel, 0 | 6 | 9> = { store: 0, normal: 6, max: 9 };
+const DEFLATE_CHUNK_BYTES = 256 * 1024;
+const STORE_CHUNK_BYTES = 4 * 1024 * 1024;
 
 const ALREADY_COMPRESSED =
   /\.(?:zip|gz|bz2|xz|7z|rar|png|jpe?g|webp|avif|heic|gif|mp3|m4a|aac|ogg|opus|flac|mp4|m4v|mov|webm|mkv|pdf|docx|xlsx|pptx|epub|woff2?)$/i;
@@ -29,15 +31,52 @@ export function archiveFileName(input: string): string {
 }
 
 /**
- * fflate takes its files as an object keyed by name, and assigning the key
- * "__proto__" swaps the object's prototype instead of adding an entry. A file
- * with that name is stored under a visibly different one rather than lost.
+ * Avoids storing an entry literally named "__proto__", which can break object-keyed
+ * consumers (including unzipSync callers) or prototype-sensitive tools.
  */
 function storableName(name: string): string {
   return name === '__proto__' ? '__proto__ (renamed)' : name;
 }
 
-/** Builds a zip archive. Duplicate names are numbered rather than overwritten. */
+function yieldTurn(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function zipFailure(error: Error): ToolError {
+  return new ToolError(s.theArchiveCouldNotBe, {
+    detail: error.message,
+    cause: error,
+  });
+}
+
+async function pushBytesChunked(
+  target: { push(chunk: Uint8Array, final?: boolean): void },
+  data: Uint8Array,
+  step: number,
+  signal: AbortSignal | undefined,
+  checkFailure: () => void,
+): Promise<void> {
+  if (data.byteLength === 0) {
+    target.push(new Uint8Array(0), true);
+    checkFailure();
+    return;
+  }
+  for (let offset = 0; offset < data.byteLength; offset += step) {
+    if (offset > 0) {
+      await yieldTurn();
+      throwIfAborted(signal);
+    }
+    const end = Math.min(offset + step, data.byteLength);
+    target.push(data.subarray(offset, end), end >= data.byteLength);
+    checkFailure();
+  }
+}
+
+/**
+ * Builds a zip archive sequentially using streaming ZipDeflate/ZipPassThrough so
+ * fflate never spawns inline blob: Workers. Duplicate names are numbered rather
+ * than overwritten.
+ */
 export async function createZip(
   entries: readonly ZipEntry[],
   level: ZipLevel = 'normal',
@@ -45,34 +84,153 @@ export async function createZip(
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (entries.length === 0) throw new ToolError(s.addAtLeastOneFile);
   throwIfAborted(signal);
-  const { zip } = await import('fflate');
+  const { Zip, ZipDeflate, ZipPassThrough } = await import('fflate');
   // The signal may have fired while the library was loading.
   throwIfAborted(signal);
+
   const names = uniqueNames(entries.map((entry) => storableName(entry.name)));
-  const input: Record<string, [Uint8Array, { level: 0 | 6 | 9 }]> = {};
-  entries.forEach((entry, index) => {
-    const name = names[index] ?? entry.name;
-    input[name] = [entry.data, { level: isAlreadyCompressed(name) ? 0 : LEVELS[level] }];
+  const chunks: Uint8Array[] = [];
+  let totalLength = 0;
+  let failure: Error | null = null;
+  const checkFailure = () => {
+    if (failure) throw zipFailure(failure);
+  };
+
+  const archive = new Zip((error, data) => {
+    if (error) {
+      failure ??= error;
+      return;
+    }
+    if (data.byteLength > 0) {
+      chunks.push(data);
+      totalLength += data.byteLength;
+    }
   });
 
-  return await new Promise((resolve, reject) => {
-    const stop = zip(input, (error, data) => {
-      if (error)
-        reject(
-          new ToolError(s.theArchiveCouldNotBe, {
-            detail: error.message,
-            cause: error,
-          }),
-        );
-      else resolve(data as Uint8Array<ArrayBuffer>);
-    });
-    signal?.addEventListener(
-      'abort',
-      () => {
-        stop();
-        reject(abortError());
-      },
-      { once: true },
-    );
+  for (const [index, entry] of entries.entries()) {
+    throwIfAborted(signal);
+    if (index > 0) {
+      await yieldTurn();
+      throwIfAborted(signal);
+    }
+    const name = names[index] ?? entry.name;
+    const store = level === 'store' || isAlreadyCompressed(name);
+    const zipEntry = store
+      ? new ZipPassThrough(name)
+      : new ZipDeflate(name, { level: LEVELS[level] });
+    archive.add(zipEntry);
+    checkFailure();
+
+    const step = store ? STORE_CHUNK_BYTES : DEFLATE_CHUNK_BYTES;
+    await pushBytesChunked(zipEntry, entry.data, step, signal, checkFailure);
+  }
+
+  throwIfAborted(signal);
+  archive.end();
+  checkFailure();
+
+  const out = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Streams browser File inputs directly into a zip Blob one file at a time without
+ * spawning inline blob: Workers or holding every uncompressed input buffer in memory.
+ */
+export async function createZipFromFiles(
+  files: readonly File[],
+  level: ZipLevel = 'normal',
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (fraction: number, label: string) => void;
+  } = {},
+): Promise<Blob> {
+  const { signal, onProgress } = options;
+  if (files.length === 0) throw new ToolError(s.addAtLeastOneFile);
+  throwIfAborted(signal);
+  const { Zip, ZipDeflate, ZipPassThrough } = await import('fflate');
+  throwIfAborted(signal);
+
+  const names = uniqueNames(files.map((file) => storableName(file.name)));
+  const chunks: BlobPart[] = [];
+  let failure: Error | null = null;
+  const checkFailure = () => {
+    if (failure) throw zipFailure(failure);
+  };
+
+  const archive = new Zip((error, data) => {
+    if (error) {
+      failure ??= error;
+      return;
+    }
+    if (data.byteLength > 0) chunks.push(data as Uint8Array<ArrayBuffer>);
   });
+
+  for (const [index, file] of files.entries()) {
+    throwIfAborted(signal);
+    if (index > 0) {
+      await yieldTurn();
+      throwIfAborted(signal);
+    }
+    onProgress?.(index / (files.length + 1), s.reading(file.name));
+
+    const name = names[index] ?? file.name;
+    const store = level === 'store' || isAlreadyCompressed(name);
+    const zipEntry = store
+      ? new ZipPassThrough(name)
+      : new ZipDeflate(name, { level: LEVELS[level] });
+    archive.add(zipEntry);
+    checkFailure();
+
+    const step = store ? STORE_CHUNK_BYTES : DEFLATE_CHUNK_BYTES;
+    if (typeof file.stream === 'function') {
+      const reader = file.stream().getReader();
+      let finished = false;
+      let bytesSinceYield = 0;
+      try {
+        for (;;) {
+          throwIfAborted(signal);
+          const { done, value } = await reader.read();
+          if (done) {
+            finished = true;
+            break;
+          }
+          throwIfAborted(signal);
+          if (value && value.byteLength > 0) {
+            for (let offset = 0; offset < value.byteLength; offset += step) {
+              if (bytesSinceYield >= step) {
+                bytesSinceYield = 0;
+                await yieldTurn();
+                throwIfAborted(signal);
+              }
+              const end = Math.min(offset + step, value.byteLength);
+              zipEntry.push(value.subarray(offset, end), false);
+              checkFailure();
+              bytesSinceYield += end - offset;
+            }
+          }
+        }
+      } finally {
+        if (!finished) await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+      }
+      zipEntry.push(new Uint8Array(0), true);
+      checkFailure();
+    } else {
+      const bytes = await readBytes(file);
+      throwIfAborted(signal);
+      await pushBytesChunked(zipEntry, bytes, step, signal, checkFailure);
+    }
+  }
+
+  throwIfAborted(signal);
+  onProgress?.(files.length / (files.length + 1), s.compressing);
+  archive.end();
+  checkFailure();
+  return new Blob(chunks, { type: 'application/zip' });
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   describeSignals,
   fingerprintReadout,
@@ -145,5 +145,21 @@ describe('fingerprint ID', () => {
     expect(readout.summary).toEqual({ tone: 'info', text: s.summary(2, 19) });
     const table = readout.sections[1];
     expect(table?.kind === 'table' && table.rows).toHaveLength(19);
+  });
+
+  it('falls back to @noble/hashes when crypto.subtle is unavailable', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
+    });
+    try {
+      expect(await sha256Hex('abc')).toBe(createHash('sha256').update('abc').digest('hex'));
+      const readout = await fingerprintReadout(TYPICAL);
+      const stats = readout.sections[0];
+      expect(stats?.kind === 'stats' && stats.stats[0]?.value).toBe(
+        createHash('sha256').update(fingerprintSource(TYPICAL)).digest('hex').slice(0, 16),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -139,3 +139,160 @@ describe('VisualShell source decode lifecycle', () => {
     expect(lateBitmap.close).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('VisualShell canvas lifecycle and abort plumbing', () => {
+  function stub2dContext() {
+    const context = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    return context;
+  }
+
+  async function flushFrame() {
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setTimeout(resolve));
+    });
+  }
+
+  it('releases the canvas on unmount and when returning to waitingForSource', async () => {
+    stub2dContext();
+    const bitmap = fakeBitmap(320, 240);
+    const decode = vi.fn(async () => bitmap);
+
+    act(() =>
+      root.render(
+        createElement(VisualShell, {
+          fields: {},
+          persist: 'none',
+          source: { decode, title: 'Drop image' },
+          canvas: {
+            size: (_values, source) =>
+              source ? { width: source.width, height: source.height } : { width: 1, height: 1 },
+            draw: () => undefined,
+          },
+        }),
+      ),
+    );
+    await settle();
+
+    pickFile('photo.png');
+    await settle();
+    await flushFrame();
+    const firstCanvas = container.querySelector('canvas')!;
+    expect(firstCanvas).not.toBeNull();
+    expect(firstCanvas.width).toBe(320);
+    expect(firstCanvas.height).toBe(240);
+
+    // Removing the image transitions waitingForSource back to true and releases the canvas.
+    const removeButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Remove image"]',
+    );
+    expect(removeButton).not.toBeNull();
+    act(() => removeButton!.click());
+    await settle();
+    expect(firstCanvas.width).toBe(0);
+    expect(firstCanvas.height).toBe(0);
+
+    // Load again and unmount: canvas is released on unmount too.
+    pickFile('photo2.png');
+    await settle();
+    await flushFrame();
+    const secondCanvas = container.querySelector('canvas')!;
+    expect(secondCanvas.width).toBe(320);
+    expect(secondCanvas.height).toBe(240);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    expect(secondCanvas.width).toBe(0);
+    expect(secondCanvas.height).toBe(0);
+  });
+
+  it('caps oversized DOM canvas to 1x1 before draw validates and releases it on failure', async () => {
+    stub2dContext();
+    const seenSizes: Array<{ width: number; height: number; domW: number; domH: number }> = [];
+    const { ToolError } = await import('@/lib/errors');
+
+    act(() =>
+      root.render(
+        createElement(VisualShell, {
+          fields: {},
+          persist: 'none',
+          canvas: {
+            size: () => ({ width: 20_000, height: 10_000 }),
+            draw: (_ctx, _values, env) => {
+              const el = container.querySelector('canvas')!;
+              seenSizes.push({
+                width: env.width,
+                height: env.height,
+                domW: el.width,
+                domH: el.height,
+              });
+              throw new ToolError('Too big to draw');
+            },
+          },
+        }),
+      ),
+    );
+    await flushFrame();
+
+    expect(seenSizes).toEqual([{ width: 20_000, height: 10_000, domW: 1, domH: 1 }]);
+    const canvas = container.querySelector('canvas')!;
+    expect(canvas.width).toBe(0);
+    expect(canvas.height).toBe(0);
+    expect(container.textContent).toContain('Too big to draw');
+  });
+
+  it('plumbs AbortSignal into canvas.draw, aborts on supersede/unmount, and ignores AbortError', async () => {
+    stub2dContext();
+    const { abortError } = await import('@/lib/errors');
+    const signals: Array<AbortSignal | undefined> = [];
+    const rejectors: Array<(err: unknown) => void> = [];
+
+    const renderWith = (sizePx: number) => {
+      act(() =>
+        root.render(
+          createElement(VisualShell, {
+            fields: {},
+            persist: 'none',
+            canvas: {
+              size: () => ({ width: sizePx, height: sizePx }),
+              draw: (_ctx, _values, { signal }) => {
+                signals.push(signal);
+                return new Promise<void>((_resolve, reject) => {
+                  rejectors.push(reject);
+                });
+              },
+            },
+          }),
+        ),
+      );
+    };
+
+    renderWith(100);
+    await flushFrame();
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Triggering a newer paint aborts the first paint's signal; its late AbortError is ignored.
+    renderWith(120);
+    await flushFrame();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    rejectors[0]?.(abortError());
+    await settle();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    // An AbortError (Error with name === 'AbortError') from the active paint is also ignored.
+    rejectors[1]?.(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    await settle();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    // Unmounting aborts the active paint's signal.
+    act(() => root.unmount());
+    root = createRoot(container);
+    expect(signals[1]?.aborted).toBe(true);
+  });
+});

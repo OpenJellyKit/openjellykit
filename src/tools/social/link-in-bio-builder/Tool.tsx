@@ -3,7 +3,7 @@
 import { ImageUp, X } from 'lucide-react';
 import { useState } from 'react';
 import { decodeBitmap } from '@/engines/image-canvas';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { code } from '@/lib/strings';
 import { VisualShell } from '@/shells';
 import { Dropzone, ErrorNotice, IconButton, Notice, Pane, useInputLimits } from '@/ui';
@@ -37,10 +37,25 @@ async function makeAvatar(file: File): Promise<Avatar> {
   try {
     const crop = squareCrop(bitmap.width, bitmap.height);
     const canvas = createCanvas(AVATAR_SIZE, AVATAR_SIZE);
-    const context = context2d(canvas);
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap, crop.x, crop.y, crop.side, crop.side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
-    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.85);
+    let blob: Blob;
+    try {
+      const context = context2d(canvas);
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(
+        bitmap,
+        crop.x,
+        crop.y,
+        crop.side,
+        crop.side,
+        0,
+        0,
+        AVATAR_SIZE,
+        AVATAR_SIZE,
+      );
+      blob = await canvasToBlob(canvas, 'image/jpeg', 0.85);
+    } finally {
+      releaseCanvas(canvas);
+    }
     return {
       dataUrl: await blobToDataUrl(blob),
       name: file.name,

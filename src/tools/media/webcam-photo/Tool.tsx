@@ -16,7 +16,7 @@ import {
 } from '@/engines/media-capture';
 import { zipFiles } from '@/lib/download';
 import { isAbortError, ToolError } from '@/lib/errors';
-import { canvasToBlob } from '@/lib/files';
+import { canvasToBlob, releaseCanvas } from '@/lib/files';
 import { formatBytes } from '@/lib/format';
 import { code } from '@/lib/strings';
 import {
@@ -198,6 +198,7 @@ export default function WebcamPhoto() {
       setError(new ToolError(s.noFrame));
       return;
     }
+    const { width, height } = canvas;
     const scaled = fitFrame(video.videoWidth, video.videoHeight).scaled;
     const encoding = photoEncoding(values);
     try {
@@ -210,8 +211,8 @@ export default function WebcamPhoto() {
         {
           id,
           blob,
-          width: canvas.width,
-          height: canvas.height,
+          width,
+          height,
           name: photoName(
             at,
             encoding.extension,
@@ -223,6 +224,8 @@ export default function WebcamPhoto() {
       setNotice(scaled ? s.scaledDown : null);
     } catch (caught) {
       setError(caught);
+    } finally {
+      releaseCanvas(canvas);
     }
   }
 

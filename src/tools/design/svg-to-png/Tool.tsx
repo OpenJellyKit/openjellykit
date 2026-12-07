@@ -1,7 +1,7 @@
 'use client';
 
 import { ToolError } from '@/lib/errors';
-import { canvasToBlob, readText } from '@/lib/files';
+import { canvasToBlob, readText, releaseCanvas } from '@/lib/files';
 import { FileConverterShell } from '@/shells';
 import { useWritableFormat, WritableFormatNotice } from '@/ui/image-formats';
 import {
@@ -52,13 +52,15 @@ export default function SvgToPng() {
             backgroundOf(options),
             signal,
           );
-          progress(0.7, s.encoding);
           let blob: Blob;
           try {
+            progress(0.7, s.encoding);
             blob = await canvasToBlob(canvas, formatOf(options).mime, encoderQuality(options));
           } catch (error) {
             if (isTaintError(error)) throw new ToolError(s.tainted, { cause: error });
             throw error;
+          } finally {
+            releaseCanvas(canvas);
           }
           return { name: outputName(file.name, options), blob };
         }}

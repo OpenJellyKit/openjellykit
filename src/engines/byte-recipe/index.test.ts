@@ -19,6 +19,7 @@ import {
   MAX_STEP_OUTPUT_BYTES,
   MAX_STEPS,
   OPERATIONS,
+  OPERATION_RUNNERS,
   createStep,
   defaultParams,
   getOperation,
@@ -69,6 +70,7 @@ describe('the registry', () => {
   it('has unique ids, known categories and complete parameters', () => {
     const ids = OPERATIONS.map((operation) => operation.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(Object.keys(OPERATION_RUNNERS).sort()).toEqual([...ids].sort());
     const categories = new Set(CATEGORIES.map((category) => category.id));
     for (const operation of OPERATIONS) {
       expect(categories.has(operation.category)).toBe(true);

@@ -1,7 +1,7 @@
 'use client';
 
 import { Eraser, FolderOpen, FolderTree, Files, X } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   scanFromFiles,
   walkEntries,
@@ -38,20 +38,29 @@ import { s } from './strings';
  * arrives as files with relative paths. Only names and sizes are collected.
  */
 
-type Walk = { found: number; controller: AbortController };
-
 export default function FolderTreeGenerator() {
   const { values, set } = useFieldValues(fields);
   const { limits } = useInputLimits();
   const [scan, setScan] = useState<FolderScan | null>(null);
-  const [walk, setWalk] = useState<Walk | null>(null);
+  const [walkFound, setWalkFound] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [dragging, setDragging] = useState(false);
+  const walkController = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const folderInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const maxFiles = limits.maxFiles;
   // Typing a pattern redraws a tree that may have many thousands of lines.
   const settled = useDebouncedValue(values, 200);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      walkController.current?.abort();
+      walkController.current = null;
+    };
+  }, []);
 
   const result = useMemo(() => {
     if (!scan) return null;
@@ -64,10 +73,16 @@ export default function FolderTreeGenerator() {
 
   const tooMany = () => new ToolError(s.tooManyFiles(formatNumber(maxFiles, 0)));
 
+  function abortWalk() {
+    walkController.current?.abort();
+    walkController.current = null;
+    setWalkFound(null);
+  }
+
   function takeFiles(list: FileList | readonly File[] | null) {
     const files = list ? [...list] : [];
     if (files.length === 0) return;
-    walk?.controller.abort();
+    abortWalk();
     if (files.length > maxFiles) {
       setScan(null);
       setError(tooMany());
@@ -78,30 +93,49 @@ export default function FolderTreeGenerator() {
   }
 
   async function takeEntries(roots: EntryLike[]) {
-    walk?.controller.abort();
+    walkController.current?.abort();
     const controller = new AbortController();
-    setWalk({ found: 0, controller });
+    walkController.current = controller;
+    setWalkFound(0);
     setError(null);
     try {
       const found = await walkEntries(roots, {
         limit: maxFiles,
         signal: controller.signal,
-        onProgress: (count) => setWalk({ found: count, controller }),
+        onProgress: (count) => {
+          if (
+            !mounted.current ||
+            controller.signal.aborted ||
+            walkController.current !== controller
+          ) {
+            return;
+          }
+          setWalkFound(count);
+        },
       });
+      if (!mounted.current || controller.signal.aborted || walkController.current !== controller) {
+        return;
+      }
       if (found.overLimit) {
         setScan(null);
         setError(tooMany());
       } else setScan(found);
     } catch (failure) {
+      if (!mounted.current || controller.signal.aborted || walkController.current !== controller) {
+        return;
+      }
       if (!isAbortError(failure)) setError(failure);
     } finally {
-      setWalk((current) => (current?.controller === controller ? null : current));
+      if (walkController.current === controller) {
+        walkController.current = null;
+        if (mounted.current) setWalkFound(null);
+      }
     }
   }
 
   // Files dropped elsewhere on the page or handed over from the file launcher arrive here, as a
   // set of files: a folder given that way comes with its relative paths, like a picked one.
-  useToolFileTarget({ paused: walk !== null, receive: takeFiles });
+  useToolFileTarget({ paused: walkFound !== null, receive: takeFiles });
 
   function onDrop(event: DragEvent) {
     event.preventDefault();
@@ -116,7 +150,7 @@ export default function FolderTreeGenerator() {
   }
 
   function clear() {
-    walk?.controller.abort();
+    abortWalk();
     setScan(null);
     setError(null);
   }
@@ -174,15 +208,15 @@ export default function FolderTreeGenerator() {
         <input ref={filesInput} {...pickerProps} />
       </div>
 
-      {walk ? (
+      {walkFound !== null ? (
         <Card className="flex flex-wrap items-center gap-3 py-3">
           <div className="min-w-48 flex-1">
             <ProgressBar value={null} label={s.scanning} />
           </div>
           <span className="text-xs text-ink-soft" role="status">
-            {s.scanned(formatNumber(walk.found, 0))}
+            {s.scanned(formatNumber(walkFound, 0))}
           </span>
-          <Button size="sm" icon={<X aria-hidden="true" />} onClick={() => walk.controller.abort()}>
+          <Button size="sm" icon={<X aria-hidden="true" />} onClick={abortWalk}>
             {s.cancel}
           </Button>
         </Card>

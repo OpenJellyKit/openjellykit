@@ -59,6 +59,36 @@ describe('compareSource', () => {
     const readout = await compareSource(left, right, base);
     expect(readout.summary?.text).toBe(s.lineChanges(1, 1));
   });
+
+  it('keeps ignoreWhitespace parity while handling large divergent inputs quickly', async () => {
+    const readout = await compareSource(
+      '  #  Title \nold  line\n  keep   me  \n',
+      '# Title\nnew line\nkeep me\n',
+      { ...base, ignoreWhitespace: true },
+    );
+    expect(readout.summary).toEqual({ tone: 'info', text: s.lineChanges(1, 1) });
+    expect(segmentsOf(readout.sections)).toEqual([
+      { text: '  # Title\n' },
+      { text: '- old  line\n', tone: 'remove' },
+      { text: '+ new line\n', tone: 'add' },
+      { text: '  keep me\n' },
+    ]);
+
+    const left = Array.from({ length: 5_000 }, (_, i) => `  left   row   ${i}  `).join('\n');
+    const right = Array.from({ length: 5_000 }, (_, i) => `  right   row   ${i}  `).join('\n');
+    const started = performance.now();
+    const divergent = await compareSource(left, right, { ...base, ignoreWhitespace: true });
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(divergent.summary?.text).toBe(s.lineChanges(5_000, 5_000));
+  });
+
+  it('throws a localized ToolError when diff limits are exceeded', async () => {
+    const left = ['a', 'b', 'c', 'd', 'e', 'f'].join('\n');
+    const right = ['f', 'e', 'd', 'c', 'b', 'a'].join('\n');
+    await expect(
+      compareSource(left, right, base, { timeoutMs: 5000, maxEdits: 1 }),
+    ).rejects.toThrow(s.tooDifferent);
+  });
 });
 
 describe('markdownBlocks', () => {

@@ -500,8 +500,12 @@ export async function thumbprint(key: Key): Promise<string> {
         ? ['crv', 'kty', 'x', 'y']
         : ['crv', 'kty', 'x'];
   const canonical = `{${required.map((name) => `${JSON.stringify(name)}:${JSON.stringify(members[name])}`).join(',')}}`;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
-  return b64url(new Uint8Array(digest));
+  const bytes = new TextEncoder().encode(canonical);
+  const subtle = globalThis.crypto?.subtle;
+  const digest = subtle
+    ? new Uint8Array(await subtle.digest('SHA-256', bytes))
+    : (await import('@noble/hashes/sha2.js')).sha256(bytes);
+  return b64url(digest);
 }
 
 // ---------------------------------------------------------------------------

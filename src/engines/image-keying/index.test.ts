@@ -299,6 +299,88 @@ describe('removeBackground', () => {
     expect(performance.now() - started).toBeLessThan(3000);
     expect(stats.cleared).toBeGreaterThan(width * height * 0.7);
   });
+
+  it('handles softness band boundaries identically in global and edges modes', () => {
+    // White key, tolerance 40 % (inner = 0.2 -> 51 grey steps), softness 40 % (band = 0.1 -> 25.5 steps; outer = 0.3 -> 76.5 steps).
+    // Distances from white [255, 255, 255]:
+    // - i: [204, 204, 204] -> 51 / 255 = 0.2 (exact inner boundary -> cleared)
+    // - z: [203, 203, 203] with alpha=1 -> inside band, Math.round(1 * factor) === 0 (counted as cleared, not softened)
+    // - m: [191, 191, 191] -> 64 / 255 = 0.25098... (mid-band -> alpha 130)
+    // - o: [178, 178, 178] -> 77 / 255 > 0.3 (just past outer edge -> untouched 255, blocks edges fill)
+    // - w: [255, 255, 255] behind wall `o`
+    const pal: Record<string, [number, number, number, number]> = {
+      i: [204, 204, 204, 255],
+      z: [203, 203, 203, 1],
+      m: [191, 191, 191, 255],
+      o: [178, 178, 178, 255],
+      w: [255, 255, 255, 255],
+    };
+    const globalPic = picture(['izmow'], pal);
+    const globalStats = removeBackground(globalPic.data, 5, 1, {
+      color: { r: 255, g: 255, b: 255 },
+      mode: 'global',
+      tolerance: 40,
+      softness: 40,
+    });
+    expect([
+      globalPic.data[3],
+      globalPic.data[7],
+      globalPic.data[11],
+      globalPic.data[15],
+      globalPic.data[19],
+    ]).toEqual([0, 0, 130, 255, 0]);
+    expect(globalStats).toEqual({ cleared: 3, softened: 1, despilled: 0, total: 5 });
+
+    // In edges mode, `o` (just outside softness band) on all 4 orthogonal sides walls off the
+    // center `w`, while `i`, `m`, and `z` on the corners are processed identically to global mode.
+    const edgesPic = picture(['iom', 'owo', 'zoo'], pal);
+    const edgesStats = removeBackground(edgesPic.data, 3, 3, {
+      color: { r: 255, g: 255, b: 255 },
+      mode: 'edges',
+      tolerance: 40,
+      softness: 40,
+    });
+    // Center pixel (index 4) stays untouched at 255 because `o` does not join the fill.
+    expect(edgesPic.data[4 * 4 + 3]).toBe(255);
+    // Corner matches: i (idx 0 -> 0), m (idx 2 -> 130), z (idx 6 -> 0).
+    expect(edgesPic.data[0 * 4 + 3]).toBe(0);
+    expect(edgesPic.data[2 * 4 + 3]).toBe(130);
+    expect(edgesPic.data[6 * 4 + 3]).toBe(0);
+    expect(edgesStats).toEqual({ cleared: 2, softened: 1, despilled: 0, total: 9 });
+  });
+
+  it('matches reference rampAlpha across chromaKey and removeBackground softness bands', () => {
+    const samples: Array<[number, number, number, number]> = [
+      [0, 177, 64, 255],
+      [20, 180, 70, 255],
+      [80, 190, 95, 255],
+      [120, 200, 110, 255],
+      [150, 180, 140, 255],
+      [200, 170, 150, 255],
+      [120, 200, 110, 1],
+    ];
+    const chromaData = new Uint8ClampedArray(samples.flat());
+    const tolerance = 25;
+    const softness = 40;
+    const cStats = chromaKey(chromaData, samples.length, 1, {
+      key: GREEN,
+      tolerance,
+      softness,
+      spill: 0,
+    });
+    const inner = (tolerance / 100) * 0.5;
+    const band = (softness / 100) * 0.25;
+    let cleared = 0;
+    let softened = 0;
+    samples.forEach(([r, g, b, a], idx) => {
+      const factor = rampAlpha(chromaDistance({ r, g, b }, GREEN), inner, band);
+      const expected = Math.round(a * factor);
+      expect(chromaData[idx * 4 + 3]).toBe(expected);
+      if (expected === 0) cleared++;
+      else if (factor < 1) softened++;
+    });
+    expect(cStats).toEqual({ cleared, softened, despilled: 0, total: samples.length });
+  });
 });
 
 describe('detectBackground', () => {

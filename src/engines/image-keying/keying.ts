@@ -110,6 +110,9 @@ export function chromaKey(
   checkPixels(data, width, height);
   const inner = percent(options.tolerance) * CHROMA_TOLERANCE_SPAN;
   const band = percent(options.softness) * CHROMA_SOFTNESS_SPAN;
+  const outer = inner + band;
+  const innerSq = inner * inner;
+  const outerSq = outer * outer;
   const spill = percent(options.spill);
   const keyCb = cb(options.key.r, options.key.g, options.key.b);
   const keyCr = cr(options.key.r, options.key.g, options.key.b);
@@ -127,16 +130,27 @@ export function chromaKey(
       stats.cleared++;
       continue;
     }
-    const factor = rampAlpha(Math.hypot(cb(r, g, b) - keyCb, cr(r, g, b) - keyCr), inner, band);
-    if (factor === 0) {
+    const dCb = cb(r, g, b) - keyCb;
+    const dCr = cr(r, g, b) - keyCr;
+    const dSq = dCb * dCb + dCr * dCr;
+    if (dSq <= innerSq) {
       data[i + 3] = 0;
       stats.cleared++;
       continue;
     }
-    if (factor < 1) {
-      data[i + 3] = Math.round(alpha * factor);
-      if (data[i + 3] === 0) stats.cleared++;
-      else stats.softened++;
+    if (band > 0 && dSq < outerSq) {
+      const factor = (Math.sqrt(dSq) - inner) / band;
+      if (factor <= 0) {
+        data[i + 3] = 0;
+        stats.cleared++;
+        continue;
+      }
+      if (factor < 1) {
+        const next = Math.round(alpha * factor);
+        data[i + 3] = next;
+        if (next === 0) stats.cleared++;
+        else stats.softened++;
+      }
     }
     if (spill > 0) {
       const value = data[i + channel]!;
@@ -191,40 +205,47 @@ export function removeBackground(
   checkPixels(data, width, height);
   const inner = percent(options.tolerance) * SOLID_TOLERANCE_SPAN;
   const band = percent(options.softness) * SOLID_SOFTNESS_SPAN;
+  const innerRgb = inner * RGB_SPAN;
+  const outerRgb = (inner + band) * RGB_SPAN;
+  const innerSq = innerRgb * innerRgb;
+  const outerSq = outerRgb * outerRgb;
   const { r: kr, g: kg, b: kb } = options.color;
   const total = width * height;
   const stats: KeyStats = { cleared: 0, softened: 0, despilled: 0, total };
 
-  const distanceAt = (pixel: number): number => {
-    const i = pixel * 4;
-    return Math.hypot(data[i]! - kr, data[i + 1]! - kg, data[i + 2]! - kb) / RGB_SPAN;
-  };
-  const apply = (pixel: number): void => {
-    const i = pixel * 4 + 3;
-    const alpha = data[i]!;
-    if (alpha === 0) {
-      stats.cleared++;
-      return;
-    }
-    const factor = rampAlpha(distanceAt(pixel), inner, band);
-    if (factor === 1) return;
-    data[i] = Math.round(alpha * factor);
-    if (data[i] === 0) stats.cleared++;
-    else stats.softened++;
-  };
-
   if (options.mode === 'global') {
-    for (let pixel = 0; pixel < total; pixel++) apply(pixel);
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3]!;
+      if (alpha === 0) {
+        stats.cleared++;
+        continue;
+      }
+      const dr = data[i]! - kr;
+      const dg = data[i + 1]! - kg;
+      const db = data[i + 2]! - kb;
+      const dSq = dr * dr + dg * dg + db * db;
+      if (dSq <= innerSq) {
+        data[i + 3] = 0;
+        stats.cleared++;
+      } else if (band > 0 && dSq < outerSq) {
+        const factor = (Math.sqrt(dSq) / RGB_SPAN - inner) / band;
+        if (factor <= 0) {
+          data[i + 3] = 0;
+          stats.cleared++;
+        } else if (factor < 1) {
+          const next = Math.round(alpha * factor);
+          data[i + 3] = next;
+          if (next === 0) stats.cleared++;
+          else stats.softened++;
+        }
+      }
+    }
     return stats;
   }
 
   // A pixel joins the fill when it is transparent or within reach of the key colour; the reach
   // is strict at the outer edge of the band, where the ramp would leave it untouched anyway.
-  const reach = band > 0 ? inner + band : inner;
-  const joins = (pixel: number): boolean =>
-    data[pixel * 4 + 3] === 0 ||
-    (band > 0 ? distanceAt(pixel) < reach : distanceAt(pixel) <= reach);
-
+  // Each pixel is visited at most once, so its alpha is updated inline without recomputing distance.
   const seen = new Uint8Array(total);
   const queue = new Int32Array(total);
   let head = 0;
@@ -232,7 +253,36 @@ export function removeBackground(
   const visit = (pixel: number): void => {
     if (seen[pixel]) return;
     seen[pixel] = 1;
-    if (joins(pixel)) queue[tail++] = pixel;
+    const i = pixel * 4;
+    const alpha = data[i + 3]!;
+    if (alpha === 0) {
+      stats.cleared++;
+      queue[tail++] = pixel;
+      return;
+    }
+    const dr = data[i]! - kr;
+    const dg = data[i + 1]! - kg;
+    const db = data[i + 2]! - kb;
+    const dSq = dr * dr + dg * dg + db * db;
+    if (dSq <= innerSq) {
+      data[i + 3] = 0;
+      stats.cleared++;
+      queue[tail++] = pixel;
+    } else if (band > 0 && dSq < outerSq) {
+      const factor = (Math.sqrt(dSq) / RGB_SPAN - inner) / band;
+      if (factor < 1) {
+        if (factor <= 0) {
+          data[i + 3] = 0;
+          stats.cleared++;
+        } else {
+          const next = Math.round(alpha * factor);
+          data[i + 3] = next;
+          if (next === 0) stats.cleared++;
+          else stats.softened++;
+        }
+        queue[tail++] = pixel;
+      }
+    }
   };
   for (let x = 0; x < width; x++) {
     visit(x);
@@ -251,7 +301,6 @@ export function removeBackground(
     if (pixel >= width) visit(pixel - width);
     if (pixel < total - width) visit(pixel + width);
   }
-  for (let i = 0; i < tail; i++) apply(queue[i]!);
   return stats;
 }
 

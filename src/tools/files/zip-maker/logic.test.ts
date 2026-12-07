@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ToolError } from '@/lib/errors';
-import { archiveFileName, createZip, isAlreadyCompressed } from './logic';
+import { archiveFileName, createZip, createZipFromFiles, isAlreadyCompressed } from './logic';
 
 const text = (value: string) => new TextEncoder().encode(value);
 const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
@@ -89,6 +89,47 @@ describe('createZip', () => {
     );
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('compresses entries larger than 160 KB without spawning inline Workers', async () => {
+    const workerSpy = vi.fn(() => {
+      throw new Error('inline Worker must not be spawned');
+    });
+    vi.stubGlobal('Worker', workerSpy);
+    try {
+      const payload = text('0123456789abcdef'.repeat(20_000)); // 320 KB > 160 KB fflate threshold
+      const zip = await createZip([{ name: 'large.txt', data: payload }], 'normal');
+      expect(workerSpy).not.toHaveBeenCalled();
+      expect(decode(unzipSync(zip)['large.txt'])).toBe(decode(payload));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('createZipFromFiles', () => {
+  it('streams File inputs into a zip Blob with progress and handles cancellation', async () => {
+    const files = [
+      new File(['hello streaming world'], 'hello.txt', { type: 'text/plain' }),
+      new File(['duplicate'], 'hello.txt', { type: 'text/plain' }),
+      new File([''], 'empty.txt', { type: 'text/plain' }),
+    ];
+    const progressEvents: number[] = [];
+    const blob = await createZipFromFiles(files, 'normal', {
+      onProgress: (fraction) => progressEvents.push(fraction),
+    });
+    expect(progressEvents.length).toBeGreaterThanOrEqual(files.length);
+    const extracted = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    expect(Object.keys(extracted)).toEqual(['hello.txt', 'hello (2).txt', 'empty.txt']);
+    expect(decode(extracted['hello.txt'])).toBe('hello streaming world');
+    expect(decode(extracted['hello (2).txt'])).toBe('duplicate');
+    expect(extracted['empty.txt']).toHaveLength(0);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      createZipFromFiles(files, 'normal', { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
 

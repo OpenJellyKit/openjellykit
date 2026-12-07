@@ -141,18 +141,29 @@ function decodeUtf32(bytes: Uint8Array, littleEndian: boolean, skipBom: boolean)
   const offset = skipBom ? 4 : 0;
   let hadInvalid = (bytes.length - offset) % 4 !== 0;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const parts: string[] = [];
+  const CHUNK = 4096;
+  const codePoints = new Array<number>(CHUNK);
+  const chunks: string[] = [];
+  let count = 0;
   for (let i = offset; i + 3 < bytes.length; i += 4) {
     const cp = view.getUint32(i, littleEndian);
     if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-      parts.push('\uFFFD');
+      codePoints[count++] = 0xfffd;
       hadInvalid = true;
     } else {
-      parts.push(String.fromCodePoint(cp));
+      codePoints[count++] = cp;
+    }
+    if (count === CHUNK) {
+      chunks.push(String.fromCodePoint(...codePoints));
+      count = 0;
     }
   }
+  if (count > 0) {
+    codePoints.length = count;
+    chunks.push(String.fromCodePoint(...codePoints));
+  }
   return {
-    text: parts.join(''),
+    text: chunks.join(''),
     usedEncoding: littleEndian ? 'utf-32le' : 'utf-32be',
     hadInvalidBytes: hadInvalid,
   };
@@ -160,14 +171,10 @@ function decodeUtf32(bytes: Uint8Array, littleEndian: boolean, skipBom: boolean)
 
 function decodeTrueIso88591(bytes: Uint8Array): string {
   const chunks: string[] = [];
-  const step = 8192;
+  const step = 4096;
   for (let i = 0; i < bytes.length; i += step) {
     const end = Math.min(i + step, bytes.length);
-    let s = '';
-    for (let j = i; j < end; j++) {
-      s += String.fromCharCode(bytes[j] ?? 0);
-    }
-    chunks.push(s);
+    chunks.push(String.fromCharCode(...bytes.subarray(i, end)));
   }
   return chunks.join('');
 }
@@ -356,9 +363,18 @@ export function detectEncoding(bytes: Uint8Array): DetectionResult {
     };
   }
 
-  // Strict UTF-8 validation
+  // Strict UTF-8 validation — if the 64 KB sample ended mid-character, include up to 3 trailing
+  // UTF-8 continuation bytes (10xxxxxx) so valid >64 KB UTF-8 files are never split mid-sequence.
+  let utf8End = sample.length;
+  if (bytes.length > sample.length) {
+    const maxEnd = Math.min(bytes.length, sample.length + 3);
+    while (utf8End < maxEnd && ((bytes[utf8End] ?? 0) & 0xc0) === 0x80) {
+      utf8End++;
+    }
+  }
+  const utf8Sample = utf8End === sample.length ? sample : bytes.subarray(0, utf8End);
   try {
-    new TextDecoder('utf-8', { fatal: true }).decode(sample);
+    new TextDecoder('utf-8', { fatal: true }).decode(utf8Sample);
     return {
       encoding: 'utf-8',
       confidence: 99,
@@ -421,28 +437,67 @@ export function detectEncoding(bytes: Uint8Array): DetectionResult {
   };
 }
 
-function appendAsciiString(out: number[], str: string): void {
-  for (let i = 0; i < str.length; i++) {
-    out.push(str.charCodeAt(i) & 0x7f);
+class ByteWriter {
+  private buf: Uint8Array;
+  private len = 0;
+
+  constructor(initialCapacity: number) {
+    this.buf = new Uint8Array(Math.max(16, initialCapacity));
+  }
+
+  private ensure(extra: number): void {
+    const needed = this.len + extra;
+    if (needed <= this.buf.length) return;
+    let nextCap = this.buf.length;
+    while (nextCap < needed) nextCap *= 2;
+    const next = new Uint8Array(nextCap);
+    next.set(this.buf.subarray(0, this.len));
+    this.buf = next;
+  }
+
+  pushByte(b: number): void {
+    this.ensure(1);
+    this.buf[this.len++] = b;
+  }
+
+  pushAscii(str: string): void {
+    this.ensure(str.length);
+    for (let i = 0; i < str.length; i++) {
+      this.buf[this.len++] = str.charCodeAt(i) & 0x7f;
+    }
+  }
+
+  finish(): Uint8Array {
+    return this.len === this.buf.length ? this.buf : this.buf.slice(0, this.len);
   }
 }
 
-function applyUnmappableFallback(out: number[], cp: number, fallback: FallbackStrategy): void {
+function applyUnmappableFallback(out: ByteWriter, cp: number, fallback: FallbackStrategy): void {
   if (fallback === 'strip') return;
   if (fallback === 'replace') {
-    out.push(0x3f); // '?'
+    out.pushByte(0x3f); // '?'
     return;
   }
   if (fallback === 'entity') {
-    appendAsciiString(out, `&#x${cp.toString(16).toUpperCase()};`);
+    out.pushAscii(`&#x${cp.toString(16).toUpperCase()};`);
     return;
   }
   // 'escape'
   if (cp <= 0xffff) {
-    appendAsciiString(out, `\\u${cp.toString(16).toUpperCase().padStart(4, '0')}`);
+    out.pushAscii(`\\u${cp.toString(16).toUpperCase().padStart(4, '0')}`);
   } else {
-    appendAsciiString(out, `\\u{${cp.toString(16).toUpperCase()}}`);
+    out.pushAscii(`\\u{${cp.toString(16).toUpperCase()}}`);
   }
+}
+
+function countCodePoints(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i) ?? 0;
+    count++;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return count;
 }
 
 /** Encode a JavaScript string into the requested target charset. */
@@ -487,12 +542,8 @@ export function encodeText(
 
   if (target === 'utf-32le-bom' || target === 'utf-32be-bom') {
     const littleEndian = target === 'utf-32le-bom';
-    const cps: number[] = [];
-    for (const ch of text) {
-      const cp = ch.codePointAt(0);
-      if (cp !== undefined) cps.push(cp);
-    }
-    const out = new Uint8Array(4 + cps.length * 4);
+    const cpCount = countCodePoints(text);
+    const out = new Uint8Array(4 + cpCount * 4);
     const view = new DataView(out.buffer);
     if (littleEndian) {
       out[0] = 0xff;
@@ -505,42 +556,48 @@ export function encodeText(
       out[2] = 0xfe;
       out[3] = 0xff;
     }
-    for (let i = 0; i < cps.length; i++) {
-      view.setUint32(4 + i * 4, cps[i] ?? 0, littleEndian);
+    let offset = 4;
+    for (let i = 0; i < text.length;) {
+      const cp = text.codePointAt(i) ?? 0;
+      view.setUint32(offset, cp, littleEndian);
+      offset += 4;
+      i += cp > 0xffff ? 2 : 1;
     }
     return { bytes: out, unmappableCount: 0, bomLength: 4 };
   }
 
   if (target === 'ascii') {
-    const out: number[] = [];
+    const out = new ByteWriter(text.length);
     let unmappable = 0;
-    for (const ch of text) {
-      const cp = ch.codePointAt(0) ?? 0;
+    for (let i = 0; i < text.length;) {
+      const cp = text.codePointAt(i) ?? 0;
+      i += cp > 0xffff ? 2 : 1;
       if (cp <= 0x7f) {
-        out.push(cp);
+        out.pushByte(cp);
       } else {
         unmappable++;
         applyUnmappableFallback(out, cp, fallback);
       }
     }
-    return { bytes: new Uint8Array(out), unmappableCount: unmappable, bomLength: 0 };
+    return { bytes: out.finish(), unmappableCount: unmappable, bomLength: 0 };
   }
 
   // Single-byte legacy encoding
   const map = getSingleByteReverseMap(target);
-  const out: number[] = [];
+  const out = new ByteWriter(text.length);
   let unmappable = 0;
-  for (const ch of text) {
-    const cp = ch.codePointAt(0) ?? 0;
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i) ?? 0;
+    i += cp > 0xffff ? 2 : 1;
     const mapped = map.get(cp);
     if (mapped !== undefined) {
-      out.push(mapped);
+      out.pushByte(mapped);
     } else {
       unmappable++;
       applyUnmappableFallback(out, cp, fallback);
     }
   }
-  return { bytes: new Uint8Array(out), unmappableCount: unmappable, bomLength: 0 };
+  return { bytes: out.finish(), unmappableCount: unmappable, bomLength: 0 };
 }
 
 /** Count lines, characters, and line-ending style. */
@@ -571,7 +628,7 @@ export function analyzeTextStats(text: string): TextStats {
 
   return {
     lines: text.length === 0 ? 0 : totalBreaks + 1,
-    chars: [...text].length,
+    chars: countCodePoints(text),
     eol,
   };
 }
@@ -609,8 +666,9 @@ function tryStrictSingleByteEncode(text: string, enc: SingleByteEncoding): Uint8
   const map = getSingleByteReverseMap(enc);
   const bytes = new Uint8Array(text.length);
   let idx = 0;
-  for (const ch of text) {
-    const cp = ch.codePointAt(0) ?? 0;
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i) ?? 0;
+    i += cp > 0xffff ? 2 : 1;
     const b = map.get(cp);
     if (b === undefined) return null;
     if (idx >= bytes.length) return null;
@@ -620,7 +678,7 @@ function tryStrictSingleByteEncode(text: string, enc: SingleByteEncoding): Uint8
 }
 
 const MOJIBAKE_MARKER_RE =
-  /(?:Ã[\u0080-\u00BF]|Â[\u0080-\u00BF]|â€[˜™œ¦“”–—•]|â‚¬|ï»¿|Ð[\u0080-\u00BF]|Ñ[\u0080-\u00BF])/g;
+  /(?:Ã[\u0080-\u00BF]|Â[\u0080-\u00BF]|â€[˜™œ ¦“”–—•]|â‚¬|ï»¿|Ð[\u0080-\u00BF]|Ñ[\u0080-\u00BF])/g;
 
 function countMojibakeMarkers(str: string): number {
   const matches = str.match(MOJIBAKE_MARKER_RE);
@@ -629,8 +687,9 @@ function countMojibakeMarkers(str: string): number {
 
 function countNonAsciiReadable(str: string): number {
   let count = 0;
-  for (const ch of str) {
-    const cp = ch.codePointAt(0) ?? 0;
+  for (let i = 0; i < str.length;) {
+    const cp = str.codePointAt(i) ?? 0;
+    i += cp > 0xffff ? 2 : 1;
     if (
       (cp >= 0x00c0 && cp <= 0x024f) ||
       (cp >= 0x0400 && cp <= 0x04ff) ||
@@ -674,6 +733,7 @@ export function analyzeMojibake(text: string): MojibakeCandidate[] {
   if (!hasNonAscii) return [];
 
   const originalMarkers = countMojibakeMarkers(text);
+  const originalCodePoints = countCodePoints(text);
   const results: MojibakeCandidate[] = [];
   const seenOutputs = new Set<string>();
 
@@ -693,7 +753,7 @@ export function analyzeMojibake(text: string): MojibakeCandidate[] {
       }
     }
     const newMarkers = countMojibakeMarkers(repaired);
-    const lengthDrop = Math.max(0, [...text].length - [...repaired].length);
+    const lengthDrop = Math.max(0, originalCodePoints - countCodePoints(repaired));
     const markersResolved = Math.max(0, originalMarkers - newMarkers);
     const readable = countNonAsciiReadable(repaired);
     const score = markersResolved * 30 + lengthDrop * 12 + readable * 4 + bonus - newMarkers * 45;

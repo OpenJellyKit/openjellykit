@@ -5,7 +5,7 @@ import {
   LARGE_CANVAS_PIXELS,
   MIME_OF,
 } from '@/engines/image-canvas';
-import { canvasToBlob, renderScaled } from '@/lib/files';
+import { canvasToBlob, releaseCanvas, renderScaled } from '@/lib/files';
 import {
   encoderQuality,
   outputFormat,
@@ -25,12 +25,15 @@ export async function processImage(
   file: File,
   options: PipelineOptions,
   writable?: readonly string[],
+  signal?: AbortSignal,
 ): Promise<{ name: string; blob: Blob }> {
+  signal?.throwIfAborted();
   // A phone may open a very large photo at a reduced size. Sizes are worked out from the real one,
   // and a result that needs more pixels than were opened is refused, naming the size that works.
   const image = await decodeImage(file, { allowReduced: true, maxPixels: LARGE_CANVAS_PIXELS });
   const bitmap = image.bitmap;
   try {
+    signal?.throwIfAborted();
     const size = targetSize(image.reducedFrom ?? image, options);
     assertDecodedCovers(image, size);
     const sourceType = image.format ? MIME_OF[image.format] : file.type;
@@ -40,15 +43,21 @@ export async function processImage(
     const canvas = renderScaled(bitmap, size.width, size.height, {
       background: chosen.mime === 'image/jpeg' ? '#ffffff' : undefined,
     });
-    const format = outputFormat(sourceType, options.format, writable, () =>
-      hasTransparency(canvas),
-    );
-    const blob = await canvasToBlob(
-      canvas,
-      format.mime,
-      encoderQuality(format.mime, options.quality),
-    );
-    return { name: outputName(file.name, format.extension), blob };
+    try {
+      signal?.throwIfAborted();
+      const format = outputFormat(sourceType, options.format, writable, () =>
+        hasTransparency(canvas),
+      );
+      const blob = await canvasToBlob(
+        canvas,
+        format.mime,
+        encoderQuality(format.mime, options.quality),
+      );
+      signal?.throwIfAborted();
+      return { name: outputName(file.name, format.extension), blob };
+    } finally {
+      releaseCanvas(canvas);
+    }
   } finally {
     image.close();
   }

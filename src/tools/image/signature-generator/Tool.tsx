@@ -23,7 +23,7 @@ import {
   type StrokeStyle,
 } from '@/engines/ink-strokes';
 import { downloadBlob, downloadText } from '@/lib/download';
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import {
   Button,
   ErrorNotice,
@@ -127,7 +127,10 @@ export default function SignatureGenerator() {
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      releaseCanvas(canvas);
+    };
   }, []);
 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
@@ -189,18 +192,24 @@ export default function SignatureGenerator() {
     try {
       const plan = exportPlan(history.present, values);
       const canvas = createCanvas(plan.width, plan.height);
-      const context = context2d(canvas);
-      context.setTransform(
-        plan.scale,
-        0,
-        0,
-        plan.scale,
-        -plan.box.x * plan.scale,
-        -plan.box.y * plan.scale,
-      );
-      context.fillStyle = plan.color;
-      for (const d of plan.paths) context.fill(new Path2D(d));
-      downloadBlob(await canvasToBlob(canvas, 'image/png'), 'signature.png');
+      let blob: Blob;
+      try {
+        const context = context2d(canvas);
+        context.setTransform(
+          plan.scale,
+          0,
+          0,
+          plan.scale,
+          -plan.box.x * plan.scale,
+          -plan.box.y * plan.scale,
+        );
+        context.fillStyle = plan.color;
+        for (const d of plan.paths) context.fill(new Path2D(d));
+        blob = await canvasToBlob(canvas, 'image/png');
+      } finally {
+        releaseCanvas(canvas);
+      }
+      downloadBlob(blob, 'signature.png');
     } catch (error) {
       setFailure(error);
     }

@@ -30,4 +30,6 @@ export const s = defineStrings('shells/visual', {
   saveFailed: (format: string) => `This browser could not save a ${format} file`,
   exportFailed: 'That file could not be created',
   noDrawingSurface: 'This browser could not create a drawing surface.',
+  outputTooLarge: (width: number, height: number) =>
+    `That image (${width} × ${height} px) is too large for this browser to draw.`,
 });

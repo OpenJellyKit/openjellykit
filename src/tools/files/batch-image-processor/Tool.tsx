@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { supportedEncodeTypes } from '@/engines/image-canvas';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { bytesToBlob } from '@/lib/files';
@@ -25,6 +26,12 @@ function lanes(): number {
 
 export default function BatchImageProcessor() {
   const format = useWritableFormat(fields, 'format', TYPE_OF, PREFERRED);
+  useEffect(
+    () => () => {
+      for (const client of pool) client.terminate();
+    },
+    [],
+  );
   // A moment on a first visit, while the browser is asked which formats it writes.
   if (!format.fields) return null;
   return (
@@ -53,7 +60,7 @@ export default function BatchImageProcessor() {
                 const result =
                   offThread && client
                     ? await client.run((api) => api.processImage(file, options, writable), signal)
-                    : await processImage(file, options, writable);
+                    : await processImage(file, options, writable, signal);
                 signal.throwIfAborted();
                 done++;
                 progress(done / (files.length + 1), s.processing(done, files.length));

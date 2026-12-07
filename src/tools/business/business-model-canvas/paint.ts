@@ -1,4 +1,4 @@
-import { canvasToBlob, context2d, createCanvas } from '@/lib/files';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas } from '@/lib/files';
 import { code } from '@/lib/strings';
 import { layoutBoard, PAGE, type Board } from './logic';
 import type { TemplateId } from './options';
@@ -14,30 +14,34 @@ export async function boardPng(
   board: Board,
 ): Promise<{ blob: Blob; overflowed: number }> {
   const canvas = createCanvas(PAGE.width * SCALE, PAGE.height * SCALE);
-  const context = context2d(canvas);
-  const font = (size: number, bold: boolean) => code`${bold ? 'bold ' : ''}${size}px ${FONT}`;
-  const layout = layoutBoard(template, board, (text, size, bold) => {
-    context.font = font(size, bold);
-    return context.measureText(text).width;
-  });
+  try {
+    const context = context2d(canvas);
+    const font = (size: number, bold: boolean) => code`${bold ? 'bold ' : ''}${size}px ${FONT}`;
+    const layout = layoutBoard(template, board, (text, size, bold) => {
+      context.font = font(size, bold);
+      return context.measureText(text).width;
+    });
 
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.scale(SCALE, SCALE);
-  context.textBaseline = 'alphabetic';
-  context.lineWidth = 0.75;
-  context.strokeStyle = '#73737f';
-  context.fillStyle = '#1a1a1f';
-  for (const item of layout.items) {
-    if (item.kind === 'rect') context.strokeRect(item.x, item.y, item.width, item.height);
-    else if (item.kind === 'dot') {
-      context.beginPath();
-      context.arc(item.x, item.y, item.r, 0, Math.PI * 2);
-      context.fill();
-    } else {
-      context.font = font(item.size, item.bold);
-      context.fillText(item.text, item.x, item.y);
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.scale(SCALE, SCALE);
+    context.textBaseline = 'alphabetic';
+    context.lineWidth = 0.75;
+    context.strokeStyle = '#73737f';
+    context.fillStyle = '#1a1a1f';
+    for (const item of layout.items) {
+      if (item.kind === 'rect') context.strokeRect(item.x, item.y, item.width, item.height);
+      else if (item.kind === 'dot') {
+        context.beginPath();
+        context.arc(item.x, item.y, item.r, 0, Math.PI * 2);
+        context.fill();
+      } else {
+        context.font = font(item.size, item.bold);
+        context.fillText(item.text, item.x, item.y);
+      }
     }
+    return { blob: await canvasToBlob(canvas, 'image/png'), overflowed: layout.overflowed };
+  } finally {
+    releaseCanvas(canvas);
   }
-  return { blob: await canvasToBlob(canvas, 'image/png'), overflowed: layout.overflowed };
 }

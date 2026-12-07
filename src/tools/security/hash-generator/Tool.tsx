@@ -5,7 +5,7 @@ import { byteLength } from '@/lib/text';
 import { createWorkerClient, workerCallback } from '@/lib/worker';
 import { InspectorShell } from '@/shells';
 import type { HashWorkerApi } from './hash.worker';
-import { createRunCache, hashReadout, type Digests } from './logic';
+import { createRunCache, hashReadout, type Digests } from './readout';
 import { s } from './strings';
 import { fields } from './options';
 

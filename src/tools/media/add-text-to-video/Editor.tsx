@@ -18,7 +18,7 @@ import {
   type SourceFacts,
 } from '@/engines/video-transcode';
 import { isAbortError, ToolError } from '@/lib/errors';
-import type { CanvasLike } from '@/lib/files';
+import { releaseCanvas, type CanvasLike } from '@/lib/files';
 import { formatDuration } from '@/lib/format';
 import {
   Button,
@@ -67,7 +67,6 @@ type Drawn = {
   frame: Size;
   duration: number;
   layouts: CaptionLayout[];
-  images: Map<number, CanvasLike>;
   error: unknown;
 };
 
@@ -81,12 +80,6 @@ function drawAll(captions: readonly Caption[], layouts: readonly CaptionLayout[]
     if (caption) images.set(layout.index, drawCaption(caption, layout));
   }
   return images;
-}
-
-function release(canvas: CanvasLike | null | undefined) {
-  if (!canvas) return;
-  canvas.width = 1;
-  canvas.height = 1;
 }
 
 export default function AddTextEditor({
@@ -113,6 +106,7 @@ export default function AddTextEditor({
   const player = useRef<HTMLVideoElement>(null);
   const preview = useRef<HTMLCanvasElement>(null);
   const lastFrame = useRef<{ key: string; canvas: CanvasLike } | null>(null);
+  const captionImages = useRef<Map<number, CanvasLike> | null>(null);
   const resultUrl = useObjectUrl(job.status === 'done' ? job.blob : null);
 
   // A new video replaces what was learnt from the last one; the captions and the preview time stay.
@@ -162,7 +156,7 @@ export default function AddTextEditor({
       reading.abort();
       controller.current?.abort();
       video?.close();
-      release(lastFrame.current?.canvas);
+      releaseCanvas(lastFrame.current?.canvas);
       lastFrame.current = null;
     };
   }, [file]);
@@ -180,9 +174,9 @@ export default function AddTextEditor({
     const duration = base.outputDuration;
     try {
       const layouts = layoutCaptions(captions, frame, duration, measureFor);
-      return { base, frame, duration, layouts, images: drawAll(captions, layouts), error: null };
+      return { base, frame, duration, layouts, error: null };
     } catch (error) {
-      return { base, frame, duration, layouts: [], images: new Map(), error };
+      return { base, frame, duration, layouts: [], error };
     }
   }, [loaded, captions]);
 
@@ -190,6 +184,23 @@ export default function AddTextEditor({
   const frame = placed?.frame ?? null;
   const duration = placed?.duration ?? opened?.duration ?? 0;
   const previewTime = Math.max(0, Math.min(duration, (previewAt / 100) * duration));
+  const hasPreview = Boolean(frame && opened && !previewError);
+
+  useEffect(() => {
+    if (!placed || placed.error) return;
+    const images = drawAll(captions, placed.layouts);
+    captionImages.current = images;
+    return () => {
+      if (captionImages.current === images) captionImages.current = null;
+      for (const canvas of images.values()) releaseCanvas(canvas);
+    };
+  }, [placed, captions]);
+
+  useEffect(() => {
+    if (!hasPreview) return;
+    const element = preview.current;
+    return () => releaseCanvas(element);
+  }, [hasPreview]);
 
   // The preview: the frame at the chosen time, at the output's size, with the captions on show.
   useEffect(() => {
@@ -204,10 +215,10 @@ export default function AddTextEditor({
       if (!picture) {
         picture = await opened.frameAt(previewTime, { width: size.width, height: size.height });
         if (stale) {
-          release(picture);
+          releaseCanvas(picture);
           return;
         }
-        release(lastFrame.current?.canvas);
+        releaseCanvas(lastFrame.current?.canvas);
         lastFrame.current = { key, canvas: picture };
       }
       target.width = size.width;
@@ -216,7 +227,8 @@ export default function AddTextEditor({
       if (!context) return;
       context.drawImage(picture, 0, 0, size.width, size.height);
       const showing = onShow(placed.layouts, previewTime);
-      drawOver(context, showing, placed.images);
+      const images = captionImages.current;
+      if (images) drawOver(context, showing, images);
       setShownAt({ time: previewTime, count: showing.length });
     })().catch((error: unknown) => {
       if (!stale) setPreviewError(error);
@@ -224,7 +236,7 @@ export default function AddTextEditor({
     return () => {
       stale = true;
     };
-  }, [opened, placed, previewTime]);
+  }, [opened, placed, previewTime, captions]);
 
   const working = job.status === 'working';
   const ready = Boolean(placed && !placed.error && placed.layouts.length > 0);
@@ -266,17 +278,21 @@ export default function AddTextEditor({
       if (controller.current === run && !run.signal.aborted) setJob(next);
     };
     const bitmapsFor = async (layouts: readonly CaptionLayout[]) => {
-      const images = layouts === placed.layouts ? placed.images : drawAll(captions, layouts);
+      const images = drawAll(captions, layouts);
       const made: ImageBitmap[] = [];
-      for (const layout of layouts) {
-        const image = images.get(layout.index);
-        if (image) {
-          const bitmap = await createImageBitmap(image);
-          bitmaps.push(bitmap);
-          made.push(bitmap);
+      try {
+        for (const layout of layouts) {
+          const image = images.get(layout.index);
+          if (image) {
+            const bitmap = await createImageBitmap(image);
+            bitmaps.push(bitmap);
+            made.push(bitmap);
+          }
         }
+        return made;
+      } finally {
+        for (const canvas of images.values()) releaseCanvas(canvas);
       }
-      return made;
     };
     update({ status: 'working', progress: null, label: s.checking });
     try {

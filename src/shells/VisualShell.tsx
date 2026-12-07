@@ -5,7 +5,13 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { downloadBlob } from '@/lib/download';
 import { isAbortError, ToolError } from '@/lib/errors';
 import type { Fields, FieldValues } from '@/lib/fields';
-import type { CanvasImageType as EncodeType } from '@/lib/files';
+import {
+  MAX_CANVAS_SIDE,
+  maxCanvasPixels,
+  releaseCanvas,
+  SMALL_CANVAS_PIXELS,
+  type CanvasImageType as EncodeType,
+} from '@/lib/files';
 import { limitStrings } from '@/strings/limits';
 import { s } from '@/strings/shells/visual';
 import { useEncodeTypes } from '@/ui/image-formats';
@@ -37,6 +43,8 @@ export type CanvasSize = { width: number; height: number };
 export type CanvasEnvironment = CanvasSize & {
   /** The image the person supplied, when the tool has a `source`. */
   source: ImageBitmap | null;
+  /** Aborted when a newer paint starts or the tool unmounts. */
+  signal?: AbortSignal;
 };
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';
@@ -179,14 +187,24 @@ export function VisualShell<F extends Fields>({
 
   const needsSource = Boolean(canvas && source && source.required !== false);
   const waitingForSource = needsSource && !bitmap;
-  const size = canvas && !waitingForSource ? canvas.size(values, bitmap) : null;
+  const hasCanvas = Boolean(canvas) && !waitingForSource;
+  const size = hasCanvas ? canvas!.size(values, bitmap) : null;
   const width = size ? Math.max(1, Math.round(size.width)) : 0;
   const height = size ? Math.max(1, Math.round(size.height)) : 0;
+  // Avoid allocating an oversized GPU backing store before `draw` validates and throws.
+  const oversized =
+    width > MAX_CANVAS_SIDE ||
+    height > MAX_CANVAS_SIDE ||
+    (width * height > SMALL_CANVAS_PIXELS && width * height > maxCanvasPixels());
+  const surfaceWidth = oversized ? 1 : width;
+  const surfaceHeight = oversized ? 1 : height;
 
-  const paint = useEffectEvent(async (isCurrent: () => boolean) => {
+  const paint = useEffectEvent(async (signal: AbortSignal) => {
     const element = canvasRef.current;
-    if (!canvas || !element) return;
+    if (!canvas || !element || signal.aborted) return;
     try {
+      if (element.width !== surfaceWidth) element.width = surfaceWidth;
+      if (element.height !== surfaceHeight) element.height = surfaceHeight;
       // Settled by the first call for the life of the element; later calls return the same context.
       const context = element.getContext(
         '2d',
@@ -196,29 +214,44 @@ export function VisualShell<F extends Fields>({
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, element.width, element.height);
       await canvas.draw(context, values, {
-        width: element.width,
-        height: element.height,
+        width,
+        height,
         source: bitmap,
+        signal,
       });
-      if (isCurrent()) {
+      if (oversized) throw new ToolError(s.outputTooLarge(width, height));
+      if (!signal.aborted) {
         setFailure(null);
         setPainted((count) => count + 1);
       }
     } catch (error) {
-      if (isCurrent()) setFailure({ error });
+      if (!signal.aborted && !isAbortError(error)) {
+        releaseCanvas(element);
+        setFailure({ error });
+      }
     }
   });
 
   useEffect(() => {
     if (!canvas || waitingForSource) return;
-    let current = true;
+    const controller = new AbortController();
     // One repaint per frame is plenty while a slider is being dragged.
-    const frame = requestAnimationFrame(() => void paint(() => current));
+    const frame = requestAnimationFrame(() => void paint(controller.signal));
     return () => {
-      current = false;
+      controller.abort();
       cancelAnimationFrame(frame);
     };
   }, [canvas, waitingForSource, values, bitmap, width, height]);
+
+  useEffect(() => {
+    if (!hasCanvas) return;
+    const element = canvasRef.current;
+    return () => releaseCanvas(element);
+  }, [hasCanvas]);
+
+  useEffect(() => {
+    if (failure) releaseCanvas(canvasRef.current);
+  }, [failure]);
 
   const loadAbort = useRef<AbortController | null>(null);
 
@@ -394,8 +427,8 @@ export function VisualShell<F extends Fields>({
             <div className="checker flex max-h-[34rem] min-h-48 items-center justify-center overflow-auto p-4">
               <canvas
                 ref={canvasRef}
-                width={width}
-                height={height}
+                width={surfaceWidth}
+                height={surfaceHeight}
                 role="img"
                 aria-label={alt}
                 className="h-auto max-h-[30rem] w-auto max-w-full rounded-xs shadow-lift"

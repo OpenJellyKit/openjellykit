@@ -1,7 +1,7 @@
 'use client';
 
 import { Binary, CheckCircle2, FileCode2, FileUp, Sparkles, Trash2 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { code } from '@/lib/strings';
 import {
   Badge,
@@ -174,8 +174,18 @@ export default function TextEncodingConverterTool() {
   const [mojibakeInput, setMojibakeInput] = useState<string>(MOJIBAKE_SAMPLES.cp1252);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const loadTokenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadFile = async (file: File) => {
+    const token = ++loadTokenRef.current;
     setFileError(null);
     if (file.size > MAX_FILE_BYTES) {
       setFileError(s.fileTooLarge);
@@ -183,12 +193,14 @@ export default function TextEncodingConverterTool() {
     }
     try {
       const buffer = await file.arrayBuffer();
+      if (!mountedRef.current || loadTokenRef.current !== token) return;
       setRawBytes(new Uint8Array(buffer));
       setFilename(file.name);
       setSampleId(null);
       set('sourceEncoding', 'auto');
       set('mode', 'convert');
     } catch {
+      if (!mountedRef.current || loadTokenRef.current !== token) return;
       setFileError(s.fileReadFailed);
     }
   };
@@ -201,6 +213,7 @@ export default function TextEncodingConverterTool() {
   });
 
   const handleLoadSample = (id: SampleSpec['id']) => {
+    loadTokenRef.current += 1;
     const sample = buildSampleFile(id);
     setFileError(null);
     setRawBytes(sample.bytes);
@@ -370,6 +383,7 @@ export default function TextEncodingConverterTool() {
                         variant="ghost"
                         disabled={!rawBytes}
                         onClick={() => {
+                          loadTokenRef.current += 1;
                           setRawBytes(null);
                           setSampleId(null);
                           setFileError(null);

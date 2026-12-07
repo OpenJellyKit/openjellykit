@@ -17,4 +17,6 @@ export const s = defineStrings('engines/password-encryption', {
   trailing: 'There is extra data after the end of the encrypted content.',
   badMetadata: 'The description stored inside this encrypted data is not readable.',
   tooLarge: 'This is too large to encrypt in one piece.',
+  noWebCrypto:
+    'This browser does not offer Web Crypto here, so encryption and decryption are unavailable. Open the page over HTTPS in a current browser.',
 });

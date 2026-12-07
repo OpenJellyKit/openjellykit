@@ -143,4 +143,41 @@ describe('files/text-encoding-converter logic', () => {
     expect(analyzeTextStats('a\nb\rc')).toEqual({ lines: 3, chars: 5, eol: 'mixed' });
     expect(buildOutputFilename('report.csv', 'utf-8-bom')).toBe('report-utf8bom.csv');
   });
+
+  it('detects >64 KB UTF-8 buffers when a 3-byte or 4-byte character crosses byte 65535', () => {
+    const encoder = new TextEncoder();
+
+    // 3-byte UTF-8 char (€ = E2 82 AC) starting at offset 65535 (spans 65535..65537)
+    const threeByteStart = encoder.encode(`${'a'.repeat(65535)}€ trailing text`);
+    expect(threeByteStart.length).toBeGreaterThan(65536);
+    const det3a = detectEncoding(threeByteStart);
+    expect(det3a.encoding).toBe('utf-8');
+    expect(det3a.isPureAscii).toBe(false);
+
+    // 3-byte UTF-8 char starting at offset 65534 (spans 65534..65536)
+    const threeByteMid = encoder.encode(`${'a'.repeat(65534)}€ trailing text`);
+    const det3b = detectEncoding(threeByteMid);
+    expect(det3b.encoding).toBe('utf-8');
+    expect(det3b.isPureAscii).toBe(false);
+
+    // 4-byte UTF-8 char (🚀 = F0 9F 9A 80) starting at offset 65535 (spans 65535..65538)
+    const fourByteStart = encoder.encode(`${'a'.repeat(65535)}🚀 trailing text`);
+    expect(fourByteStart.length).toBeGreaterThan(65536);
+    const det4 = detectEncoding(fourByteStart);
+    expect(det4.encoding).toBe('utf-8');
+    expect(det4.isPureAscii).toBe(false);
+  });
+
+  it('round-trips large UTF-32 and single-byte strings with astral code points cleanly', () => {
+    const sample = `${'Hello Café € 🚀\n'.repeat(1000)}`;
+    const utf32le = encodeText(sample, 'utf-32le-bom');
+    expect(utf32le.bomLength).toBe(4);
+    const decoded32 = decodeBytes(utf32le.bytes, 'utf-32le');
+    expect(decoded32.hadInvalidBytes).toBe(false);
+    expect(decoded32.text).toBe(sample);
+
+    const cp1252 = encodeText('Café € 🚀', 'windows-1252', 'escape');
+    expect(cp1252.unmappableCount).toBe(1);
+    expect(decodeBytes(cp1252.bytes, 'windows-1252').text).toBe('Café € \\u{1F680}');
+  });
 });

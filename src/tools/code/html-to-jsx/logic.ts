@@ -151,6 +151,16 @@ export function decodeEntities(text: string): string {
 
 // ─── Parsing ────────────────────────────────────────────────────────────────
 
+const TAG_NAME_RE = /[^\s/>]+/y;
+const ATTR_NAME_RE = /[^\s"'>/=]+/y;
+const UNQUOTED_ATTR_RE = /[^\s>]*/y;
+const RAW_CLOSE_RE: Record<string, RegExp> = {
+  script: /<\/script[\s>/]/gi,
+  style: /<\/style[\s>/]/gi,
+  textarea: /<\/textarea[\s>/]/gi,
+  title: /<\/title[\s>/]/gi,
+};
+
 /** Builds a tree from HTML the way a forgiving reader would: unclosed tags close at their parent's end. */
 export function parseHtml(html: string): ElementNode {
   const root: ElementNode = { type: 'element', name: '', attrs: [], children: [] };
@@ -191,7 +201,8 @@ export function parseHtml(html: string): ElementNode {
     if (next === '/' && /[a-z]/i.test(html[lt + 2] ?? '')) {
       pushText(html.slice(at, lt));
       const end = html.indexOf('>', lt);
-      const name = /^[^\s/>]+/.exec(html.slice(lt + 2))?.[0] ?? '';
+      TAG_NAME_RE.lastIndex = lt + 2;
+      const name = TAG_NAME_RE.exec(html)?.[0] ?? '';
       at = end < 0 ? length : end + 1;
       const lower = name.toLowerCase();
       for (let index = stack.length - 1; index > 0; index -= 1) {
@@ -211,8 +222,8 @@ export function parseHtml(html: string): ElementNode {
 
     pushText(html.slice(at, lt));
     let index = lt + 1;
-    const nameMatch = /^[^\s/>]+/.exec(html.slice(index, index + 256));
-    const written = nameMatch?.[0] ?? '';
+    TAG_NAME_RE.lastIndex = index;
+    const written = TAG_NAME_RE.exec(html)?.[0] ?? '';
     index += written.length;
     // HTML tag names ignore case, but JSX reads a capitalised one as a component. No HTML or
     // SVG element starts with a capital, so those are lower-cased; linearGradient keeps its case.
@@ -236,7 +247,8 @@ export function parseHtml(html: string): ElementNode {
         }
         continue;
       }
-      const attrName = /^[^\s"'>/=]+/.exec(html.slice(index, index + 256))?.[0] ?? character;
+      ATTR_NAME_RE.lastIndex = index;
+      const attrName = ATTR_NAME_RE.exec(html)?.[0] ?? character;
       index += attrName.length;
       let cursor = index;
       while (cursor < length && /\s/.test(html[cursor] ?? '')) cursor += 1;
@@ -251,7 +263,8 @@ export function parseHtml(html: string): ElementNode {
           value = html.slice(cursor + 1, end);
           cursor = end + 1;
         } else {
-          const raw = /^[^\s>]*/.exec(html.slice(cursor))?.[0] ?? '';
+          UNQUOTED_ATTR_RE.lastIndex = cursor;
+          const raw = UNQUOTED_ATTR_RE.exec(html)?.[0] ?? '';
           value = raw;
           cursor += raw.length;
         }
@@ -277,14 +290,14 @@ export function parseHtml(html: string): ElementNode {
     const element: ElementNode = { type: 'element', name, attrs, children: [] };
     top().children.push(element);
     if (selfClosing || VOID.has(lower)) continue;
-    if (RAW.has(lower) || lower === 'textarea' || lower === 'title') {
-      const closePattern = new RegExp(`</${lower}[\\s>/]`, 'i');
-      const rest = html.slice(at);
-      const match = closePattern.exec(rest);
-      const content = match ? rest.slice(0, match.index) : rest;
+    const closePattern = own(RAW_CLOSE_RE, lower);
+    if (closePattern) {
+      closePattern.lastIndex = at;
+      const match = closePattern.exec(html);
+      const content = match ? html.slice(at, match.index) : html.slice(at);
       if (content !== '') element.children.push({ type: 'text', value: content });
       if (match) {
-        const end = html.indexOf('>', at + match.index);
+        const end = html.indexOf('>', match.index);
         at = end < 0 ? length : end + 1;
       } else {
         at = length;

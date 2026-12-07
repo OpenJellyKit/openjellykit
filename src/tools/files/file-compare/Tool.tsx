@@ -22,7 +22,7 @@ import {
   useToolRuntime,
 } from '@/ui';
 import type { CompareWorkerApi } from './compare.worker';
-import { comparisonReadout } from './logic';
+import { comparisonReadout } from './readout';
 import { fields } from './options';
 import { s } from './strings';
 

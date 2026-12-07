@@ -2,7 +2,7 @@
 
 import { decodeBitmap } from '@/engines/image-canvas';
 import { ToolError } from '@/lib/errors';
-import { context2d, renderScaled } from '@/lib/files';
+import { context2d, releaseCanvas, renderScaled } from '@/lib/files';
 import { createWorkerClient, transfer } from '@/lib/worker';
 import { InspectorShell } from '@/shells';
 import { distinct, scanReadout, scanSizes } from './logic';
@@ -55,12 +55,19 @@ async function scan(file: File, signal: AbortSignal): Promise<string[]> {
       const canvas = renderScaled(bitmap, bitmap.width * scale, bitmap.height * scale, {
         background: '#ffffff',
       });
-      const { data, width, height } = context2d(canvas).getImageData(
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
+      let data: Uint8ClampedArray<ArrayBuffer>;
+      let width: number;
+      let height: number;
+      try {
+        ({ data, width, height } = context2d(canvas).getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        ));
+      } finally {
+        releaseCanvas(canvas);
+      }
       const text = await worker.run(
         (api) => api.decodeQrPixels(transfer(data, [data.buffer]), width, height),
         signal,

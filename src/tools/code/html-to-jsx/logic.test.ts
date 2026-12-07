@@ -249,6 +249,22 @@ describe('robustness', () => {
       parses(jsx(s.sample, { wrap: 'component' }).replace('export default ', '')),
     ).resolves.toBeUndefined();
   });
+
+  it('converts large HTML documents with many unquoted attributes and raw tags in linear time', () => {
+    const chunk =
+      '<div class=card data-id=123 tabindex=0><style>.a{color:red}</style><textarea>hi</textarea><script>if(a<b){}</script><title>T</title></div>';
+    const large = `<div>${chunk.repeat(2000)}</div>`;
+    const started = performance.now();
+    const out = jsx(large);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(out).toContain('className="card"');
+    expect(out).toContain('data-id="123"');
+    expect(out).toContain('tabIndex="0"');
+    expect(out).toContain('<style>{`.a{color:red}`}</style>');
+    expect(out).toContain('<textarea defaultValue={"hi"} />');
+    expect(out).toContain('<script>{`if(a<b){}`}</script>');
+    expect(out).toContain('<title>T</title>');
+  });
 });
 
 describe('decodeEntities', () => {

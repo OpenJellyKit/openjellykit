@@ -24,19 +24,12 @@ import {
   useObjectUrl,
   useToolRuntime,
 } from '@/ui';
-import { readPixels, writePng, type LoadedImage } from './canvas';
-import {
-  capacityBytes,
-  extract,
-  hideMessage,
-  messageCapacity,
-  revealMessage,
-  type Revealed,
-} from './logic';
+import type { LoadedImage } from './canvas';
+import type { Revealed } from './logic';
 import { fields } from './options';
 import { s } from './strings';
 
-type Source = LoadedImage & { file: File; capacity: number };
+type Source = LoadedImage & { file: File; plainCapacity: number; encryptedCapacity: number };
 type Result =
   { kind: 'hidden'; blob: Blob; encrypted: boolean } | ({ kind: 'revealed' } & Revealed);
 
@@ -82,16 +75,28 @@ export default function ImageSteganography() {
     run.current?.abort();
     const controller = new AbortController();
     run.current = controller;
+    setBusy(false);
     setLoading(true);
     setSource(null);
     try {
+      const [{ readPixels }, { capacityBytes, messageCapacity }] = await Promise.all([
+        import('./canvas'),
+        import('./logic'),
+      ]);
+      if (controller.signal.aborted) return;
       const loaded = await readPixels(file, controller.signal);
       if (controller.signal.aborted) return;
-      setSource({ ...loaded, file, capacity: capacityBytes(loaded.pixels) });
+      const capacity = capacityBytes(loaded.pixels);
+      setSource({
+        ...loaded,
+        file,
+        plainCapacity: messageCapacity(capacity, false),
+        encryptedCapacity: messageCapacity(capacity, true),
+      });
     } catch (caught) {
       if (!controller.signal.aborted) setLoadError(caught);
     } finally {
-      if (run.current === controller) setLoading(false);
+      if (run.current === controller && !controller.signal.aborted) setLoading(false);
     }
   }
 
@@ -104,17 +109,25 @@ export default function ImageSteganography() {
     const controller = new AbortController();
     run.current?.abort();
     run.current = controller;
+    setLoading(false);
     setBusy(true);
     setLoadError(null);
     setOutcome(null);
     try {
+      const [{ readPixels, writePng }, { extract, hideMessage, revealMessage }] = await Promise.all(
+        [import('./canvas'), import('./logic')],
+      );
+      if (controller.signal.aborted) return;
       const options = { signal: controller.signal };
       if (values.mode === 'hide') {
         const pixels = await hideMessage(source.pixels, values.message, values.password, options);
+        if (controller.signal.aborted) return;
         const blob = await writePng(pixels, source.width, source.height);
+        if (controller.signal.aborted) return;
         // Read the file back as a recipient would, so a browser that alters
         // pixels on the way out can never hand over an image that says nothing.
         const check = await readPixels(blob, controller.signal);
+        if (controller.signal.aborted) return;
         if (!extract(check.pixels)) throw new ToolError(s.canvasNoisy);
         setOutcome({
           inputs: started,
@@ -122,17 +135,18 @@ export default function ImageSteganography() {
         });
       } else {
         const revealed = await revealMessage(source.pixels, values.password, options);
+        if (controller.signal.aborted) return;
         setOutcome({ inputs: started, result: { kind: 'revealed', ...revealed } });
       }
     } catch (caught) {
       if (!controller.signal.aborted) setOutcome({ inputs: started, error: caught });
     } finally {
-      if (run.current === controller) setBusy(false);
+      if (run.current === controller && !controller.signal.aborted) setBusy(false);
     }
   }
 
   const hiding = values.mode === 'hide';
-  const room = source ? messageCapacity(source.capacity, Boolean(values.password)) : 0;
+  const room = source ? (values.password ? source.encryptedCapacity : source.plainCapacity) : 0;
   const used = byteLength(values.message);
   const outName = source ? `${baseName(source.file.name)}-hidden.png` : 'hidden.png';
 

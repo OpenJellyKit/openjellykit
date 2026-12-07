@@ -1,7 +1,6 @@
 'use client';
 
 import { InspectorShell } from '@/shells';
-import { fingerprintReadout, parseKeys } from './logic';
 import { s } from './strings';
 
 export default function SshKeyFingerprint() {
@@ -13,7 +12,10 @@ export default function SshKeyFingerprint() {
       resultTitle={s.result}
       emptyHint={s.emptyHint}
       inspect={async ({ text, file }, _options, { signal }) => {
-        const source = file ? await file.text() : text;
+        const [source, { fingerprintReadout, parseKeys }] = await Promise.all([
+          file ? file.text() : Promise.resolve(text),
+          import('./logic'),
+        ]);
         signal.throwIfAborted();
         return fingerprintReadout(parseKeys(source));
       }}

@@ -4,6 +4,7 @@ import { ImageUp, Pipette, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { readPixels, type Pixels } from '@/engines/pixel-effects';
 import { isAbortError } from '@/lib/errors';
+import { releaseCanvas } from '@/lib/files';
 import {
   Button,
   Dropzone,
@@ -67,6 +68,7 @@ export default function ImageColorPicker() {
     canvas
       .getContext('2d')
       ?.putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
+    return () => releaseCanvas(canvas);
   }, [picture]);
 
   useEffect(() => {

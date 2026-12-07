@@ -34,6 +34,7 @@ export const s = defineStrings('text/markdown-diff', {
   unchanged: 'Unchanged',
   renderedNote:
     'Each changed paragraph, list, table or code block is shown whole: the earlier version marked Removed, the later one marked Added.',
+  tooDifferent: 'These documents differ in too many places to line up. Compare shorter sections.',
   sampleOriginal:
     '# Onboarding checklist\n\nWelcome to the team! Work through this list in your first week.\n\n- [ ] Set up your laptop\n- [ ] Read the handbook\n- [ ] Meet your buddy\n\n## Accounts\n\n| System | Owner |\n| --- | --- |\n| Email | IT |\n| Payroll | HR |\n\nQuestions go to the #help channel.\n',
   sampleChanged:

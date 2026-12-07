@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, pbkdf2Sync } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ToolError } from '@/lib/errors';
 import {
   DEFAULT_CHUNK_SIZE,
   DEFAULT_ITERATIONS,
@@ -397,5 +398,23 @@ describe('node cross-check of decryption output', () => {
       decipher.final(),
     ]);
     expect(plain.toString()).toBe('abc');
+  });
+});
+
+describe('without Web Crypto', () => {
+  it('throws a localized ToolError when crypto.subtle is unavailable', async () => {
+    const envelope = await encryptBytes(text('secret'), 'pw', { kind: 'text' }, FAST);
+    vi.stubGlobal('crypto', {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
+    });
+    try {
+      await expect(deriveKeyBytes('pw', SALT, 1000)).rejects.toThrow(new ToolError(s.noWebCrypto));
+      await expect(encryptBytes(text('secret'), 'pw', { kind: 'text' }, FAST)).rejects.toThrow(
+        new ToolError(s.noWebCrypto),
+      );
+      await expect(decryptBytes(envelope, 'pw')).rejects.toThrow(new ToolError(s.noWebCrypto));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

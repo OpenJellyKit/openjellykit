@@ -31,7 +31,12 @@ function originalPixels(
 async function draw(
   context: CanvasRenderingContext2D,
   values: Options,
-  { width, height, source }: { width: number; height: number; source: ImageBitmap | null },
+  {
+    width,
+    height,
+    source,
+    signal,
+  }: { width: number; height: number; source: ImageBitmap | null; signal?: AbortSignal },
 ) {
   if (!source) return;
   checkOutputSize({ width, height }, Math.min(EFFECT_MAX_PIXELS, maxCanvasPixels()));
@@ -47,8 +52,8 @@ async function draw(
   // The shell clears the canvas before drawing: keep the last frame up while the worker runs.
   context.putImageData(previous ?? original, 0, 0);
   const copy = new Uint8ClampedArray(original.data);
-  const out = await applyLutsInWorker({ data: copy, width, height }, luts);
-  if (run !== generation) return;
+  const out = await applyLutsInWorker({ data: copy, width, height }, luts, signal);
+  if (signal?.aborted || run !== generation) return;
   const frame = new ImageData(out.data, width, height);
   context.putImageData(frame, 0, 0);
   latest.set(source, frame);

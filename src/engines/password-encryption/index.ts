@@ -101,20 +101,23 @@ function preparePassword(password: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(password.normalize('NFC'));
 }
 
+function subtle(): SubtleCrypto {
+  const candidate = globalThis.crypto?.subtle;
+  if (!candidate) throw new ToolError(s.noWebCrypto);
+  return candidate;
+}
+
 /** PBKDF2-HMAC-SHA256 to 32 bytes. Exposed for tests against published vectors. */
 export async function deriveKeyBytes(
   password: string,
   salt: Uint8Array<ArrayBuffer>,
   iterations: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const material = await crypto.subtle.importKey(
-    'raw',
-    preparePassword(password),
-    'PBKDF2',
-    false,
-    ['deriveBits'],
-  );
-  const bits = await crypto.subtle.deriveBits(
+  const api = subtle();
+  const material = await api.importKey('raw', preparePassword(password), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const bits = await api.deriveBits(
     { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
     material,
     256,
@@ -127,9 +130,10 @@ async function deriveKey(
   salt: Uint8Array<ArrayBuffer>,
   iterations: number,
 ): Promise<CryptoKey> {
+  const api = subtle();
   const raw = await deriveKeyBytes(password, salt, iterations);
   try {
-    return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    return await api.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
   } finally {
     raw.fill(0);
   }
@@ -280,6 +284,7 @@ export async function encrypt(
   options: RunOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>[]> {
   const { signal, onProgress } = options;
+  const api = subtle();
   const iterations = options.iterations ?? DEFAULT_ITERATIONS;
   const chunkSize = options.chunkSize ?? DEFAULT_CHUNK_SIZE;
   const random = options.random ?? secureRandomBytes;
@@ -303,7 +308,7 @@ export async function encrypt(
   emit(header);
   const seal = async (index: number, plain: Uint8Array<ArrayBuffer>, last: boolean) => {
     const sealed = new Uint8Array(
-      await crypto.subtle.encrypt(
+      await api.encrypt(
         { name: 'AES-GCM', iv: iv(noncePrefix, index), additionalData: aad(header, last) },
         key,
         plain,
@@ -336,6 +341,7 @@ export async function decrypt(
 ): Promise<{ meta: Meta; parts: Uint8Array<ArrayBuffer>[] }> {
   const { signal, onProgress } = options;
   preparePassword(password);
+  const api = subtle();
   const header = await source.read(0, Math.min(HEADER_BYTES, source.size));
   if (!looksEncrypted(header)) {
     throw new ToolError(s.notEncrypted, { detail: s.notEncryptedDetail });
@@ -384,7 +390,7 @@ export async function decrypt(
     let plain: Uint8Array<ArrayBuffer>;
     try {
       plain = new Uint8Array(
-        await crypto.subtle.decrypt(
+        await api.decrypt(
           { name: 'AES-GCM', iv: iv(noncePrefix, index), additionalData: aad(header, last) },
           key,
           sealed,
@@ -395,7 +401,7 @@ export async function decrypt(
         throw new ToolError(s.wrongPassword, { detail: s.wrongPasswordDetail });
       }
       // Sealed with the other flag: either the content was cut short, or more follows its end.
-      const otherwise = await crypto.subtle
+      const otherwise = await api
         .decrypt(
           { name: 'AES-GCM', iv: iv(noncePrefix, index), additionalData: aad(header, !last) },
           key,

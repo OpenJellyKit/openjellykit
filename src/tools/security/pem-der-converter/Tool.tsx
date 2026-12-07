@@ -63,7 +63,9 @@ export default function PemDerConverter() {
     }
     try {
       const next = inputFromBytes(new Uint8Array(await file.arrayBuffer()));
-      setProblem(checkText(next));
+      const textTooLarge = checkText(next);
+      setProblem(textTooLarge);
+      if (textTooLarge) return;
       setText(next);
       setFileName({ name: file.name, size: file.size });
     } catch (error) {

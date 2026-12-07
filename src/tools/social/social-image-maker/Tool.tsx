@@ -4,7 +4,8 @@ import { ImageUp, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { decodeBitmap } from '@/engines/image-canvas';
 import { zipFiles } from '@/lib/download';
-import { canvasToBlob, context2d, createCanvas, type OutputFile } from '@/lib/files';
+import { isAbortError } from '@/lib/errors';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas, type OutputFile } from '@/lib/files';
 import { VisualShell } from '@/shells';
 import { Dropzone, ErrorNotice, IconButton, Notice, Pane, useInputLimits } from '@/ui';
 import {
@@ -36,8 +37,16 @@ export default function SocialImageMaker() {
   const [hasPhoto, setHasPhoto] = useState(false);
   const photoRef = useRef<ImageBitmap | null>(null);
   const guidesRef = useRef<HTMLCanvasElement>(null);
+  const logoAbort = useRef<AbortController | null>(null);
 
   useEffect(() => () => logo?.bitmap.close(), [logo]);
+  useEffect(
+    () => () => {
+      logoAbort.current?.abort();
+      logoAbort.current = null;
+    },
+    [],
+  );
 
   async function loadLogo(file: File | undefined) {
     if (!file) return;
@@ -46,12 +55,21 @@ export default function SocialImageMaker() {
       setLogoError(tooLarge);
       return;
     }
+    logoAbort.current?.abort();
+    const controller = new AbortController();
+    logoAbort.current = controller;
     try {
-      const bitmap = await decodeBitmap(file);
+      const bitmap = await decodeBitmap(file, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        bitmap.close();
+        return;
+      }
       setLogo({ bitmap, name: file.name });
       setLogoError(null);
     } catch (error) {
-      setLogoError(error);
+      if (!controller.signal.aborted && !isAbortError(error)) setLogoError(error);
+    } finally {
+      if (logoAbort.current === controller) logoAbort.current = null;
     }
   }
 
@@ -60,11 +78,15 @@ export default function SocialImageMaker() {
     for (const id of Object.keys(SIZES) as FixedSizeId[]) {
       const size = SIZES[id];
       const canvas = createCanvas(size.width, size.height);
-      paintDesign(context2d(canvas), values, size, {
-        photo: photoRef.current,
-        logo: logo?.bitmap ?? null,
-      });
-      files.push({ name: `${fileNameFor(id, size)}.png`, blob: await canvasToBlob(canvas) });
+      try {
+        paintDesign(context2d(canvas), values, size, {
+          photo: photoRef.current,
+          logo: logo?.bitmap ?? null,
+        });
+        files.push({ name: `${fileNameFor(id, size)}.png`, blob: await canvasToBlob(canvas) });
+      } finally {
+        releaseCanvas(canvas);
+      }
     }
     return zipFiles(files);
   }
@@ -127,7 +149,11 @@ export default function SocialImageMaker() {
                     <IconButton
                       label={s.removeLogo}
                       icon={<X aria-hidden="true" />}
-                      onClick={() => setLogo(null)}
+                      onClick={() => {
+                        logoAbort.current?.abort();
+                        logoAbort.current = null;
+                        setLogo(null);
+                      }}
                     />
                   </div>
                 ) : (

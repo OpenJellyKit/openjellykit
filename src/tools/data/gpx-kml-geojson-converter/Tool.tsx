@@ -1,7 +1,7 @@
 'use client';
 
 import { FileUp, Sparkles, Trash2 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { readText } from '@/lib/files';
 import {
   Button,
@@ -51,6 +51,15 @@ const PRECISION_OPTIONS = (Object.keys(PRECISION_LABELS) as PrecisionChoice[]).m
   label: PRECISION_LABELS[value],
 }));
 
+const PREVIEW_WIDTH = 640;
+const PREVIEW_HEIGHT = 280;
+const PREVIEW_PAD = 28;
+const PREVIEW_MAX_VERTICES = 4000;
+const PREVIEW_MAX_POINTS = 500;
+const PREVIEW_MAX_POLYGONS = 1000;
+const GRID_COLS = [0.2, 0.4, 0.6, 0.8] as const;
+const GRID_ROWS = [0.25, 0.5, 0.75] as const;
+
 function OfflineVectorPreview({
   collection,
   bbox,
@@ -58,112 +67,186 @@ function OfflineVectorPreview({
   collection: GeoFeatureCollection;
   bbox: BBox;
 }) {
-  const width = 640;
-  const height = 280;
-  const pad = 28;
-
   const [minLon, minLat, maxLon, maxLat] = bbox;
-  const midLat = (minLat + maxLat) / 2;
-  const cosLat = Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
-  const rawW = (maxLon - minLon) * cosLat;
-  const rawH = maxLat - minLat;
 
-  const innerW = width - pad * 2;
-  const innerH = height - pad * 2;
-  const scale =
-    rawW === 0 && rawH === 0
-      ? 1
-      : Math.min(innerW / Math.max(rawW, 1e-6), innerH / Math.max(rawH, 1e-6));
+  const { polygons, linePath, points } = useMemo(() => {
+    const midLat = (minLat + maxLat) / 2;
+    const cosLat = Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
+    const rawW = (maxLon - minLon) * cosLat;
+    const rawH = maxLat - minLat;
 
-  const contentW = rawW * scale;
-  const contentH = rawH * scale;
-  const offsetX = pad + (innerW - contentW) / 2;
-  const offsetY = pad + (innerH - contentH) / 2;
+    const innerW = PREVIEW_WIDTH - PREVIEW_PAD * 2;
+    const innerH = PREVIEW_HEIGHT - PREVIEW_PAD * 2;
+    const scale =
+      rawW === 0 && rawH === 0
+        ? 1
+        : Math.min(innerW / Math.max(rawW, 1e-6), innerH / Math.max(rawH, 1e-6));
 
-  const project = (pos: Position): [number, number] => {
-    if (rawW === 0 && rawH === 0) return [width / 2, height / 2];
-    const x = offsetX + (pos[0] - minLon) * cosLat * scale;
-    const y = offsetY + (maxLat - pos[1]) * scale;
-    return [x, y];
-  };
+    const contentW = rawW * scale;
+    const contentH = rawH * scale;
+    const offsetX = PREVIEW_PAD + (innerW - contentW) / 2;
+    const offsetY = PREVIEW_PAD + (innerH - contentH) / 2;
 
-  const toPath = (coords: Position[], close: boolean): string => {
-    if (coords.length === 0) return '';
-    return (
-      coords
-        .map((p, idx) => {
-          const [x, y] = project(p);
-          return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ') + (close ? ' Z' : '')
-    );
-  };
+    const project = (pos: Position): [number, number] => {
+      if (rawW === 0 && rawH === 0) return [PREVIEW_WIDTH / 2, PREVIEW_HEIGHT / 2];
+      const x = offsetX + (pos[0] - minLon) * cosLat * scale;
+      const y = offsetY + (maxLat - pos[1]) * scale;
+      return [x, y];
+    };
 
-  const polygons: string[] = [];
-  const lines: string[] = [];
-  const points: Array<{ x: number; y: number; key: string }> = [];
-
-  collection.features.forEach((f, fIdx) => {
-    const g = f.geometry;
-    if (g.type === 'Point') {
-      const [x, y] = project(g.coordinates);
-      points.push({ x, y, key: `pt-${fIdx}` });
-    } else if (g.type === 'MultiPoint') {
-      g.coordinates.forEach((p, i) => {
-        const [x, y] = project(p);
-        points.push({ x, y, key: `mpt-${fIdx}-${i}` });
-      });
-    } else if (g.type === 'LineString') {
-      const d = toPath(g.coordinates, false);
-      if (d) lines.push(d);
-    } else if (g.type === 'MultiLineString') {
-      for (const seg of g.coordinates) {
-        const d = toPath(seg, false);
-        if (d) lines.push(d);
-      }
-    } else if (g.type === 'Polygon') {
-      const d = g.coordinates.map((ring) => toPath(ring, true)).join(' ');
-      if (d) polygons.push(d);
-    } else if (g.type === 'MultiPolygon') {
-      for (const poly of g.coordinates) {
-        const d = poly.map((ring) => toPath(ring, true)).join(' ');
-        if (d) polygons.push(d);
+    // Count total vertices, points, and polygons up front so huge GPX/GeoJSON files
+    // downsample smoothly instead of flooding the SVG DOM with 50k+ nodes.
+    let totalVertices = 0;
+    let totalPoints = 0;
+    let totalPolygons = 0;
+    for (const f of collection.features) {
+      const g = f.geometry;
+      if (g.type === 'Point') totalPoints += 1;
+      else if (g.type === 'MultiPoint') totalPoints += g.coordinates.length;
+      else if (g.type === 'LineString') totalVertices += g.coordinates.length;
+      else if (g.type === 'MultiLineString') {
+        for (const seg of g.coordinates) totalVertices += seg.length;
+      } else if (g.type === 'Polygon') {
+        totalPolygons += 1;
+        for (const ring of g.coordinates) totalVertices += ring.length;
+      } else if (g.type === 'MultiPolygon') {
+        totalPolygons += g.coordinates.length;
+        for (const poly of g.coordinates) {
+          for (const ring of poly) totalVertices += ring.length;
+        }
       }
     }
-  });
 
-  const gridCols = [0.2, 0.4, 0.6, 0.8];
-  const gridRows = [0.25, 0.5, 0.75];
+    const vertexStride =
+      totalVertices > PREVIEW_MAX_VERTICES ? Math.ceil(totalVertices / PREVIEW_MAX_VERTICES) : 1;
+    const pointStride =
+      totalPoints > PREVIEW_MAX_POINTS ? Math.ceil(totalPoints / PREVIEW_MAX_POINTS) : 1;
+    const polygonStride =
+      totalPolygons > PREVIEW_MAX_POLYGONS ? Math.ceil(totalPolygons / PREVIEW_MAX_POLYGONS) : 1;
+
+    const toPath = (coords: Position[], close: boolean): string => {
+      const len = coords.length;
+      if (len === 0) return '';
+      const segments: string[] = [];
+      let lastX = Number.NaN;
+      let lastY = Number.NaN;
+      const emit = (pos: Position, isFirst: boolean) => {
+        const [rawX, rawY] = project(pos);
+        const x = Math.round(rawX * 10) / 10;
+        const y = Math.round(rawY * 10) / 10;
+        if (!isFirst && x === lastX && y === lastY) return;
+        lastX = x;
+        lastY = y;
+        segments.push(`${segments.length === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
+      };
+      const stride =
+        close && len > 3
+          ? Math.min(vertexStride, Math.max(1, Math.floor((len - 1) / 3)))
+          : vertexStride;
+      for (let i = 0; i < len; i += stride) {
+        const pos = coords[i];
+        if (pos) emit(pos, i === 0);
+      }
+      if (stride > 1 && (len - 1) % stride !== 0) {
+        const last = coords[len - 1];
+        if (last) emit(last, false);
+      }
+      if (segments.length === 0) return '';
+      return close ? `${segments.join(' ')} Z` : segments.join(' ');
+    };
+
+    const nextPolygons: string[] = [];
+    const nextLines: string[] = [];
+    const nextPoints: Array<{ x: number; y: number; key: string }> = [];
+    let pointIndex = 0;
+    let polygonIndex = 0;
+
+    collection.features.forEach((f, fIdx) => {
+      const g = f.geometry;
+      if (g.type === 'Point') {
+        if (pointIndex % pointStride === 0 && nextPoints.length < PREVIEW_MAX_POINTS) {
+          const [x, y] = project(g.coordinates);
+          nextPoints.push({ x, y, key: `pt-${fIdx}` });
+        }
+        pointIndex += 1;
+      } else if (g.type === 'MultiPoint') {
+        for (let i = 0; i < g.coordinates.length; i += 1) {
+          if (pointIndex % pointStride === 0 && nextPoints.length < PREVIEW_MAX_POINTS) {
+            const p = g.coordinates[i];
+            if (p) {
+              const [x, y] = project(p);
+              nextPoints.push({ x, y, key: `mpt-${fIdx}-${i}` });
+            }
+          }
+          pointIndex += 1;
+        }
+      } else if (g.type === 'LineString') {
+        const d = toPath(g.coordinates, false);
+        if (d) nextLines.push(d);
+      } else if (g.type === 'MultiLineString') {
+        for (const seg of g.coordinates) {
+          const d = toPath(seg, false);
+          if (d) nextLines.push(d);
+        }
+      } else if (g.type === 'Polygon') {
+        if (polygonIndex % polygonStride === 0 && nextPolygons.length < PREVIEW_MAX_POLYGONS) {
+          const d = g.coordinates
+            .map((ring) => toPath(ring, true))
+            .filter(Boolean)
+            .join(' ');
+          if (d) nextPolygons.push(d);
+        }
+        polygonIndex += 1;
+      } else if (g.type === 'MultiPolygon') {
+        for (const poly of g.coordinates) {
+          if (polygonIndex % polygonStride === 0 && nextPolygons.length < PREVIEW_MAX_POLYGONS) {
+            const d = poly
+              .map((ring) => toPath(ring, true))
+              .filter(Boolean)
+              .join(' ');
+            if (d) nextPolygons.push(d);
+          }
+          polygonIndex += 1;
+        }
+      }
+    });
+
+    return {
+      polygons: nextPolygons,
+      linePath: nextLines.join(' '),
+      points: nextPoints,
+    };
+  }, [collection, minLon, minLat, maxLon, maxLat]);
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="overflow-hidden rounded-md border border-line bg-sunken">
         <svg
           data-testid="geo-preview-svg"
-          viewBox={`0 0 ${width} ${height}`}
+          viewBox={`0 0 ${PREVIEW_WIDTH} ${PREVIEW_HEIGHT}`}
           role="img"
           aria-label={s.previewPane}
           className="block h-auto w-full"
         >
-          {gridCols.map((f) => (
+          {GRID_COLS.map((f) => (
             <line
               key={`c-${f}`}
-              x1={width * f}
+              x1={PREVIEW_WIDTH * f}
               y1={0}
-              x2={width * f}
-              y2={height}
+              x2={PREVIEW_WIDTH * f}
+              y2={PREVIEW_HEIGHT}
               stroke="var(--line)"
               strokeWidth={1}
               strokeDasharray="3 4"
             />
           ))}
-          {gridRows.map((f) => (
+          {GRID_ROWS.map((f) => (
             <line
               key={`r-${f}`}
               x1={0}
-              y1={height * f}
-              x2={width}
-              y2={height * f}
+              y1={PREVIEW_HEIGHT * f}
+              x2={PREVIEW_WIDTH}
+              y2={PREVIEW_HEIGHT * f}
               stroke="var(--line)"
               strokeWidth={1}
               strokeDasharray="3 4"
@@ -180,17 +263,16 @@ function OfflineVectorPreview({
               strokeLinejoin="round"
             />
           ))}
-          {lines.map((d, idx) => (
+          {linePath ? (
             <path
-              key={`line-${idx}`}
-              d={d}
+              d={linePath}
               fill="none"
               stroke="var(--accent-text)"
               strokeWidth={2.5}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-          ))}
+          ) : null}
           {points.map((pt) => (
             <circle
               key={pt.key}
@@ -241,8 +323,18 @@ export default function GpxKmlGeojsonConverter() {
   const [sourceStem, setSourceStem] = useState<string>('route');
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const loadTokenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   async function loadFile(file: File) {
+    const token = ++loadTokenRef.current;
     setFileError(null);
     if (file.size > MAX_FILE_BYTES) {
       setFileError(s.errorFileTooLarge(Math.round(MAX_FILE_BYTES / (1024 * 1024))));
@@ -250,10 +342,12 @@ export default function GpxKmlGeojsonConverter() {
     }
     try {
       const contents = await readText(file);
+      if (!mountedRef.current || loadTokenRef.current !== token) return;
       setText(contents);
       const stem = file.name.replace(/\.[^.]+$/, '').trim() || 'route';
       setSourceStem(stem);
     } catch {
+      if (!mountedRef.current || loadTokenRef.current !== token) return;
       setFileError(s.errorFileRead);
     }
   }
@@ -404,6 +498,7 @@ export default function GpxKmlGeojsonConverter() {
                   icon={<Trash2 aria-hidden="true" />}
                   disabled={text.length === 0}
                   onClick={() => {
+                    loadTokenRef.current += 1;
                     setText('');
                     setFileError(null);
                   }}
@@ -421,6 +516,7 @@ export default function GpxKmlGeojsonConverter() {
                   variant="secondary"
                   icon={<Sparkles aria-hidden="true" />}
                   onClick={() => {
+                    loadTokenRef.current += 1;
                     setText(s.sampleGpxText);
                     setSourceStem('coastal-ridge');
                     setFileError(null);
@@ -432,6 +528,7 @@ export default function GpxKmlGeojsonConverter() {
                   size="sm"
                   variant="secondary"
                   onClick={() => {
+                    loadTokenRef.current += 1;
                     setText(s.sampleKmlText);
                     setSourceStem('harbor-park');
                     setFileError(null);
@@ -443,6 +540,7 @@ export default function GpxKmlGeojsonConverter() {
                   size="sm"
                   variant="secondary"
                   onClick={() => {
+                    loadTokenRef.current += 1;
                     setText(s.sampleGeojsonText);
                     setSourceStem('riverfront-bikeway');
                     setFileError(null);
@@ -463,6 +561,7 @@ export default function GpxKmlGeojsonConverter() {
                 hideLabel
                 value={text}
                 onChange={(next) => {
+                  loadTokenRef.current += 1;
                   setText(next);
                   setFileError(null);
                 }}
