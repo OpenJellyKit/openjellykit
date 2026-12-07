@@ -691,6 +691,7 @@ export const categoryGroups: Readonly<Record<CategoryId, readonly CategoryGroup[
       id: 'svg',
       label: 'SVG & pixel art',
       tools: [
+        'svg-path-editor',
         'svg-optimizer',
         'svg-to-png',
         'svg-viewer',

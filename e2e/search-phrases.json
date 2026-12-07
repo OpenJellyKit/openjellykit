@@ -195,6 +195,9 @@
     { "q": "windows-1252 to utf-8", "top5": ["files/text-encoding-converter"] },
     { "q": "cash flow forecast", "top5": ["business/cash-flow-forecast"] },
     { "q": "runway calculator", "top5": ["business/cash-flow-forecast"] },
-    { "q": "burn rate calculator", "top5": ["business/cash-flow-forecast"] }
+    { "q": "burn rate calculator", "top5": ["business/cash-flow-forecast"] },
+    { "q": "svg path editor", "top5": ["design/svg-path-editor"] },
+    { "q": "svg path visualizer", "top5": ["design/svg-path-editor"] },
+    { "q": "bezier curve editor", "top5": ["design/svg-path-editor"] }
   ]
 }

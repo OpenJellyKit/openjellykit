@@ -89,6 +89,10 @@ const PHRASES: [query: string, expected: string][] = [
   ['runway calculator', 'business/cash-flow-forecast'],
   ['burn rate calculator', 'business/cash-flow-forecast'],
   ['cash flow projection', 'business/cash-flow-forecast'],
+  ['svg path editor', 'design/svg-path-editor'],
+  ['svg path visualizer', 'design/svg-path-editor'],
+  ['svg path converter', 'design/svg-path-editor'],
+  ['bezier curve editor', 'design/svg-path-editor'],
 ];
 
 describe('search phrases fixed by keywords', () => {
