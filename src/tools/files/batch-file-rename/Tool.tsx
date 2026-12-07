@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Download, FolderOpen, Sparkles, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { withTimeoutSignal } from '@/lib/abort';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { formatBytes, formatNumber } from '@/lib/format';
 import { downloadBlob, zipFiles } from '@/lib/download';
@@ -106,7 +107,7 @@ export default function BatchFileRename() {
       if (current.files.length === 0) return null;
       // A syntax error is caught here, where its detail survives.
       compileFind(current.values);
-      const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+      const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
       try {
         return await worker.run(
           (api) => api.planRenames(current.files, current.values, Date.now()),
@@ -117,6 +118,8 @@ export default function BatchFileRename() {
           throw new ToolError(s.regexTooSlow, { detail: s.regexTooSlowDetail });
         }
         throw error;
+      } finally {
+        dispose();
       }
     },
     150,

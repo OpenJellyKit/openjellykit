@@ -131,9 +131,32 @@ export type ColumnProfile = {
 // Plain decimal and scientific notation, with an optional sign. "1,234" is not a number here.
 const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
 const BOOLEAN = /^(true|false)$/i;
-const DATE =
-  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 const MISSING_TOKENS = new Set(['na', 'n/a', 'null', 'nan', 'none']);
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+function isLeapYear(year: number): boolean {
+  return (year & 3) === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/** Days since 1970-01-01 (proleptic Gregorian, matching Date.UTC across years 0..9999). */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+function parseDigits(text: string, start: number, count: number): number {
+  let value = 0;
+  for (let i = 0; i < count; i += 1) {
+    const d = text.charCodeAt(start + i) - 48;
+    if (d < 0 || d > 9) return -1;
+    value = value * 10 + d;
+  }
+  return value;
+}
 
 /** A finite number, or null when the text is not one. */
 export function readNumber(text: string): number | null {
@@ -144,36 +167,88 @@ export function readNumber(text: string): number | null {
 
 /** Milliseconds since 1970 for an ISO 8601 date or date-time, or null. No offset means UTC. */
 export function readDate(text: string): number | null {
-  const match = DATE.exec(text);
-  if (!match) return null;
-  const [, y, mo, d, h = '0', mi = '0', sec = '0', frac = '', zone = ''] = match;
-  const year = Number(y);
-  const month = Number(mo);
-  const day = Number(d);
-  const hour = Number(h);
-  const minute = Number(mi);
-  const second = Number(sec);
-  if (month < 1 || month > 12 || day < 1) return null;
-  if (day > new Date(Date.UTC(2000, month, 0)).getUTCDate()) return null;
-  // February 29 only in a leap year.
-  if (month === 2 && day === 29 && !(year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0))) {
-    return null;
+  const len = text.length;
+  if (len < 10 || len > 35) return null;
+  if (text.charCodeAt(4) !== 45 || text.charCodeAt(7) !== 45) return null;
+
+  const year = parseDigits(text, 0, 4);
+  const month = parseDigits(text, 5, 2);
+  const day = parseDigits(text, 8, 2);
+  if (year < 0 || month < 1 || month > 12 || day < 1) return null;
+
+  const maxDay = month === 2 && isLeapYear(year) ? 29 : (DAYS_IN_MONTH[month] as number);
+  if (day > maxDay) return null;
+
+  if (len === 10) return daysFromCivil(year, month, day) * 86_400_000;
+
+  let pos = 10;
+  const sep = text.charCodeAt(pos);
+  if (sep !== 84 && sep !== 32) return null; // 'T' or ' '
+  pos += 1;
+
+  if (pos + 5 > len || text.charCodeAt(pos + 2) !== 58) return null;
+  const hour = parseDigits(text, pos, 2);
+  const minute = parseDigits(text, pos + 3, 2);
+  if (hour < 0 || minute < 0 || hour > 23 || minute > 59) return null;
+  pos += 5;
+
+  let second = 0;
+  let millis = 0;
+  if (pos < len && text.charCodeAt(pos) === 58) {
+    if (pos + 3 > len) return null;
+    second = parseDigits(text, pos + 1, 2);
+    if (second < 0 || second > 59) return null;
+    pos += 3;
+
+    if (pos < len && text.charCodeAt(pos) === 46) {
+      pos += 1;
+      const fracStart = pos;
+      let d0 = 0;
+      let d1 = 0;
+      let d2 = 0;
+      while (pos < len) {
+        const digit = text.charCodeAt(pos) - 48;
+        if (digit < 0 || digit > 9) break;
+        const fracIdx = pos - fracStart;
+        if (fracIdx === 0) d0 = digit;
+        else if (fracIdx === 1) d1 = digit;
+        else if (fracIdx === 2) d2 = digit;
+        pos += 1;
+      }
+      const fracLen = pos - fracStart;
+      if (fracLen < 1 || fracLen > 9) return null;
+      millis = d0 * 100 + d1 * 10 + d2;
+    }
   }
-  if (hour > 23 || minute > 59 || second > 59) return null;
+
   let offset = 0;
-  if (zone && zone !== 'Z') {
-    const sign = zone.startsWith('-') ? -1 : 1;
-    const digits = zone.slice(1).replace(':', '');
-    const zoneHours = Number(digits.slice(0, 2));
-    const zoneMinutes = Number(digits.slice(2));
-    if (zoneHours > 23 || zoneMinutes > 59) return null;
-    offset = sign * (zoneHours * 60 + zoneMinutes);
+  if (pos < len) {
+    const z = text.charCodeAt(pos);
+    if (z === 90) {
+      pos += 1;
+    } else if (z === 43 || z === 45) {
+      const sign = z === 45 ? -1 : 1;
+      pos += 1;
+      if (pos + 4 > len) return null;
+      const zoneHours = parseDigits(text, pos, 2);
+      pos += 2;
+      if (pos < len && text.charCodeAt(pos) === 58) pos += 1;
+      if (pos + 2 > len) return null;
+      const zoneMinutes = parseDigits(text, pos, 2);
+      pos += 2;
+      if (zoneHours < 0 || zoneMinutes < 0 || zoneHours > 23 || zoneMinutes > 59) return null;
+      offset = sign * (zoneHours * 60 + zoneMinutes);
+    } else {
+      return null;
+    }
   }
-  const date = new Date(0);
-  // setUTCFullYear, unlike Date.UTC, does not move years 0 to 99 into the 1900s.
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, Number(frac.padEnd(3, '0').slice(0, 3)));
-  return date.getTime() - offset * 60_000;
+
+  if (pos !== len) return null;
+  return (
+    daysFromCivil(year, month, day) * 86_400_000 +
+    ((hour * 60 + minute - offset) * 60 + second) * 1000 +
+    millis
+  );
 }
 
 /** The value at quantile p of sorted values, by linear interpolation (as spreadsheets do). */
@@ -221,6 +296,68 @@ function isMissing(cell: string, tokens: boolean): boolean {
 function length(text: string): number {
   // Grapheme counting is slow, so it is used only where a code unit is not a character.
   return /^[\x20-\x7e]*$/.test(text) ? text.length : charCount(text);
+}
+
+type HeapItem = { value: string; count: number; order: number };
+
+/** True when `a` ranks worse than `b` (lower count, or tied count appearing later). */
+function isWorse(a: HeapItem, b: HeapItem): boolean {
+  return a.count < b.count || (a.count === b.count && a.order > b.order);
+}
+
+/**
+ * Bounded min-heap selection of the top `limit` entries from `tally`.
+ * O(U log K) with at most K allocations, preserving Map insertion order on ties.
+ */
+function topFrequent(
+  tally: Map<string, number>,
+  limit: number,
+): { value: string; count: number }[] {
+  const k = Math.max(0, Math.floor(limit));
+  if (k === 0 || tally.size === 0) return [];
+
+  const heap: HeapItem[] = [];
+  let order = 0;
+
+  for (const [value, count] of tally) {
+    if (heap.length < k) {
+      heap.push({ value, count, order });
+      let idx = heap.length - 1;
+      while (idx > 0) {
+        const parent = (idx - 1) >> 1;
+        if (!isWorse(heap[idx]!, heap[parent]!)) break;
+        const tmp = heap[parent]!;
+        heap[parent] = heap[idx]!;
+        heap[idx] = tmp;
+        idx = parent;
+      }
+    } else {
+      // Subsequent entries have a larger `order`, so they only beat the heap root on strictly higher count.
+      const root = heap[0]!;
+      if (count > root.count) {
+        root.value = value;
+        root.count = count;
+        root.order = order;
+        let idx = 0;
+        for (;;) {
+          const left = (idx << 1) + 1;
+          if (left >= k) break;
+          const right = left + 1;
+          let worst = left;
+          if (right < k && isWorse(heap[right]!, heap[left]!)) worst = right;
+          if (!isWorse(heap[worst]!, heap[idx]!)) break;
+          const tmp = heap[idx]!;
+          heap[idx] = heap[worst]!;
+          heap[worst] = tmp;
+          idx = worst;
+        }
+      }
+    }
+    order += 1;
+  }
+
+  heap.sort((a, b) => b.count - a.count || a.order - b.order);
+  return heap.map(({ value, count }) => ({ value, count }));
 }
 
 function profileColumn(table: Table, index: number, options: ProfileOptions): ColumnProfile {
@@ -286,10 +423,7 @@ function profileColumn(table: Table, index: number, options: ProfileOptions): Co
       tally.set(key, (tally.get(key) ?? 0) + n);
     }
   }
-  const top = [...tally.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, Math.max(0, options.topValues))
-    .map(([value, n]) => ({ value, count: n }));
+  const top = topFrequent(tally, options.topValues);
 
   const profile: ColumnProfile = {
     index,

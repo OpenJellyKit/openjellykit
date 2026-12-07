@@ -152,16 +152,18 @@ export async function csvToJson(csv: string, options: CsvReadOptions): Promise<C
   // The header row is never typed: a column called "007" or "1.50" keeps its name.
   const [headerRow = [], ...body] = rows;
   const headers = uniqueHeaders(headerRow);
+  const headerPrefixes = headers.map((header) => `    ${JSON.stringify(header)}: `);
   let ragged = 0;
   const records = body.map((row) => {
     if (row.length !== headers.length) ragged += 1;
     // Each record is written as text, pair by pair. Building an object first would move
     // number-like names such as "2024" ahead of the others and lose a column named "__proto__".
-    const members = headers.map((header, index) => {
+    const members = new Array<string>(headers.length);
+    for (let index = 0; index < headers.length; index += 1) {
       const cell = row[index];
       const value = cell === undefined ? (options.detectTypes ? null : '') : typed(cell);
-      return `    ${JSON.stringify(header)}: ${JSON.stringify(value)}`;
-    });
+      members[index] = `${headerPrefixes[index]}${JSON.stringify(value)}`;
+    }
     return `  {\n${members.join(',\n')}\n  }`;
   });
 
@@ -178,20 +180,21 @@ export async function csvToJson(csv: string, options: CsvReadOptions): Promise<C
 // it builds list number-like keys such as "2024" first. So the text is checked with JSON.parse and
 // then walked directly. The helpers below assume text that JSON.parse has already accepted.
 
-/** Where a value sits in the JSON text; `end` is exclusive. */
-type Span = { start: number; end: number };
-type Member = Span & { key?: string };
-
 const QUOTE = 34;
+const COMMA = 44;
+const OPEN_BRACKET = 91;
 const BACKSLASH = 92;
+const CLOSE_BRACKET = 93;
+const OPEN_BRACE = 123;
+const CLOSE_BRACE = 125;
 
-function isJsonSpace(char: string | undefined): boolean {
-  return char === ' ' || char === '\n' || char === '\r' || char === '\t';
+function isJsonSpaceCode(code: number): boolean {
+  return code === 32 || code === 10 || code === 13 || code === 9;
 }
 
 function skipSpace(text: string, at: number): number {
   let index = at;
-  while (isJsonSpace(text[index])) index += 1;
+  while (index < text.length && isJsonSpaceCode(text.charCodeAt(index))) index += 1;
   return index;
 }
 
@@ -206,22 +209,29 @@ function stringEnd(text: string, at: number): number {
   return text.length;
 }
 
+/** Decodes a JSON string token `[start, end)` without JSON.parse when it has no escapes. */
+function decodeJsonString(text: string, start: number, end: number): string {
+  const backslash = text.indexOf('\\', start + 1);
+  if (backslash === -1 || backslash >= end - 1) return text.slice(start + 1, end - 1);
+  return JSON.parse(text.slice(start, end)) as string;
+}
+
 /** The index just past the value that starts at `at`. */
 function valueEnd(text: string, at: number): number {
-  const first = text[at];
-  if (first === '"') return stringEnd(text, at);
-  if (first === '{' || first === '[') {
+  const first = text.charCodeAt(at);
+  if (first === QUOTE) return stringEnd(text, at);
+  if (first === OPEN_BRACE || first === OPEN_BRACKET) {
     let depth = 0;
     let index = at;
     while (index < text.length) {
-      const char = text[index];
-      if (char === '"') {
+      const code = text.charCodeAt(index);
+      if (code === QUOTE) {
         index = stringEnd(text, index);
         continue;
       }
-      if (char === '{' || char === '[') {
+      if (code === OPEN_BRACE || code === OPEN_BRACKET) {
         depth += 1;
-      } else if (char === '}' || char === ']') {
+      } else if (code === CLOSE_BRACE || code === CLOSE_BRACKET) {
         depth -= 1;
         if (depth === 0) return index + 1;
       }
@@ -232,63 +242,73 @@ function valueEnd(text: string, at: number): number {
   // A number, true, false or null runs until the next piece of punctuation.
   let index = at + 1;
   while (index < text.length) {
-    const char = text[index];
-    if (char === ',' || char === ']' || char === '}' || isJsonSpace(char)) break;
+    const code = text.charCodeAt(index);
+    if (code === COMMA || code === CLOSE_BRACKET || code === CLOSE_BRACE || isJsonSpaceCode(code)) {
+      break;
+    }
     index += 1;
   }
   return index;
 }
 
-/** The direct children of the array or object that opens at `open`, in the order written. */
-function children(text: string, open: number): Member[] {
-  const keyed = text[open] === '{';
-  const found: Member[] = [];
-  let at = skipSpace(text, open + 1);
-  while (at < text.length && text[at] !== '}' && text[at] !== ']') {
-    let key: string | undefined;
-    if (keyed) {
-      const keyEnd = stringEnd(text, at);
-      key = JSON.parse(text.slice(at, keyEnd)) as string;
-      // Step over the colon.
-      at = skipSpace(text, skipSpace(text, keyEnd) + 1);
-    }
-    const end = valueEnd(text, at);
-    found.push({ key, start: at, end });
-    at = skipSpace(text, end);
-    if (text[at] === ',') at = skipSpace(text, at + 1);
-  }
-  return found;
-}
-
 /** A nested value as it was written, minus the whitespace between its tokens. */
-function compactJson(text: string): string {
-  let output = '';
-  let index = 0;
-  while (index < text.length) {
-    if (text[index] === '"') {
-      const end = stringEnd(text, index);
-      output += text.slice(index, end);
-      index = end;
+function compactJson(text: string, start: number, end: number): string {
+  const parts: string[] = [];
+  let chunkStart = start;
+  let index = start;
+  while (index < end) {
+    const code = text.charCodeAt(index);
+    if (code === QUOTE) {
+      index = stringEnd(text, index);
+    } else if (isJsonSpaceCode(code)) {
+      if (index > chunkStart) parts.push(text.slice(chunkStart, index));
+      index += 1;
+      while (index < end && isJsonSpaceCode(text.charCodeAt(index))) index += 1;
+      chunkStart = index;
     } else {
-      if (!isJsonSpace(text[index])) output += text[index];
       index += 1;
     }
   }
-  return output;
+  if (parts.length === 0) return text.slice(start, end);
+  if (chunkStart < end) parts.push(text.slice(chunkStart, end));
+  return parts.join('');
 }
 
-// The characters that make a spreadsheet treat a cell as a formula when it opens a CSV file.
-const FORMULA_START = /^[=+\-@\t\r]/;
+/** RFC 4180 CSV field quoting matching Papa Parse's unparse rules. */
+function quoteCsvField(text: string, delimiterCode: number): string {
+  const len = text.length;
+  if (len === 0) return '';
+  let needsQuotes = text.charCodeAt(0) === 32 || text.charCodeAt(len - 1) === 32;
+  let hasQuote = false;
+  for (let i = 0; i < len; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === QUOTE) {
+      needsQuotes = true;
+      hasQuote = true;
+    } else if (code === delimiterCode || code === 10 || code === 13 || code === 0xfeff) {
+      needsQuotes = true;
+    }
+  }
+  if (!needsQuotes) return text;
+  if (!hasQuote) return `"${text}"`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
 // A signed number is read as a number, not run, so "-5" and "+3,20" need no protection.
 const SIGNED_NUMBER = /^[+-]\d+(?:[.,]\d+)*$/;
 
 /** True for text that a spreadsheet would try to evaluate instead of display. */
 export function looksLikeFormula(text: string): boolean {
-  return FORMULA_START.test(text) && !SIGNED_NUMBER.test(text);
+  if (text.length === 0) return false;
+  const code = text.charCodeAt(0);
+  // Characters that make a spreadsheet treat a cell as a formula: =, +, -, @, \t, \r.
+  if (code !== 61 && code !== 43 && code !== 45 && code !== 64 && code !== 9 && code !== 13) {
+    return false;
+  }
+  return !SIGNED_NUMBER.test(text);
 }
 
 export async function jsonToCsv(json: string, options: CsvWriteOptions): Promise<JsonToCsvResult> {
-  const { default: Papa } = await import('papaparse');
   if (!json.trim()) throw new ToolError(s.noJson);
 
   try {
@@ -301,14 +321,10 @@ export async function jsonToCsv(json: string, options: CsvWriteOptions): Promise
   }
 
   const top = skipSpace(json, 0);
-  const rows: Span[] | null =
-    json[top] === '['
-      ? children(json, top)
-      : json[top] === '{'
-        ? [{ start: top, end: valueEnd(json, top) }]
-        : null;
-  if (!rows) throw new ToolError(s.notTabular, { detail: s.notTabularDetail });
-  if (rows.length === 0) throw new ToolError(s.emptyArray);
+  const topCode = json.charCodeAt(top);
+  if (topCode !== OPEN_BRACKET && topCode !== OPEN_BRACE) {
+    throw new ToolError(s.notTabular, { detail: s.notTabularDetail });
+  }
 
   let escaped = 0;
   const guard = (text: string): string => {
@@ -316,50 +332,166 @@ export async function jsonToCsv(json: string, options: CsvWriteOptions): Promise
     escaped += 1;
     return `'${text}`;
   };
-  const cellText = (span: Span | undefined): string => {
-    if (!span) return '';
-    const source = json.slice(span.start, span.end);
-    if (source.startsWith('"')) return guard(JSON.parse(source) as string);
-    if (source.startsWith('{') || source.startsWith('[')) return compactJson(source);
-    // true, false, or a number copied digit for digit so that a long id is not rounded.
-    return source === 'null' ? '' : source;
-  };
 
   const delimiter = options.delimiter === 'auto' ? ',' : DELIMITERS[options.delimiter];
-  const config = { delimiter, newline: '\n', header: options.header };
+  const delimiterCode = delimiter.charCodeAt(0);
 
-  if (rows.every((row) => json[row.start] === '[')) {
-    const data = rows.map((row) => children(json, row.start).map(cellText));
-    return { output: Papa.unparse(data, config), rows: data.length, columns: null, escaped };
+  const formatCell = (start: number, end: number): string => {
+    const first = json.charCodeAt(start);
+    let text: string;
+    if (first === QUOTE) {
+      text = guard(decodeJsonString(json, start, end));
+    } else if (first === OPEN_BRACE || first === OPEN_BRACKET) {
+      text = compactJson(json, start, end);
+    } else if (
+      end - start === 4 &&
+      first === 110 &&
+      json.charCodeAt(start + 1) === 117 &&
+      json.charCodeAt(start + 2) === 108 &&
+      json.charCodeAt(start + 3) === 108
+    ) {
+      // null becomes an empty cell.
+      return '';
+    } else {
+      // true, false, or a number copied digit for digit so that a long id is not rounded.
+      text = json.slice(start, end);
+    }
+    return quoteCsvField(text, delimiterCode);
+  };
+
+  const rowBuf: string[] = [];
+
+  if (topCode === OPEN_BRACKET) {
+    let at = skipSpace(json, top + 1);
+    if (json.charCodeAt(at) === CLOSE_BRACKET) throw new ToolError(s.emptyArray);
+
+    const firstRowCode = json.charCodeAt(at);
+    if (firstRowCode === OPEN_BRACKET) {
+      // Single-pass streaming over an array of arrays.
+      const outputLines: string[] = [];
+      while (at < json.length && json.charCodeAt(at) !== CLOSE_BRACKET) {
+        if (json.charCodeAt(at) !== OPEN_BRACKET) {
+          throw new ToolError(s.notTabular, { detail: s.mixedRowsDetail });
+        }
+        let cellAt = skipSpace(json, at + 1);
+        let cellCount = 0;
+        while (cellAt < json.length && json.charCodeAt(cellAt) !== CLOSE_BRACKET) {
+          const end = valueEnd(json, cellAt);
+          rowBuf[cellCount] = formatCell(cellAt, end);
+          cellCount += 1;
+          cellAt = skipSpace(json, end);
+          if (json.charCodeAt(cellAt) === COMMA) cellAt = skipSpace(json, cellAt + 1);
+        }
+        rowBuf.length = cellCount;
+        outputLines.push(rowBuf.join(delimiter));
+        at = skipSpace(json, cellAt + 1);
+        if (json.charCodeAt(at) === COMMA) at = skipSpace(json, at + 1);
+      }
+      return {
+        output: outputLines.join('\n'),
+        rows: outputLines.length,
+        columns: null,
+        escaped,
+      };
+    }
+
+    if (firstRowCode !== OPEN_BRACE) {
+      throw new ToolError(s.notTabular, { detail: s.mixedRowsDetail });
+    }
   }
 
-  if (!rows.every((row) => json[row.start] === '{')) {
-    throw new ToolError(s.notTabular, { detail: s.mixedRowsDetail });
-  }
-
-  // A Map per record: it keeps the keys in the order written, and a repeated key keeps its last
-  // value, as JSON.parse would.
-  const records = rows.map((row) => {
-    const record = new Map<string, Span>();
-    for (const member of children(json, row.start)) record.set(member.key ?? '', member);
-    return record;
-  });
+  // Single-pass streaming over an array of objects or a single object.
+  // Reuses scratch arrays per row so no intermediate Map or 2D cell matrix is allocated.
   const columns: string[] = [];
-  const known = new Set<string>();
-  for (const record of records) {
-    for (const key of record.keys()) {
-      if (!known.has(key)) {
-        known.add(key);
+  const colIndex = new Map<string, number>();
+  const rowStarts: number[] = [];
+  const rowEnds: number[] = [];
+  const rowStamps: number[] = [];
+  const outputLines: string[] = [];
+  const rowColCounts: number[] = [];
+  let schemaGrew = false;
+  let rowId = 0;
+
+  const processObjectAt = (open: number): number => {
+    rowId += 1;
+    let at = skipSpace(json, open + 1);
+    while (at < json.length && json.charCodeAt(at) !== CLOSE_BRACE) {
+      const keyEnd = stringEnd(json, at);
+      const key = decodeJsonString(json, at, keyEnd);
+      // Step over the colon.
+      at = skipSpace(json, skipSpace(json, keyEnd) + 1);
+      const end = valueEnd(json, at);
+
+      let col = colIndex.get(key);
+      if (col === undefined) {
+        col = columns.length;
         columns.push(key);
+        colIndex.set(key, col);
+        rowStarts.push(at);
+        rowEnds.push(end);
+        rowStamps.push(rowId);
+        if (rowId > 1) schemaGrew = true;
+      } else {
+        // A repeated key in the same object keeps its last value, as JSON.parse would.
+        rowStarts[col] = at;
+        rowEnds[col] = end;
+        rowStamps[col] = rowId;
+      }
+
+      at = skipSpace(json, end);
+      if (json.charCodeAt(at) === COMMA) at = skipSpace(json, at + 1);
+    }
+
+    const colCount = columns.length;
+    rowBuf.length = colCount;
+    for (let c = 0; c < colCount; c += 1) {
+      rowBuf[c] = rowStamps[c] === rowId ? formatCell(rowStarts[c]!, rowEnds[c]!) : '';
+    }
+    outputLines.push(rowBuf.join(delimiter));
+    rowColCounts.push(colCount);
+    return at + 1;
+  };
+
+  if (topCode === OPEN_BRACE) {
+    processObjectAt(top);
+  } else {
+    let at = skipSpace(json, top + 1);
+    while (at < json.length && json.charCodeAt(at) !== CLOSE_BRACKET) {
+      if (json.charCodeAt(at) !== OPEN_BRACE) {
+        throw new ToolError(s.notTabular, { detail: s.mixedRowsDetail });
+      }
+      at = skipSpace(json, processObjectAt(at));
+      if (json.charCodeAt(at) === COMMA) at = skipSpace(json, at + 1);
+    }
+  }
+
+  const finalCols = columns.length;
+  if (schemaGrew) {
+    // Earlier rows were written before later rows introduced new columns; pad trailing empty cells.
+    for (let i = 0; i < outputLines.length; i += 1) {
+      const c0 = rowColCounts[i]!;
+      if (c0 < finalCols) {
+        const extra = c0 === 0 ? Math.max(0, finalCols - 1) : finalCols - c0;
+        if (extra > 0) outputLines[i] = `${outputLines[i]}${delimiter.repeat(extra)}`;
       }
     }
   }
-  const fields = options.header ? columns.map(guard) : columns;
-  const data = records.map((record) => columns.map((column) => cellText(record.get(column))));
+
+  let output: string;
+  if (options.header && finalCols > 0) {
+    rowBuf.length = finalCols;
+    for (let c = 0; c < finalCols; c += 1) {
+      rowBuf[c] = quoteCsvField(guard(columns[c]!), delimiterCode);
+    }
+    output = `${rowBuf.join(delimiter)}\n${outputLines.join('\n')}`;
+  } else {
+    output = outputLines.join('\n');
+  }
+
   return {
-    output: Papa.unparse({ fields, data }, config),
-    rows: records.length,
-    columns: columns.length,
+    output,
+    rows: outputLines.length,
+    columns: finalCols,
     escaped,
   };
 }

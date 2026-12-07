@@ -59,7 +59,9 @@ const WORTH_RESAMPLING = 0.9;
 /** Content streams larger than this, once inflated, are not scanned. */
 const MAX_CONTENT_BYTES = 64 * 1024 * 1024;
 
-function names(lib: PdfLib) {
+const namesCache = new WeakMap<PdfLib, ReturnType<typeof buildNames>>();
+
+function buildNames(lib: PdfLib) {
   const n = (name: string) => lib.PDFName.of(name);
   return {
     Subtype: n('Subtype'),
@@ -93,9 +95,20 @@ function names(lib: PdfLib) {
     DL: n('DL'),
     UserUnit: n('UserUnit'),
     AP: n('AP'),
+    Annots: n('Annots'),
+    Contents: n('Contents'),
   };
 }
-type Names = ReturnType<typeof names>;
+
+function names(lib: PdfLib) {
+  let cached = namesCache.get(lib);
+  if (!cached) {
+    cached = buildNames(lib);
+    namesCache.set(lib, cached);
+  }
+  return cached;
+}
+type Names = ReturnType<typeof buildNames>;
 
 function numberOf(lib: PdfLib, context: PDFContext, value: PDFObject | undefined): number | null {
   const resolved = context.lookup(value);
@@ -176,6 +189,7 @@ export function collectImages(
   lib: PdfLib,
   fflate: Fflate,
   document: PDFDocument,
+  options: { measureSizes?: boolean } = {},
 ): {
   candidates: Map<PDFRef, Candidate>;
   maskUses: Map<PDFRef, number>;
@@ -184,6 +198,7 @@ export function collectImages(
 } {
   const { context } = document;
   const N = names(lib);
+  const measureSizes = options.measureSizes ?? true;
   const candidates = new Map<PDFRef, Candidate>();
   const pages: PDFRef[][] = [];
   const budget: ScanBudget = { tokens: 50_000_000 };
@@ -246,7 +261,6 @@ export function collectImages(
     },
   };
 
-  const annotsKey = lib.PDFName.of('Annots');
   for (const page of document.getPages()) {
     const node = page.node;
     let resources: PDFDict | null = null;
@@ -256,35 +270,53 @@ export function collectImages(
       const rawResources = context.lookup(node.get(N.Resources));
       resources = rawResources instanceof lib.PDFDict ? rawResources : null;
     }
-    const rawUnit = numberOf(lib, context, node.get(N.UserUnit));
-    const unit = rawUnit !== null && Number.isFinite(rawUnit) && rawUnit > 0 ? rawUnit : 1;
-    let boxWidth = 612;
-    let boxHeight = 792;
-    try {
-      const box = page.getMediaBox();
-      const absW = Math.abs(box.width);
-      const absH = Math.abs(box.height);
-      if (Number.isFinite(absW) && absW > 0 && Number.isFinite(absH) && absH > 0) {
-        boxWidth = absW;
-        boxHeight = absH;
-      }
-    } catch {
-      // Missing or malformed MediaBox: fall back to US Letter dimensions.
-    }
-    const bound = { width: boxWidth * unit, height: boxHeight * unit };
 
     const painted = new Set<PDFRef>();
     imagesIn(resources, painted, new Set());
-    const content = contentBytes(lib, fflate, context, node.get(lib.PDFName.of('Contents')), N);
-    const reliable =
-      content !== null && scanContent(content, resources, [unit, 0, 0, unit, 0, 0], host, budget);
-    for (const ref of painted) {
-      const found = candidate(ref);
-      if (!reliable) found.sizes.push(bound);
+
+    // Only compute MediaBox/UserUnit and inflate/scan content streams when sizing images.
+    let bound: Size | null = null;
+    const pageBound = (): Size => {
+      if (bound) return bound;
+      const rawUnit = numberOf(lib, context, node.get(N.UserUnit));
+      const unit = rawUnit !== null && Number.isFinite(rawUnit) && rawUnit > 0 ? rawUnit : 1;
+      let boxWidth = 612;
+      let boxHeight = 792;
+      try {
+        const box = page.getMediaBox();
+        const absW = Math.abs(box.width);
+        const absH = Math.abs(box.height);
+        if (Number.isFinite(absW) && absW > 0 && Number.isFinite(absH) && absH > 0) {
+          boxWidth = absW;
+          boxHeight = absH;
+        }
+      } catch {
+        // Missing or malformed MediaBox: fall back to US Letter dimensions.
+      }
+      bound = { width: boxWidth * unit, height: boxHeight * unit };
+      return bound;
+    };
+
+    if (painted.size > 0) {
+      if (measureSizes) {
+        const rawUnit = numberOf(lib, context, node.get(N.UserUnit));
+        const unit = rawUnit !== null && Number.isFinite(rawUnit) && rawUnit > 0 ? rawUnit : 1;
+        const content = contentBytes(lib, fflate, context, node.get(N.Contents), N);
+        const reliable =
+          content !== null &&
+          scanContent(content, resources, [unit, 0, 0, unit, 0, 0], host, budget);
+        const fallback = reliable ? null : pageBound();
+        for (const ref of painted) {
+          const found = candidate(ref);
+          if (fallback) found.sizes.push(fallback);
+        }
+      } else {
+        for (const ref of painted) candidate(ref);
+      }
     }
 
     // Annotation appearances are drawn inside the annotation's rectangle, on the page.
-    const annotsObj = context.lookup(node.get(annotsKey));
+    const annotsObj = context.lookup(node.get(N.Annots));
     const annots = annotsObj instanceof lib.PDFArray ? annotsObj : undefined;
     for (const annotValue of annots?.asArray() ?? []) {
       const annot = context.lookup(annotValue);
@@ -307,7 +339,8 @@ export function collectImages(
         }
       }
       for (const ref of shown) {
-        candidate(ref).sizes.push(bound);
+        const found = candidate(ref);
+        if (measureSizes) found.sizes.push(pageBound());
         painted.add(ref);
       }
     }
@@ -598,7 +631,7 @@ export async function recompressImage(
   try {
     const pixels = await decodePlan(fflate, plan, settings.codec);
     if (!pixels) return { status: 'skipped', reason: 'unreadable' };
-    const scaled = downscale(pixels, target.width, target.height);
+    const scaled = downscale(pixels, target.width, target.height, { linearLight: true });
     encoded = await settings.codec.encodeJpeg(
       { width: scaled.width, height: scaled.height, data: toRgba(scaled) },
       settings.quality,

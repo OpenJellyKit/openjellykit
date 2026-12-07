@@ -26,11 +26,10 @@ export default defineTool({
     'security/passphrase-generator',
     'code/base64',
   ],
-  flags: { heavy: true },
   howItWorks: [
     'Each character is chosen with crypto.getRandomValues, using rejection sampling so every character in the set is exactly equally likely.',
     'At least one character from each selected type is guaranteed, then the result is shuffled so their positions are unpredictable.',
-    'Strength is reported as entropy in bits, with an estimate of cracking time from a dictionary-aware checker that loads on first use.',
+    'Strength is reported as entropy in bits, with an offline cracking-time estimate calculated directly from that entropy against a slow-hash attack (10,000 guesses per second).',
   ],
   faq: [
     {

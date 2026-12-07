@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { TextTransformShell } from '@/shells';
@@ -27,7 +28,7 @@ export default function FindAndReplace() {
         }
         // Syntax errors are caught here, where their detail is not lost.
         compileFind(options);
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           const result = await worker.run((api) => api.findAndReplace(input, options), limit);
           return {
@@ -42,6 +43,8 @@ export default function FindAndReplace() {
             throw new ToolError(s.tooSlow, { detail: s.tooSlowDetail });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

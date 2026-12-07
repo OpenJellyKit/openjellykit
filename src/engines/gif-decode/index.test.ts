@@ -5,6 +5,7 @@ import {
   composeGif,
   frameIndices,
   frameRgba,
+  partialBlocks,
   readGif,
   shownDelayMs,
   shownDurationMs,
@@ -687,6 +688,31 @@ describe('hostile and boundary input', () => {
     expect(() => readGif(bytes)).toThrow(
       'This GIF is damaged or incomplete, so it cannot be read.',
     );
+  });
+
+  it('stops partialBlocks at the zero sub-block terminator without reading trailing extensions', () => {
+    // Two LZW bytes, a 0x00 block terminator, then a Graphic Control Extension and trailer.
+    const bytes = new Uint8Array([
+      0xaa, // preceding header byte (skipped via start = 1)
+      2,
+      0x10,
+      0x20,
+      0, // GIF sub-block terminator
+      0x21,
+      0xf9,
+      4,
+      0,
+      10,
+      0,
+      0,
+      0,
+      0x3b,
+    ]);
+    expect([...partialBlocks(bytes, 1)]).toEqual([0x10, 0x20]);
+
+    // Still collects a final sub-block cut short before EOF when there is no terminator.
+    const truncated = new Uint8Array([2, 0x10, 0x20, 5, 0x30, 0x40]);
+    expect([...partialBlocks(truncated, 0)]).toEqual([0x10, 0x20, 0x30, 0x40]);
   });
 
   it('ends random bytes after a valid header in frames or a ToolError, never a hang', () => {

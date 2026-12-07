@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { InspectorShell } from '@/shells';
@@ -27,7 +28,7 @@ export default function JsonpathTester() {
         // Path errors are raised here, where their detail survives; the worker would drop it.
         checkPath(options.path);
         const source = file ? await file.text() : text;
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           return await worker.run((api) => api.runQuery(source, options), limit);
         } catch (error) {
@@ -35,6 +36,8 @@ export default function JsonpathTester() {
             throw new ToolError(s.tooLong, { detail: s.tooLongDetail });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

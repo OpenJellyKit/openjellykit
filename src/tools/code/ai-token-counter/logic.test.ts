@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzePrompt,
+  analyzePromptText,
   buildSummaryReport,
+  computePromptEstimates,
+  countLines,
+  countWords,
   formatUsd,
   formatVisibleToken,
   MAX_VISUAL_TOKENS,
   resolveContextLimit,
   tokenizeText,
 } from './logic';
-import type { Options } from './options';
+import type { Options, TokenizerProfile } from './options';
 
 const BASE_OPTIONS: Options = {
   tokenizer: 'modern-bpe',
@@ -157,5 +161,40 @@ describe('analyzePrompt', () => {
     expect(report).toContain('LLM Token & Cost Estimate');
     expect(report).toContain('Modern BPE (~200K)');
     expect(report).toContain('50 requests');
+  });
+
+  it('matches zero-allocation count-only totals with visual-span totals across all profiles', () => {
+    const corpus = [
+      "It's wouldn't THEY'VE I'LL don't 'single 's123",
+      'fetchUserData HTTPServerResponse APIURL XMLHttpRequest STRING CONSTANTS INTERNATIONALIZATION',
+      '    if (a === b && c !== d || e >= f ?? g?.h) => x **= 2; // --- *** ###',
+      '\t\tindented   text\r\n\n\nline\rcafé naïve résumé über',
+      '今天天气真好，我们去散步吧。Launch 🚀✨👩‍💻 1234567890!',
+    ].join('\n');
+
+    const profiles: TokenizerProfile[] = ['modern-bpe', 'classic-bpe', 'sentencepiece', 'code-bpe'];
+    for (const profile of profiles) {
+      const full = tokenizeText(corpus, profile, 100_000);
+      const countOnly = tokenizeText(corpus, profile, 0);
+      const partial = tokenizeText(corpus, profile, 25);
+      expect(countOnly.total).toBe(full.total);
+      expect(partial.total).toBe(full.total);
+      expect(countOnly.visual).toEqual([]);
+      expect(partial.visual).toHaveLength(25);
+    }
+  });
+
+  it('produces identical results via analyzePromptText + computePromptEstimates and accurate text stats', () => {
+    const text = '  Hello\tworld\r\ncafé 🚀\n\r';
+    const textAnalysis = analyzePromptText(text, BASE_OPTIONS.tokenizer);
+    const composed = computePromptEstimates(textAnalysis, BASE_OPTIONS);
+    const direct = analyzePrompt(text, BASE_OPTIONS);
+
+    expect(composed).toEqual(direct);
+    expect(countWords(text)).toBe(4);
+    expect(countWords('   \t\n  ')).toBe(0);
+    expect(countLines('')).toBe(0);
+    expect(countLines(text)).toBe(4);
+    expect(textAnalysis.utf8Bytes).toBe(new TextEncoder().encode(text).length);
   });
 });

@@ -423,4 +423,49 @@ describe('repeatedPhrases', () => {
     ]);
     expect(performance.now() - started).toBeLessThan(8_000);
   });
+
+  it('prunes unique n-grams cleanly on a long multi-sentence document', () => {
+    const filler = Array.from({ length: 1500 }, (_, i) => `word${i} term${i}.`).join(' ');
+    const text = `${filler} Quick brown fox jumps. ${filler} Quick brown fox jumps. Quick brown fox.`;
+    const found = repeatedPhrases(text, wordTokens(text), {
+      minWords: 2,
+      maxWords: 5,
+      minCount: 2,
+      includeCommon: true,
+    });
+    expect(found.slice(0, 2)).toEqual([
+      { phrase: 'quick brown fox', words: 3, count: 3 },
+      { phrase: 'quick brown fox jumps', words: 4, count: 2 },
+    ]);
+  });
+});
+
+describe('ASCII fast path parity', () => {
+  it('counts ASCII symbols, punctuation, digits, letters and CRLF identically in both modes', () => {
+    const ascii = 'Ab1! $+=<>^`|~\r\n\t';
+    expect(characterStats(ascii)).toEqual({
+      characters: 16,
+      withoutWhitespace: 13,
+      whitespace: 3,
+      letters: 2,
+      digits: 1,
+      punctuation: 1,
+      other: 9,
+      codePoints: 17,
+      utf16Units: 17,
+      utf8Bytes: 17,
+    });
+    expect(characterStats(ascii, { segmenter: false })).toEqual({
+      characters: 17,
+      withoutWhitespace: 13,
+      whitespace: 4,
+      letters: 2,
+      digits: 1,
+      punctuation: 1,
+      other: 9,
+      codePoints: 17,
+      utf16Units: 17,
+      utf8Bytes: 17,
+    });
+  });
 });

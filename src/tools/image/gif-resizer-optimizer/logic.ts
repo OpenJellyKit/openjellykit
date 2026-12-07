@@ -216,6 +216,101 @@ function spans(source: number, target: number): Span[] {
   });
 }
 
+type Resampler = {
+  xs: Span[];
+  ys: Span[];
+  /** Reusable intermediate buffer holding weighted (r, g, b, a) sums per (x, srcY). */
+  mid: Float64Array;
+};
+
+function createResampler(crop: Rect, width: number, height: number): Resampler {
+  return {
+    xs: spans(crop.width, width),
+    ys: spans(crop.height, height),
+    mid: new Float64Array(width * crop.height * 4),
+  };
+}
+
+function resampleFrameWith(
+  rgba: Uint8ClampedArray,
+  stride: number,
+  crop: Rect,
+  width: number,
+  height: number,
+  resampler: Resampler | null,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(width * height * 4);
+  if (width === crop.width && height === crop.height) {
+    for (let y = 0; y < height; y += 1) {
+      const from = ((crop.y + y) * stride + crop.x) * 4;
+      out.set(rgba.subarray(from, from + width * 4), y * width * 4);
+    }
+    return out;
+  }
+  const { xs, ys, mid } = resampler ?? createResampler(crop, width, height);
+
+  // Pass 1 (horizontal): area-average each cropped source row into `width` columns.
+  for (let srcY = 0; srcY < crop.height; srcY += 1) {
+    const rowOrigin = (crop.y + srcY) * stride + crop.x;
+    const midRow = srcY * width;
+    for (let x = 0; x < width; x += 1) {
+      const sx = xs[x];
+      if (!sx) continue;
+      let a = 0;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      const base = rowOrigin + sx.first;
+      const weights = sx.weights;
+      for (let i = 0; i < weights.length; i += 1) {
+        const p = (base + i) * 4;
+        if (rgba[p + 3] === 0) continue;
+        const wx = weights[i] ?? 0;
+        a += wx;
+        r += wx * (rgba[p] ?? 0);
+        g += wx * (rgba[p + 1] ?? 0);
+        b += wx * (rgba[p + 2] ?? 0);
+      }
+      const dst = (midRow + x) * 4;
+      mid[dst] = r;
+      mid[dst + 1] = g;
+      mid[dst + 2] = b;
+      mid[dst + 3] = a;
+    }
+  }
+
+  // Pass 2 (vertical): area-average intermediate rows into `height` output rows.
+  for (let y = 0; y < height; y += 1) {
+    const sy = ys[y];
+    if (!sy) continue;
+    const weights = sy.weights;
+    const outRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      let a = 0;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let j = 0; j < weights.length; j += 1) {
+        const src = ((sy.first + j) * width + x) * 4;
+        const ma = mid[src + 3] ?? 0;
+        if (ma === 0) continue;
+        const wy = weights[j] ?? 0;
+        a += wy * ma;
+        r += wy * (mid[src] ?? 0);
+        g += wy * (mid[src + 1] ?? 0);
+        b += wy * (mid[src + 2] ?? 0);
+      }
+      if (a < 0.5) continue;
+      const q = (outRow + x) * 4;
+      out[q] = Math.round(r / a);
+      out[q + 1] = Math.round(g / a);
+      out[q + 2] = Math.round(b / a);
+      out[q + 3] = 255;
+    }
+  }
+  return out;
+}
+
 /**
  * Cuts `crop` out of a `stride`-wide RGBA picture and scales it down to `width × height` by area
  * averaging. GIF pixels are either opaque or see-through: a new pixel is opaque when at least half
@@ -229,48 +324,7 @@ export function resampleFrame(
   width: number,
   height: number,
 ): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(width * height * 4);
-  if (width === crop.width && height === crop.height) {
-    for (let y = 0; y < height; y += 1) {
-      const from = ((crop.y + y) * stride + crop.x) * 4;
-      out.set(rgba.subarray(from, from + width * 4), y * width * 4);
-    }
-    return out;
-  }
-  const xs = spans(crop.width, width);
-  const ys = spans(crop.height, height);
-  for (let y = 0; y < height; y += 1) {
-    const sy = ys[y];
-    if (!sy) continue;
-    for (let x = 0; x < width; x += 1) {
-      const sx = xs[x];
-      if (!sx) continue;
-      let a = 0;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let j = 0; j < sy.weights.length; j += 1) {
-        const wy = sy.weights[j] ?? 0;
-        const row = (crop.y + sy.first + j) * stride + crop.x + sx.first;
-        for (let i = 0; i < sx.weights.length; i += 1) {
-          const p = (row + i) * 4;
-          if (rgba[p + 3] === 0) continue;
-          const w = wy * (sx.weights[i] ?? 0);
-          a += w;
-          r += w * (rgba[p] ?? 0);
-          g += w * (rgba[p + 1] ?? 0);
-          b += w * (rgba[p + 2] ?? 0);
-        }
-      }
-      if (a < 0.5) continue;
-      const q = (y * width + x) * 4;
-      out[q] = Math.round(r / a);
-      out[q + 1] = Math.round(g / a);
-      out[q + 2] = Math.round(b / a);
-      out[q + 3] = 255;
-    }
-  }
-  return out;
+  return resampleFrameWith(rgba, stride, crop, width, height, null);
 }
 
 type Quantize = (rgba: Uint8Array, colors: number) => Palette;
@@ -317,7 +371,11 @@ function reducedCount(colors: number, transparent: boolean): number {
 
 /** The opaque pixels of a frame, packed, for the quantiser (which reads whole 32-bit pixels). */
 function opaquePixels(rgba: Uint8ClampedArray): Uint8Array {
-  const out = new Uint8Array(rgba.length);
+  let opaqueCount = 0;
+  for (let p = 3; p < rgba.length; p += 4) {
+    if (rgba[p] !== 0) opaqueCount += 1;
+  }
+  const out = new Uint8Array(opaqueCount * 4);
   let at = 0;
   for (let p = 0; p < rgba.length; p += 4) {
     if (rgba[p + 3] === 0) continue;
@@ -327,7 +385,7 @@ function opaquePixels(rgba: Uint8ClampedArray): Uint8Array {
     out[at + 3] = 255;
     at += 4;
   }
-  return out.slice(0, at);
+  return out.subarray(0, at);
 }
 
 /** One frame's own palette: its exact colors when they fit, otherwise a reduced one. */
@@ -522,6 +580,8 @@ export type Outcome = {
   notes: string[];
 };
 
+const MAX_CACHED_PIXELS = 25_000_000;
+
 /**
  * Rebuilds a GIF smaller: each frame composed as browsers show it, then cropped, scaled down,
  * kept or dropped and given a palette of at most `colors` entries; then written with
@@ -552,6 +612,10 @@ export async function shrinkGif(
     const [from, to] = stageShare[stage];
     onProgress?.(from + ((to - from) * done) / Math.max(1, total), stage, done, total);
   };
+  const resampler =
+    width === plan.crop.width && height === plan.crop.height
+      ? null
+      : createResampler(plan.crop, width, height);
 
   function* frames(stage: Stage): Generator<{ rgba: Uint8ClampedArray; delayMs: number }> {
     let next = 0;
@@ -562,18 +626,25 @@ export async function shrinkGif(
       if (!group || shown.index !== group.first) continue;
       next += 1;
       yield {
-        rgba: resampleFrame(shown.rgba, gif.width, plan.crop, width, height),
+        rgba: resampleFrameWith(shown.rgba, gif.width, plan.crop, width, height, resampler),
         delayMs: group.delayMs,
       };
     }
   }
 
+  const totalPixels = groups.length * width * height;
+  const cached: Array<{ rgba: Uint8ClampedArray; delayMs: number } | undefined> | null =
+    totalPixels <= MAX_CACHED_PIXELS ? [] : null;
+
   // First pass: are there see-through pixels, and do all the colors fit in one palette?
   const found = survey(
     (function* () {
-      for (const frame of frames('compose')) yield frame.rgba;
+      for (const frame of frames('compose')) {
+        if (cached) cached.push(frame);
+        yield frame.rgba;
+      }
     })(),
-    groups.length * width * height,
+    totalPixels,
   );
   const { quantize } = await import('gifenc');
   signal?.throwIfAborted();
@@ -591,12 +662,26 @@ export async function shrinkGif(
           );
 
   // Second pass: map each frame to its palette and write what changed.
+  function* passTwoFrames(): Generator<{ rgba: Uint8ClampedArray; delayMs: number }> {
+    if (cached) {
+      for (let i = 0; i < cached.length; i += 1) {
+        signal?.throwIfAborted();
+        report('frames', i + 1, cached.length);
+        const frame = cached[i];
+        cached[i] = undefined;
+        if (frame) yield frame;
+      }
+      return;
+    }
+    yield* frames('frames');
+  }
+
   const written: IndexedFrame[] = [];
   let previous: Prepared | null = null;
   let first: Int32Array | null = null;
   let quantised = false;
   let mostColors = 0;
-  for (const { rgba, delayMs } of frames('frames')) {
+  for (const { rgba, delayMs } of passTwoFrames()) {
     const palette = shared ?? ownPalette(rgba, plan.colors, quantize);
     quantised ||= palette.quantised;
     mostColors = Math.max(mostColors, palette.visible.length);

@@ -925,6 +925,29 @@ describe('openRecompressSession', () => {
     expect(after.bytes).toEqual((await recompressPdf(input, { images })).bytes);
   });
 
+  it('skips the checking reopen when verify is false and still writes a valid PDF', async () => {
+    const { input } = await threeImages();
+    const images = { dpi: 72, quality: 0.5, codec: makeCodec() };
+
+    const directStages: string[] = [];
+    const direct = await recompressPdf(input, {
+      images,
+      verify: false,
+      onProgress: (event) => directStages.push(event.stage),
+    });
+    expect(directStages).not.toContain('checking');
+    expect((await PDFDocument.load(direct.bytes)).getPageCount()).toBe(2);
+
+    const session = await openRecompressSession(input);
+    const sessionStages: string[] = [];
+    const probe = await session.run(images, {
+      verify: false,
+      onProgress: (event) => sessionStages.push(event.stage),
+    });
+    expect(sessionStages).not.toContain('checking');
+    expect(probe.bytes).toEqual(direct.bytes);
+  });
+
   it('handles pages with malformed Resources, Annots, MediaBox, and non-positive UserUnit', async () => {
     const document = await PDFDocument.create();
     const page = document.addPage([200, 300]);

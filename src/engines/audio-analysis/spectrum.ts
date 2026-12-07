@@ -25,20 +25,39 @@ export function windowCoefficients(kind: WindowKind, size: number): Float64Array
   return out;
 }
 
-const twiddleCache = new Map<number, { cos: Float64Array; sin: Float64Array }>();
+type FftPlan = {
+  cos: Float64Array;
+  sin: Float64Array;
+  rev: Uint32Array;
+};
 
-function twiddles(size: number) {
-  let cached = twiddleCache.get(size);
+const planCache = new Map<number, FftPlan>();
+
+export function fftTwiddles(size: number): { cos: Float64Array; sin: Float64Array } {
+  return fftPlan(size);
+}
+
+function fftPlan(size: number): FftPlan {
+  let cached = planCache.get(size);
   if (!cached) {
-    const half = size / 2;
+    const half = size >> 1;
     const cos = new Float64Array(half);
     const sin = new Float64Array(half);
+    const step = (2 * Math.PI) / size;
     for (let index = 0; index < half; index += 1) {
-      cos[index] = Math.cos((2 * Math.PI * index) / size);
-      sin[index] = -Math.sin((2 * Math.PI * index) / size);
+      const angle = step * index;
+      cos[index] = Math.cos(angle);
+      sin[index] = -Math.sin(angle);
     }
-    cached = { cos, sin };
-    twiddleCache.set(size, cached);
+    const rev = new Uint32Array(size);
+    for (let index = 1, reversed = 0; index < size; index += 1) {
+      let bit = half;
+      for (; reversed & bit; bit >>= 1) reversed ^= bit;
+      reversed ^= bit;
+      rev[index] = reversed;
+    }
+    cached = { cos, sin, rev };
+    planCache.set(size, cached);
   }
   return cached;
 }
@@ -52,35 +71,34 @@ export function fft(re: Float64Array, im: Float64Array): void {
   if (!isPowerOfTwo(size) || im.length !== size) {
     throw new RangeError('fft needs two arrays of the same power-of-two length');
   }
-  for (let index = 1, reversed = 0; index < size; index += 1) {
-    let bit = size >> 1;
-    for (; reversed & bit; bit >>= 1) reversed ^= bit;
-    reversed ^= bit;
+  if (size <= 1) return;
+  const { cos, sin, rev } = fftPlan(size);
+  for (let index = 0; index < size; index += 1) {
+    const reversed = rev[index]!;
     if (index < reversed) {
-      const swapRe = re[index] ?? 0;
-      re[index] = re[reversed] ?? 0;
+      const swapRe = re[index]!;
+      re[index] = re[reversed]!;
       re[reversed] = swapRe;
-      const swapIm = im[index] ?? 0;
-      im[index] = im[reversed] ?? 0;
+      const swapIm = im[index]!;
+      im[index] = im[reversed]!;
       im[reversed] = swapIm;
     }
   }
-  const { cos, sin } = twiddles(size);
   for (let length = 2; length <= size; length <<= 1) {
     const half = length >> 1;
     const stride = size / length;
     for (let start = 0; start < size; start += length) {
-      for (let offset = 0; offset < half; offset += 1) {
-        const wr = cos[offset * stride] ?? 1;
-        const wi = sin[offset * stride] ?? 0;
+      for (let offset = 0, tw = 0; offset < half; offset += 1, tw += stride) {
+        const wr = cos[tw]!;
+        const wi = sin[tw]!;
         const a = start + offset;
         const b = a + half;
-        const br = re[b] ?? 0;
-        const bi = im[b] ?? 0;
+        const br = re[b]!;
+        const bi = im[b]!;
         const tr = br * wr - bi * wi;
         const ti = br * wi + bi * wr;
-        const ar = re[a] ?? 0;
-        const ai = im[a] ?? 0;
+        const ar = re[a]!;
+        const ai = im[a]!;
         re[b] = ar - tr;
         im[b] = ai - ti;
         re[a] = ar + tr;
@@ -100,22 +118,65 @@ type FrameAnalyser = {
 function frameAnalyser(samples: Float32Array, size: number, kind: WindowKind): FrameAnalyser {
   const window = windowCoefficients(kind, size);
   let windowSum = 0;
-  for (const value of window) windowSum += value;
+  for (let i = 0; i < size; i += 1) windowSum += window[i]!;
   // A sine of amplitude A centred on a bin gives |X| = A·Σw/2.
-  const reference = (windowSum / 2) ** 2;
-  const re = new Float64Array(size);
-  const im = new Float64Array(size);
+  const invRef = 1 / (windowSum / 2) ** 2;
+  const half = size >> 1;
+  const quarter = half >> 1;
+  const { cos, sin } = fftPlan(size);
+  // N/2-point packed real-to-complex FFT: even samples in `re`, odd samples in `im`.
+  const re = new Float64Array(half);
+  const im = new Float64Array(half);
+  const sampleLen = samples.length;
+
   return {
     power(start, out) {
-      for (let index = 0; index < size; index += 1) {
-        const position = start + index;
-        const sample = position >= 0 && position < samples.length ? (samples[position] ?? 0) : 0;
-        re[index] = sample * (window[index] ?? 0);
-        im[index] = 0;
+      if (start >= 0 && start + size <= sampleLen) {
+        for (let k = 0; k < half; k += 1) {
+          const i2 = k << 1;
+          re[k] = samples[start + i2]! * window[i2]!;
+          im[k] = samples[start + i2 + 1]! * window[i2 + 1]!;
+        }
+      } else {
+        for (let k = 0; k < half; k += 1) {
+          const i2 = k << 1;
+          const p0 = start + i2;
+          const p1 = p0 + 1;
+          re[k] = p0 >= 0 && p0 < sampleLen ? samples[p0]! * window[i2]! : 0;
+          im[k] = p1 >= 0 && p1 < sampleLen ? samples[p1]! * window[i2 + 1]! : 0;
+        }
       }
       fft(re, im);
-      for (let bin = 0; bin <= size / 2; bin += 1) {
-        out[bin] = ((re[bin] ?? 0) ** 2 + (im[bin] ?? 0) ** 2) / reference;
+
+      // Unpack real-input spectrum X[0..N/2] from the N/2-point complex DFT Z.
+      const dc = re[0]! + im[0]!;
+      const nyq = re[0]! - im[0]!;
+      out[0] = dc * dc * invRef;
+      out[half] = nyq * nyq * invRef;
+      const qr = re[quarter]!;
+      const qi = im[quarter]!;
+      out[quarter] = (qr * qr + qi * qi) * invRef;
+
+      for (let k = 1; k < quarter; k += 1) {
+        const mk = half - k;
+        const ar = re[k]!;
+        const ai = im[k]!;
+        const br = re[mk]!;
+        const bi = im[mk]!;
+        const er = 0.5 * (ar + br);
+        const ei = 0.5 * (ai - bi);
+        const or = 0.5 * (ai + bi);
+        const oi = 0.5 * (br - ar);
+        const wr = cos[k]!;
+        const wi = sin[k]!;
+        const tr = wr * or - wi * oi;
+        const ti = wr * oi + wi * or;
+        const xr = er + tr;
+        const xi = ei + ti;
+        out[k] = (xr * xr + xi * xi) * invRef;
+        const yr = er - tr;
+        const yi = ti - ei;
+        out[mk] = (yr * yr + yi * yi) * invRef;
       }
     },
     toDb: (power) => (power > 0 ? Math.max(FLOOR_DB, 10 * Math.log10(power)) : FLOOR_DB),

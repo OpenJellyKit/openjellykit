@@ -3,6 +3,7 @@
 import { FileSearch, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { extractPdfText } from '@/engines/pdf-text';
+import { withTimeoutSignal } from '@/lib/abort';
 import { isAbortError, ToolError } from '@/lib/errors';
 import { readBytes } from '@/lib/files';
 import { createWorkerClient } from '@/lib/worker';
@@ -64,7 +65,7 @@ async function runSearch({ docs, options }: Query, signal: AbortSignal) {
   if (docs.length === 0) return null;
   // Syntax errors are caught here, where their detail is not lost.
   if (!buildMatcher(options)) return null;
-  const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+  const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
   try {
     return await worker.run<SearchResult>((api) => api.searchPdfs(docs, options), limit);
   } catch (error) {
@@ -72,6 +73,8 @@ async function runSearch({ docs, options }: Query, signal: AbortSignal) {
       throw new ToolError(s.tookTooLong, { detail: s.tookTooLongDetail });
     }
     throw error;
+  } finally {
+    dispose();
   }
 }
 

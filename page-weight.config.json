@@ -9,6 +9,180 @@
     "fetched before any interaction, including imports that run on mount, which `pnpm weight` cannot see.",
     "`exceptions` gives one page its own limits; each needs a `why` and is a platform decision."
   ],
+  "measured": {
+    "when": "2026-12-05, 399 routes (280 tools, 99 presets), Next.js 16.5.0, production flags (analytics on), tool contract v2",
+    "home": "148.1 KB",
+    "category": "147.2 KB",
+    "page": "154.3 KB (/settings/, which carries the form controls)",
+    "shared": "145.9 KB, of which about 134 KB is React and the framework",
+    "tool.total": "160.8 to 184.0 KB",
+    "tool.own": "14.9 to 38.1 KB (/design/color-blindness-simulator/)",
+    "perToolInCategory": "about 40 bytes: one loader-map entry per route in the category, presets included",
+    "since the previous measurement": [
+      "Shared, home, category and settings grew by 0.4 to 1.2 KB: the strings mechanism and the tables of the site chrome.",
+      "Tool pages shrank by 1.1 to 9.0 KB although they gained input limits and string tables: package.json now",
+      "declares the project free of import-time side effects, so a page no longer carries all six shells and the whole kit.",
+      "No budget was moved. The tool budgets now have about 10 KB of room; it is left for the shared capabilities about to land."
+    ],
+    "2026-12-05, fix/ci-green (merged in batch 003)": [
+      "Shared, home, category and settings grew by 1.3 to 1.7 KB: the strings tables in the site chrome, the early palette",
+      "shortcut, offline status and the search fallbacks. CI did not report it: the analytics job stopped at a failing test",
+      "before its page-weight step, which now runs either way. The palette boot script was being bundled into every page",
+      "although only the HTML needs it; moving it to a server-only module saved 0.4 KB of that growth.",
+      "The home, category, page and shared budgets were reset to these figures plus about 1.5 KB of room.",
+      "Known further saving: lucide-react marks its Icon component as client code, so the icons the server renders",
+      "pull about 1.2 KB of icon runtime into every page."
+    ],
+    "2026-12-05, batch 002 (306 routes, 68 presets), local build": [
+      "Shared 148190 B, category and plain pages 149512 B, home 150426 B, settings 156807 B. The batch changed no shared",
+      "source; the growth comes from the bundler's module ids and chunk names across three times as many routes.",
+      "Category and settings went over by 8 and 135 bytes, so home, category, page and shared each gained 1 KB."
+    ],
+    "2026-12-05, batch 003 (399 routes, 99 presets) with fix/ci-green, local build": [
+      "Shared 149377 B, category and plain pages 150699 B, home 151613 B, settings 157994 B: each 1187 B over batch 002.",
+      "No tool branch changed shared source, and fix/ci-green only removed code from the shared bundles (the palette",
+      "boot script); no tool id appears in a shared chunk. The growth tracks the 93 extra routes, as in batch 002.",
+      "Budgets reset to these figures plus 1.1 to 2.0 KB: home 150 KB, category 149 KB, page 156 KB, shared 147 KB."
+    ],
+    "2026-12-05, batch 004 (484 tool routes, 126 presets), local build, analytics on": [
+      "Shared 149376 B, category and plain pages 150698 B, home 151611 B, settings 158011 B: within 17 bytes of batch 003",
+      "although 85 routes were added. Tool pages 160.8 to 184.0 KB, own code up to 38.1 KB. No shared source changed.",
+      "Measured plus about 1.5 KB rounds to the same whole kilobytes, so the budgets stay: home 150 KB, category 149 KB,",
+      "page 156 KB, shared 147 KB (1.1 KB of room)."
+    ],
+    "2026-12-05, batch 006 (564 tool routes, 133 presets; qpdf added, FFmpeg removed), local build, analytics on": [
+      "Shared 149376 B, category and plain pages 150698 B, home 151611 B, settings 158011 B: the same bytes as batch 004.",
+      "No tool called the FFmpeg wrapper, so removing it lowers no page; the qpdf wrapper loads only when a tool",
+      "runs. Tool pages 161.6 to 187.2 KB, own code up to 41.3 KB (/pdf/text-to-pdf/ and its presets).",
+      "Measured plus about 1.5 KB rounds to the same whole kilobytes, so the budgets stay: home 150 KB, category 149 KB,",
+      "page 156 KB, shared 147 KB (1.1 KB of room)."
+    ],
+    "2026-12-05, batch 007 (633 tool routes, 141 presets; the CI, controls, chrome, test-integrity and PDF page grid branches), local builds": [
+      "Analytics on: shared 150826 B, category and plain pages 152187 B, home 153103 B, settings 160733 B, tool pages",
+      "167301 to 195402 B (/pdf/text-to-pdf/ and its presets), own code up to 44576 B.",
+      "Analytics off: shared 149326 B, category 150687 B, home 151603 B, settings 159233 B. Against batch 006's figures,",
+      "which match an analytics-off build, shared code is 50 B lighter: the chrome fixes and the PDF page grid add nothing",
+      "to it (the grid loads only on its three tool pages). Settings grew 1222 B and the heaviest tool's own code 2.2 KB:",
+      "the controls branch's number fields and form controls. The page-view counter adds 1500 B to every page.",
+      "The analytics-on build was over the shared, settings and tool-total budgets, as batch 006's would have been. Budgets",
+      "reset to the analytics-on figures plus about 1.5 KB: category 150 KB, page 158 KB, shared 149 KB, and the tool total",
+      "190 KB (1.6 KB of room on the heaviest page). Home stays at 150 KB, 0.5 KB of room: the target in",
+      "scripts/build-output.test.mjs holds home, category and shared at 150 KB or less. Own-code budgets unchanged."
+    ],
+    "2026-12-05, platform/file-first on batch 004 (551 tool routes, 130 presets), local build with page-view counting on": [
+      "Shared 150396 B (budget 150528), category and plain pages 151712 B, home 152629 B, settings 159025 B; heaviest tool 193001 B.",
+      "The file layer adds 1021 B to every page: one listener for drops, pastes, the Open a file buttons and Ctrl/Cmd+O.",
+      "Its runtime, the launcher, the kind table, detection, ranking and their words are separate chunks that load on first use;",
+      "the drag surface and the buttons are server-rendered HTML. No budget was moved. Shared has 132 B of room left, so the",
+      "next batch of routes (up to 12 B each in the shared loader maps, going by the batches above) will need it re-measured."
+    ],
+    "2026-12-05, batch 008a (batch 007 plus platform/file-first: 633 tool routes, 141 presets), local builds": [
+      "Merged as it came, analytics on: shared 151801 B, home 154076 B, category 153161 B, settings 161707 B, heaviest tool",
+      "196789 B. The file layer added 975 B to every page; home was 476 B over its 150 KB budget, which",
+      "scripts/build-output.test.mjs caps, so code left the shared chunk instead: the offline strip's words and notice, the",
+      "header's strings table (passed as props by the server layout and header) and the two header search buttons",
+      "(server markup; PaletteMount opens the palette for a click on data-palette-trigger) are no longer in any script.",
+      "Analytics on: shared 151217 B, home 153492 B (108 B of room), category 152577 B, settings 161123 B, tool pages up to",
+      "196205 B (/pdf/html-to-pdf/ and its presets), own code up to 44988 B. Analytics off: shared 149713 B, home 151988 B,",
+      "category 151073 B, settings 159619 B, heaviest tool 194701 B. No budget moved. Home is the tight one: the next",
+      "batch must move more out of the shared chunk (candidates: lucide-react's Icon, a client component since lucide 1.x,",
+      "1233 B; the category strip; the site config that lib/storage.ts pulls in for its key prefix)."
+    ],
+    "2026-12-05, batch 008b (729 tool routes, 144 presets; site-health, image pipeline, ux-dead-ends, ux-search, result bar, ci-green-6), local builds": [
+      "Analytics on: shared 151272 B, category and plain pages 152633 B, home 153551 B, settings 161203 B, tool pages",
+      "169659 to 201708 B (/pdf/html-to-pdf/, /pdf/markdown-to-pdf/, /pdf/text-to-pdf/), own code up to 50436 B.",
+      "Against batch 007: shared +446 B (the category strip that centres the active chip and fades its edges, ux-dead-ends),",
+      "settings +470 B, home +448 B. Tool pages grew 1 to 6 KB of their own: the device-aware Dropzone and its refusal",
+      "notice (ux-dead-ends; every file and inspector tool), the image pipeline's decoder, reduced-size and writable-format",
+      "code in @/lib/files and the image-canvas engine (most on the text, markdown and HTML to PDF pages, whose compose",
+      "engine imports the image engine), and the result bar's hooks in the file and text shells (the bar itself loads on",
+      "demand). It is the interface a person meets first, or imported statically by a page's engine; none of it was found",
+      "to move behind an interaction without restructuring shared code, which is the next saving to look at.",
+      "Budgets set from these figures plus about 1.5 KB: page 159 KB, tool total 195 KB, tool own 47.5 KB. Home, category",
+      "and shared stay at 150, 150 and 149 KB, the target scripts/build-output.test.mjs holds (home has 49 B of room with",
+      "analytics on, 1.5 KB without). /design/css-filter-from-color/ returns with its own measured exception."
+    ],
+    "2026-12-06, batch 008 (008a + 008b + origin/main 9ac69414, 729 tool routes, 144 presets), local builds": [
+      "Analytics on, after the merge of main: shared 151720 B, home 154084 B (484 B over the 150 KB that",
+      "scripts/build-output.test.mjs holds), category and plain pages 153168 B. What grew: the site config in the shared",
+      "chunk (lib/storage.ts imported it for its key prefix; main made it longer) and main's ?q= search effect on the",
+      "home page (+85 B). Moved out instead of raising: storage writes its prefix out (a test keeps it equal to the",
+      "config), and the Toaster's notice and the home search field's words come as props from server components.",
+      "Analytics on now: shared 151266 B, home 153519 B (81 B of room), category and plain pages 152592 B, settings",
+      "161488 B, tool pages up to 202081 B (/pdf/text-to-pdf/), own code up to 50815 B. No budget moved."
+    ],
+    "2026-12-06, hotfix/home-dropzone on main 27d10687 (729 tool routes, 144 presets), local builds": [
+      "The home page's hero: a drop well with the search field docked under it, answering a file or a query in the page.",
+      "All of the hero is HTML from the server. The search field gained a clear button and one listener, and gave up more:",
+      "its class names now come as props from the server like its words, and its results put themselves under the hero",
+      "from the chunk that loads on first focus. The field is on the not-found page, whose code every route carries.",
+      "Analytics on: shared 151279 B (+13), home 153472 B (128 B of room, was 81), category and plain pages 152467 B",
+      "(-125), settings 161363 B. Analytics off: shared 149771 B, home 151964 B, category and plain pages 150959 B,",
+      "settings 159855 B. No budget moved."
+    ],
+    "2026-12-06, design/ux-motion-main (the motion system on main 9512f9dd: 729 tool routes, 144 presets), local builds": [
+      "Against main 9512f9dd built on the same machine. Analytics and error reports on: shared 151600 B (+321), home",
+      "153781 B (+309), category and plain pages 152789 B (+322), settings 163013 B (+748), tool pages up to 203472 B",
+      "(/pdf/docx-to-pdf/, +960), own code up to 51872 B (+639). Both off: shared 150096 B, home 152277 B, category",
+      "151285 B, settings 161348 B, heaviest tool 201927 B with 51831 B of its own.",
+      "What every page now carries, 0.3 KB: a link marks its navigation as a page move and notes whether the page was",
+      "scrolled (src/site/Link.tsx, src/lib/motion.ts: 0.2 KB of the 0.3), a toast sinks before it is removed, the palette",
+      "remembers the control it was opened from, and the category strip slides to its chip. What a tool page carries",
+      "on top, 0.2 to 0.7 KB: the travelling highlight and its loader, the drawn check, the bar that never runs",
+      "backwards, the change mark, and on a file tool the hook that follows its rows.",
+      "Loaded later instead of counted here: everything script moves (src/lib/motion-flip.ts, fetched when a move",
+      "first becomes likely, with the bookkeeping of a list's rows and of a highlight's old place and the table of",
+      "times), and the palette's motion (in its results panel). That took a file tool from +1.2 KB to +0.6 KB and the",
+      "shared code from +412 B to +321 B. What is left is the page move itself and the markup of the marks.",
+      "main left the home page 128 B of room and /pdf/docx-to-pdf/ 432 B, so four budgets moved, each by the least",
+      "that holds: home 150 to 150.5 KB (331 B of room; scripts/build-output.test.mjs holds it there), plain pages",
+      "159 to 160 KB (827 B on settings), tool total 195 to 196 KB (496 B on the heaviest), tool own 47.5 to 48 KB",
+      "(544 B). Category and shared stay at 150 and 149 KB. The next saving for all of them is still the icon",
+      "component in the shared chunk (lucide-react's Icon, a client component, 1.2 KB)."
+    ],
+    "2026-12-06, perf/page-weight-trim on main f4cfcdad (816 tool routes, 169 presets), local builds": [
+      "Eliminated lucide-react from all Server Components via exact server-safe SVG icons (src/site/icons.tsx), removed",
+      "@/lib/strings and user favorites/recents stores from the shared chunk (category-strip-scroll.ts, CSS mask rules,",
+      "settings-store.ts), moved PaletteMount class strings to a server prop (palette-look.ts), converted src/lib/files.ts,",
+      "src/engines/image-canvas/index.ts and src/engines/pdf-recompress/index.ts into pure tree-shakeable barrels,",
+      "lazy-loaded Dropzone's refusal notice (DropzoneRefusal.tsx) and VisualShell's canvas decode/encode helpers, and",
+      "moved post-interaction engines/editors behind dynamic imports in the heaviest tools (docx-to-pdf, images-to-pdf,",
+      "text-to-pdf + html/markdown presets, pdf-link-extractor, compress-pdf-to-size, compress-pdf, add-text-to-video,",
+      "video-metadata, eml-viewer + outlook preset, certificate-decoder, color-gamut-checker).",
+      "Analytics and error reports on: shared 149868 B (-1806 B vs f4cfcdad), home 152669 B (-1187 B), category 151059 B",
+      "(-1805 B), settings 162777 B (-311 B), tool pages 168168 to 200212 B (base total up to 196482 B / 191.9 KB and",
+      "base own up to 46614 B / 45.5 KB on /business/receipt-scanner/; previously heaviest /pdf/docx-to-pdf/ dropped 18.4 KB",
+      "and /media/add-text-to-video/ dropped 34.1 KB).",
+      "Both flags off: shared 148311 B (-1859 B), home 151112 B (-1240 B), category 149502 B (-1858 B), settings 161057 B",
+      "(-366 B), tool pages 166576 to 198616 B (base total up to 194889 B, base own up to 46578 B).",
+      "Budgets tightened against the analytics-on build with roughly 1.0 to 1.7 KB of room: home back to 150 KB (931 B",
+      "room flags-on, 2.4 KB flags-off; scripts/build-output.test.mjs cap restored to 150 KB), shared 149 to 148 KB",
+      "(1.6 KB room), category 150 to 149 KB (1.5 KB room), tool total 196 to 193.5 KB (1.6 KB room), tool own 48 to 47 KB",
+      "(1.5 KB room). Plain pages stay at 160 KB (1.0 KB room on /settings/)."
+    ],
+    "2026-12-06, perf/runtime-and-weight-2 on main 8d91b5ae (826 tool routes, 176 presets), local builds": [
+      "Every tool page is lighter, by 0.7 to 7.6 KB (1.45 MB gzip across the 826 tool routes). What moved out of the first load:",
+      "Comlink (loaded with a worker's first run: src/lib/worker-comlink.ts; workers still import it at once), the not-found",
+      "page's search field (a lazy chunk only that page asks for: NotFoundSearch in src/site/PaletteMount.tsx), the full",
+      "culori entry (culori/fn plus the CSS Color 4 spaces of culori/css: 15.3 to 11.0 KB on the colour tools), the page",
+      "model and page copier of @/engines/pdf-pages (now a pure barrel), the GIF encoder of image-converter and its 15",
+      "presets, the TIFF reader, the dithering and colour-replacing logic, receipt-scanner's CSV writer, and Readout from",
+      "the tools that show only its status line (src/ui/ReadoutStatus.tsx). The image tools that offer a choice of format",
+      "now render whole at once from a synchronous guess (likelyWritableImageTypes), still confirmed by the asynchronous",
+      "probe: image-converter's layout shift fell from 0.36 to 0 (Chromium).",
+      "Analytics and error reports on: shared 149942 B (+112), home 152752 B (+111), category and plain pages 149942 B",
+      "(-1077), settings 161751 B (-1077), tool pages 167327 to 195930 B (was up to 200920 B, /image/image-dithering/),",
+      "own code up to 45988 B (/media/voice-changer/; was 51090 B). Both off: shared 148386 B, home 151196 B, category",
+      "148386 B, settings 160031 B, tool pages 165742 to 194343 B, own code up to 45957 B. In the browser, before any",
+      "interaction (every page loaded with the cache off), with both flags on: /design/css-filter-from-color/ 190.6 KB,",
+      "44.2 KB of it its own (its worker starts on load), then /security/jwt-generator/ 190.1 KB.",
+      "Budgets tightened against those browser figures with the flags on, leaving 1.6 to 2.4 KB of room: category 149",
+      "to 148 KB (1.6 KB), tool total 193.5 to 190.5 KB (2.4 KB on the heaviest), tool own 47 to 44 KB (2.4 KB). The",
+      "exception for /design/css-filter-from-color/ is removed: its worker's colour parser is the lighter culori/css",
+      "and the page now fits the ordinary design-tool budget (2.4 KB of room). Home stays at 150 KB (0.8 KB of room,",
+      "held by scripts/build-output.test.mjs), shared at 148 KB (1.6 KB), plain pages at 160 KB (2.0 KB on /settings/)."
+    ]
+  },
   "home": {
     "total": 153600
   },
@@ -26,11 +200,5 @@
     "own": 45056,
     "perToolInCategory": 48
   },
-  "exceptions": {
-    "/security/password-generator/": {
-      "why": "Scores the password shown on load with the dictionary-aware strength checker (zxcvbn, about 830 KB of word lists), so the crack-time estimate is there without a click. Measured in the browser on 2026-12-04: 993.2 KB in total, 850.3 KB of its own. Remove this exception if the checker moves behind an interaction.",
-      "total": 1019904,
-      "own": 873472
-    }
-  }
+  "exceptions": {}
 }

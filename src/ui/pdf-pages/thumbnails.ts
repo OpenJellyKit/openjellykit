@@ -105,36 +105,39 @@ export function createThumbnails(options: {
       const canvas = watched?.canvas;
       if (!watched || !pdf || !canvas) return;
       const page = await pdf.getPage(watched.pageIndex + 1);
-      if (stopped) return;
-      const base = page.getViewport({ scale: 1 });
-      sizes.set(`${watched.source}:${watched.pageIndex}`, {
-        width: base.width,
-        height: base.height,
-      });
-      cell.style.setProperty('--aspect', String(base.width / base.height));
-      const box = cell.querySelector('[data-page-box]')?.getBoundingClientRect();
-      // A turned page is as wide as the box is tall, so size for the longer side.
-      const side = Math.max(box?.width ?? 0, box?.height ?? 0);
-      const size = thumbnailSize(base, { width: side, height: side }, window.devicePixelRatio);
-      // It is in use again: whatever it held goes when it is given its new size.
-      spent.delete(canvas);
-      canvas.width = size.width;
-      canvas.height = size.height;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('This browser gave no canvas to draw on.');
-      const task = page.render({
-        canvas,
-        canvasContext: context,
-        viewport: page.getViewport({ scale: size.scale }),
-      });
-      stopRender = () => task.cancel();
-      await task.promise;
-      page.cleanup();
-      // Let go of while it was being drawn: it is on its way to being emptied, not ready.
-      if (stopped || spent.has(canvas)) return;
-      cell.dataset.thumb = 'ready';
-      ledger.hold(cell, canvasBytes(size.width, size.height));
-      for (const other of ledger.overflow((held) => near.has(held))) release(other);
+      try {
+        if (stopped) return;
+        const base = page.getViewport({ scale: 1 });
+        sizes.set(`${watched.source}:${watched.pageIndex}`, {
+          width: base.width,
+          height: base.height,
+        });
+        cell.style.setProperty('--aspect', String(base.width / base.height));
+        const box = cell.querySelector('[data-page-box]')?.getBoundingClientRect();
+        // A turned page is as wide as the box is tall, so size for the longer side.
+        const side = Math.max(box?.width ?? 0, box?.height ?? 0);
+        const size = thumbnailSize(base, { width: side, height: side }, window.devicePixelRatio);
+        // It is in use again: whatever it held goes when it is given its new size.
+        spent.delete(canvas);
+        canvas.width = size.width;
+        canvas.height = size.height;
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('This browser gave no canvas to draw on.');
+        const task = page.render({
+          canvas,
+          canvasContext: context,
+          viewport: page.getViewport({ scale: size.scale }),
+        });
+        stopRender = () => task.cancel();
+        await task.promise;
+        // Let go of while it was being drawn: it is on its way to being emptied, not ready.
+        if (stopped || spent.has(canvas)) return;
+        cell.dataset.thumb = 'ready';
+        ledger.hold(cell, canvasBytes(size.width, size.height));
+        for (const other of ledger.overflow((held) => near.has(held))) release(other);
+      } finally {
+        page.cleanup();
+      }
     };
     const done = work().catch((error: unknown) => {
       if (stopped || isCancelled(error) || !cells.has(cell)) {

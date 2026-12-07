@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { InspectorShell } from '@/shells';
@@ -26,7 +27,7 @@ export default function RegexPatternLibrary() {
       resultTitle={s.pattern}
       emptyHint={s.emptyHint}
       inspect={async ({ text }, options, { signal }) => {
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           return await worker.run((api) => api.inspectText(text, options), limit);
         } catch (error) {
@@ -34,6 +35,8 @@ export default function RegexPatternLibrary() {
             throw new ToolError(s.tooSlow, { detail: s.tooSlowDetail });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

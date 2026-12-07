@@ -19,10 +19,30 @@ export function boxWidths(sigma: number, passes = 3): number[] {
   return Array.from({ length: passes }, (_, i) => (i < lowerCount ? lower : upper));
 }
 
+const LINEAR_MAX = 4095 * 16; // 65520: exact multiple of 16 matching the 4096-entry decode LUT
+
+/** Precomputed 256-entry sRGB uint8 -> 16-bit linear light LUT (0..65520). */
+const SRGB_TO_LINEAR16 = new Uint16Array(256);
+for (let i = 0; i < 256; i++) {
+  const x = i / 255;
+  const lin = x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  SRGB_TO_LINEAR16[i] = Math.round(lin * LINEAR_MAX);
+}
+
+/** Precomputed 4096-entry 12-bit linear light -> sRGB uint8 LUT. */
+const LINEAR12_TO_SRGB = new Uint8Array(4096);
+for (let i = 0; i < 4096; i++) {
+  const lin = i / 4095;
+  const srgb = lin <= 0.0031308 ? lin * 12.92 : 1.055 * lin ** (1 / 2.4) - 0.055;
+  LINEAR12_TO_SRGB[i] = Math.min(255, Math.max(0, Math.round(srgb * 255)));
+}
+
+type PlaneBuffer = Uint16Array | Uint32Array;
+
 /** One box pass along rows (step 1) or columns (step width), edges extended. */
 function boxPass(
-  source: Uint16Array,
-  target: Uint16Array,
+  source: PlaneBuffer,
+  target: PlaneBuffer,
   width: number,
   height: number,
   radius: number,
@@ -32,24 +52,72 @@ function boxPass(
   const length = horizontal ? width : height;
   const step = horizontal ? 1 : width;
   const size = 2 * radius + 1;
+
+  if (length > size) {
+    const midEnd = length - radius - 1;
+    const enterStartOffset = (radius + 1) * step;
+    for (let line = 0; line < lines; line++) {
+      const start = horizontal ? line * width : line;
+      const firstVal = source[start]!;
+      const lastVal = source[start + (length - 1) * step]!;
+
+      let sum = firstVal * (radius + 1);
+      for (let k = 1; k <= radius; k++) sum += source[start + k * step]!;
+
+      // Left edge: leaving pixel is clamped to `firstVal`, entering pixel is in bounds.
+      let outIdx = start;
+      let enterIdx = start + enterStartOffset;
+      for (let k = 0; k < radius; k++) {
+        target[outIdx] = Math.round(sum / size);
+        sum += source[enterIdx]! - firstVal;
+        outIdx += step;
+        enterIdx += step;
+      }
+
+      // Branchless interior: both entering and leaving pixels are strictly in bounds.
+      let leaveIdx = start;
+      for (let k = radius; k < midEnd; k++) {
+        target[outIdx] = Math.round(sum / size);
+        sum += source[enterIdx]! - source[leaveIdx]!;
+        outIdx += step;
+        enterIdx += step;
+        leaveIdx += step;
+      }
+
+      // Right edge: entering pixel is clamped to `lastVal`, leaving pixel is in bounds.
+      for (let k = midEnd; k < length; k++) {
+        target[outIdx] = Math.round(sum / size);
+        sum += lastVal - source[leaveIdx]!;
+        outIdx += step;
+        leaveIdx += step;
+      }
+    }
+    return;
+  }
+
+  // Short scanlines where the kernel spans the whole line (radius >= (length - 1) / 2).
   for (let line = 0; line < lines; line++) {
     const start = horizontal ? line * width : line;
-    const last = start + (length - 1) * step;
-    const at = (k: number) => source[start + Math.min(length - 1, Math.max(0, k)) * step]!;
-    let sum = 0;
-    for (let k = -radius; k <= radius; k++) sum += at(k);
+    const firstVal = source[start]!;
+    const lastVal = source[start + (length - 1) * step]!;
+    let sum = firstVal * (radius + 1);
+    for (let k = 1; k <= radius; k++) {
+      sum += k < length ? source[start + k * step]! : lastVal;
+    }
+    let outIdx = start;
     for (let k = 0; k < length; k++) {
-      target[start + k * step] = Math.round(sum / size);
-      sum +=
-        (k + radius + 1 < length ? source[start + (k + radius + 1) * step]! : source[last]!) -
-        (k - radius > 0 ? source[start + (k - radius) * step]! : source[start]!);
+      target[outIdx] = Math.round(sum / size);
+      const enter = k + radius + 1 < length ? source[start + (k + radius + 1) * step]! : lastVal;
+      const leave = k - radius > 0 ? source[start + (k - radius) * step]! : firstVal;
+      sum += enter - leave;
+      outIdx += step;
     }
   }
 }
 
 function blurPlane(
-  plane: Uint16Array,
-  spare: Uint16Array,
+  plane: PlaneBuffer,
+  spare: PlaneBuffer,
   width: number,
   height: number,
   widths: number[],
@@ -63,9 +131,9 @@ function blurPlane(
 }
 
 /**
- * Gaussian blur with standard deviation `radius` in pixels. Colour is blurred premultiplied by
- * alpha so transparent pixels do not bleed a dark fringe into their neighbours. Planes are kept
- * at 16 bits (8 bits of headroom) so six passes of rounding do not band smooth gradients.
+ * Gaussian blur in linear light with standard deviation `radius` in pixels. Colour is decoded to
+ * 16-bit linear light and premultiplied by alpha before blurring so neither dark gamma halos nor
+ * transparent fringes appear, then encoded back to sRGB via a 4096-entry lookup table.
  */
 export function applyBlur(pixels: Pixels, radius: number): Pixels {
   const sigma = clampNumber(radius, 0, MAX_BLUR_RADIUS, 0);
@@ -80,26 +148,47 @@ export function applyBlur(pixels: Pixels, radius: number): Pixels {
     alpha[p] = a << 8;
     if (a !== 255) opaque = false;
   }
-  const plane = new Uint16Array(count);
-  const spare = new Uint16Array(count);
-  if (!opaque) blurPlane(alpha, spare, width, height, widths);
+
+  if (opaque) {
+    const plane = new Uint16Array(count);
+    const spare = new Uint16Array(count);
+    for (let channel = 0; channel < 3; channel++) {
+      for (let p = 0; p < count; p++) {
+        plane[p] = SRGB_TO_LINEAR16[data[p * 4 + channel]!]!;
+      }
+      blurPlane(plane, spare, width, height, widths);
+      for (let p = 0; p < count; p++) {
+        const v = plane[p]!;
+        data[p * 4 + channel] = LINEAR12_TO_SRGB[v >= LINEAR_MAX ? 4095 : (v + 8) >> 4]!;
+      }
+    }
+    return pixels;
+  }
+
+  const alphaSpare = new Uint16Array(count);
+  blurPlane(alpha, alphaSpare, width, height, widths);
+
+  // Store linear16 * alpha8 in Uint32Array so low-alpha dark colours never lose precision.
+  const plane = new Uint32Array(count);
+  const spare = new Uint32Array(count);
   for (let channel = 0; channel < 3; channel++) {
     for (let p = 0; p < count; p++) {
       const i = p * 4;
-      plane[p] = opaque
-        ? data[i + channel]! << 8
-        : Math.round((data[i + channel]! * data[i + 3]! * 256) / 255);
+      plane[p] = SRGB_TO_LINEAR16[data[i + channel]!]! * data[i + 3]!;
     }
     blurPlane(plane, spare, width, height, widths);
     for (let p = 0; p < count; p++) {
       const i = p * 4 + channel;
-      if (opaque) data[i] = plane[p]! / 256;
-      else {
-        const a = alpha[p]!;
-        data[i] = a === 0 ? 0 : (plane[p]! * 255) / a;
+      const a = alpha[p]!;
+      if (a === 0) {
+        data[i] = 0;
+      } else {
+        const lin16 = (plane[p]! * 256) / a;
+        const idx = lin16 >= LINEAR_MAX ? 4095 : Math.round(lin16 / 16);
+        data[i] = LINEAR12_TO_SRGB[idx]!;
       }
     }
   }
-  if (!opaque) for (let p = 0; p < count; p++) data[p * 4 + 3] = alpha[p]! / 256;
+  for (let p = 0; p < count; p++) data[p * 4 + 3] = (alpha[p]! + 128) >> 8;
   return pixels;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { TextTransformShell } from '@/shells';
@@ -27,7 +28,7 @@ export default function RegexSplitter() {
       transform={async (input, options, signal) => {
         // A syntax error is raised here, where its detail survives.
         checkPattern(options);
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           const result = await worker.run((api) => api.splitText(input, options), limit);
           if (!result.matched) {
@@ -43,6 +44,8 @@ export default function RegexSplitter() {
             throw new ToolError(s.tooSlow, { detail: s.tooSlowDetail });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

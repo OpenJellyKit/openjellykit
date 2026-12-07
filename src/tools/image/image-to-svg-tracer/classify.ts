@@ -179,21 +179,82 @@ function flatPixels(rgba: Rgba, width: number, height: number, reach: number) {
  */
 function unrepresented(rgba: Rgba, palette: readonly PaletteColor[]) {
   const out = new Uint8ClampedArray(rgba);
+  if (palette.length === 0) return { pixels: out, kept: countOpaque(rgba) };
+
+  const segments: {
+    ax: number;
+    ay: number;
+    az: number;
+    abr: number;
+    abg: number;
+    abb: number;
+    invLen2: number;
+    maxDist2: number;
+  }[] = [];
+  for (let i = 0; i < palette.length; i += 1) {
+    const a = palette[i]!;
+    for (let j = i + 1; j < palette.length; j += 1) {
+      const b = palette[j]!;
+      const abr = b.r - a.r;
+      const abg = b.g - a.g;
+      const abb = b.b - a.b;
+      const len2 = abr * abr + abg * abg + abb * abb;
+      if (len2 === 0) continue;
+      const maxDist = 0.2 * Math.sqrt(len2) + 12;
+      segments.push({
+        ax: a.r,
+        ay: a.g,
+        az: a.b,
+        abr,
+        abg,
+        abb,
+        invLen2: 1 / len2,
+        maxDist2: maxDist * maxDist,
+      });
+    }
+  }
+
+  const far2 = FAR * FAR;
+  // 5-bit RGB LUT matching assignLabels: 0 = unseen, 1 = unrepresented, -1 = represented/blend.
+  const known = new Int8Array(32768);
   let kept = 0;
   for (let at = 0; at < rgba.length; at += 4) {
     if (rgba[at + 3]! < OPAQUE) continue;
-    const pixel = { r: rgba[at]!, g: rgba[at + 1]!, b: rgba[at + 2]!, hex: '' };
-    const nearest = palette[nearestIndex(palette, pixel.r, pixel.g, pixel.b)]!;
-    const far = Math.hypot(pixel.r - nearest.r, pixel.g - nearest.g, pixel.b - nearest.b) > FAR;
-    let mixed = false;
-    if (far) {
-      for (let i = 0; i < palette.length && !mixed; i += 1) {
-        for (let j = i + 1; j < palette.length && !mixed; j += 1) {
-          mixed = isBlend(pixel, palette[i]!, palette[j]!);
+    const r = rgba[at]!;
+    const g = rgba[at + 1]!;
+    const b = rgba[at + 2]!;
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    let verdict = known[key]!;
+    if (verdict === 0) {
+      const nearest = palette[nearestIndex(palette, r, g, b)]!;
+      const nr = r - nearest.r;
+      const ng = g - nearest.g;
+      const nb = b - nearest.b;
+      if (nr * nr + ng * ng + nb * nb > far2) {
+        let mixed = false;
+        for (let s = 0; s < segments.length; s += 1) {
+          const seg = segments[s]!;
+          const cr = r - seg.ax;
+          const cg = g - seg.ay;
+          const cb = b - seg.az;
+          const t = (cr * seg.abr + cg * seg.abg + cb * seg.abb) * seg.invLen2;
+          if (t > 0.12 && t < 0.88) {
+            const dr = cr - seg.abr * t;
+            const dg = cg - seg.abg * t;
+            const db = cb - seg.abb * t;
+            if (dr * dr + dg * dg + db * db <= seg.maxDist2) {
+              mixed = true;
+              break;
+            }
+          }
         }
+        verdict = mixed ? -1 : 1;
+      } else {
+        verdict = -1;
       }
+      known[key] = verdict;
     }
-    if (far && !mixed) kept += 1;
+    if (verdict === 1) kept += 1;
     else out[at + 3] = 0;
   }
   return { pixels: out, kept };

@@ -13,7 +13,7 @@ import {
   type Capabilities,
   type SourceFacts,
 } from './index';
-import { backwardFrames, pictureGroups } from './reverse';
+import { backwardFrames, backwardPass, pictureGroups } from './reverse';
 import { s } from './strings';
 
 /*
@@ -229,5 +229,91 @@ describe('the backward pass', () => {
     const shape = passShape(plan, t)!;
     expect(shape.backward).toBeNull();
     expect(shape.unit).toBeCloseTo(2 / 30, 9);
+  });
+
+  it('closes every remaining GOP frame if encoding fails mid-group', async () => {
+    const t = table(5, 5);
+    const plan = planJob(
+      facts({ duration: 5 / 30 }, { keyframes: [0] }),
+      makeRequest({ boomerang: true }),
+      CHROMIUM,
+    );
+    const shape = passShape(plan, t)!;
+    const decodedClosed: number[] = [];
+    const paintedClosed: number[] = [];
+
+    const origDecoder = globalThis.VideoDecoder;
+    const origChunk = globalThis.EncodedVideoChunk;
+
+    class MockChunk {
+      timestamp: number;
+      constructor(init: { timestamp: number }) {
+        this.timestamp = init.timestamp;
+      }
+    }
+    class MockDecoder {
+      state: CodecState = 'unconfigured';
+      decodeQueueSize = 0;
+      private out: (frame: VideoFrame) => void;
+      constructor(init: { output: (frame: VideoFrame) => void }) {
+        this.out = init.output;
+      }
+      configure() {
+        this.state = 'configured';
+      }
+      decode(chunk: MockChunk) {
+        const ts = chunk.timestamp;
+        this.out({
+          timestamp: ts,
+          close: () => decodedClosed.push(ts),
+        } as unknown as VideoFrame);
+      }
+      async flush() {}
+      close() {
+        this.state = 'closed';
+      }
+      addEventListener() {}
+      removeEventListener() {}
+    }
+
+    globalThis.VideoDecoder = MockDecoder as unknown as typeof VideoDecoder;
+    globalThis.EncodedVideoChunk = MockChunk as unknown as typeof EncodedVideoChunk;
+    try {
+      const source = { size: 16, read: async () => new Uint8Array(4) };
+      const track = {
+        kind: 'video' as const,
+        codec: 'avc1.64001f',
+        description: null,
+        table: t,
+      };
+      const pass = backwardPass(source, track, facts({ duration: 5 / 30 }), shape, () => undefined);
+      let putCount = 0;
+      await expect(
+        pass({
+          paint: (image) => {
+            const ts = image.timestamp;
+            return {
+              timestamp: ts,
+              close: () => paintedClosed.push(ts),
+            } as unknown as VideoFrame;
+          },
+          put: async (frame) => {
+            putCount += 1;
+            if (putCount === 1) {
+              frame.close();
+              return;
+            }
+            throw new Error('encoder boom');
+          },
+          failed: () => null,
+        }),
+      ).rejects.toThrow(ToolError);
+      // All 5 decoded frames were closed, and all 3 painted backward frames (indices 3, 2, 1) were closed.
+      expect(decodedClosed).toHaveLength(5);
+      expect(paintedClosed).toHaveLength(3);
+    } finally {
+      globalThis.VideoDecoder = origDecoder;
+      globalThis.EncodedVideoChunk = origChunk;
+    }
   });
 });

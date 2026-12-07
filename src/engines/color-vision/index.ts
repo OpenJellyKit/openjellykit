@@ -101,33 +101,69 @@ function projection(lost: 0 | 1 | 2, anchor: [number, number, number]): Matrix3 
   return rows as unknown as Matrix3;
 }
 
+/** CIE 1931 XYZ to linear sRGB (IEC 61966-2-1), used to locate the 485 nm tritan anchor. */
+const XYZ_TO_RGB: Matrix3 = [
+  3.2406, -1.5372, -0.4986, -0.9689, 1.8758, 0.0415, 0.0557, -0.204, 1.057,
+];
+
+/**
+ * Brettel, Viénot & Mollon (1997) two-half-plane model for tritanopia:
+ * - Wing 1 (red side): anchored by sRGB red (1, 0, 0) and display white W.
+ * - Wing 2 (cyan/blue-green side): anchored by monochromatic 485 nm
+ *   (CIE 1931 chromaticity x = 0.06871, y = 0.20072, z = 0.73057) and display white W.
+ * Both half-planes hinge continuously along the neutral axis O–W, separated by the plane
+ * containing O, W, and the missing S-cone axis: normal N_lms = W × (0, 0, 1) = (Mw, -Lw, 0),
+ * folded into linear RGB as N_rgb = RGB_TO_LMS^T · N_lms.
+ */
+const TRITAN_PLANES = (() => {
+  const lms = RGB_TO_LMS;
+  const back = invert(lms);
+  const white = apply(lms, 1, 1, 1);
+  const redAnchor = apply(lms, 1, 0, 0);
+  const [r485, g485, b485] = apply(XYZ_TO_RGB, 0.06871, 0.20072, 0.73057);
+  const cyanAnchor = apply(lms, r485, g485, b485);
+  const redPlane = multiply(back, multiply(projection(2, redAnchor), lms));
+  const cyanPlane = multiply(back, multiply(projection(2, cyanAnchor), lms));
+  const sepNormal: readonly [number, number, number] = [
+    white[1] * lms[0] - white[0] * lms[3],
+    white[1] * lms[1] - white[0] * lms[4],
+    white[1] * lms[2] - white[0] * lms[5],
+  ];
+  return { redPlane, cyanPlane, sepNormal };
+})();
+
 function dichromat(kind: Deficiency): Matrix3 {
   if (kind === 'achroma') {
     return [...LUMA, ...LUMA, ...LUMA] as unknown as Matrix3;
   }
+  if (kind === 'tritan') {
+    return TRITAN_PLANES.redPlane;
+  }
   const lms = RGB_TO_LMS;
   const back = invert(lms);
   const blue = apply(lms, 0, 0, 1);
-  const red = apply(lms, 1, 0, 0);
-  const project =
-    kind === 'protan'
-      ? projection(0, blue)
-      : kind === 'deutan'
-        ? projection(1, blue)
-        : projection(2, red);
+  const project = kind === 'protan' ? projection(0, blue) : projection(1, blue);
   return multiply(back, multiply(project, lms));
 }
 
 const FULL = new Map<Deficiency, Matrix3>(DEFICIENCIES.map((kind) => [kind, dichromat(kind)]));
+
+function clampSeverity(severity: number): number {
+  return Number.isFinite(severity) ? Math.min(1, Math.max(0, severity)) : 1;
+}
+
+function mixIdentity(full: Matrix3, t: number): Matrix3 {
+  return full.map((value, index) => IDENTITY[index]! * (1 - t) + value * t) as unknown as Matrix3;
+}
 
 /**
  * The linear-RGB matrix for a deficiency at a severity from 0 (typical vision)
  * to 1 (the cone is missing). Values outside that range are clamped.
  */
 export function simulationMatrix(kind: Deficiency, severity = 1): Matrix3 {
-  const t = Number.isFinite(severity) ? Math.min(1, Math.max(0, severity)) : 1;
+  const t = clampSeverity(severity);
   const full = FULL.get(kind) ?? IDENTITY;
-  return full.map((value, index) => IDENTITY[index]! * (1 - t) + value * t) as unknown as Matrix3;
+  return mixIdentity(full, t);
 }
 
 /** sRGB transfer function, channel 0..1 to linear 0..1. */
@@ -143,8 +179,20 @@ export function fromLinear(value: number): number {
 
 /** Simulates one sRGB color (channels 0..1). The result is clamped to sRGB. */
 export function simulateRgb(color: Rgb, kind: Deficiency, severity = 1): Rgb {
+  const lr = toLinear(color.r);
+  const lg = toLinear(color.g);
+  const lb = toLinear(color.b);
+  if (kind === 'tritan') {
+    const t = clampSeverity(severity);
+    const [nx, ny, nz] = TRITAN_PLANES.sepNormal;
+    const base =
+      nx * lr + ny * lg + nz * lb >= 0 ? TRITAN_PLANES.redPlane : TRITAN_PLANES.cyanPlane;
+    const m = mixIdentity(base, t);
+    const [r, g, b] = apply(m, lr, lg, lb);
+    return { r: fromLinear(r), g: fromLinear(g), b: fromLinear(b) };
+  }
   const m = simulationMatrix(kind, severity);
-  const [r, g, b] = apply(m, toLinear(color.r), toLinear(color.g), toLinear(color.b));
+  const [r, g, b] = apply(m, lr, lg, lb);
   return { r: fromLinear(r), g: fromLinear(g), b: fromLinear(b) };
 }
 
@@ -169,8 +217,30 @@ function tables(): { decode: Float32Array; encode: Uint8Array } {
  * them. Uses lookup tables, so a 2048 × 2048 image takes tens of milliseconds.
  */
 export function simulatePixels(data: Uint8ClampedArray, kind: Deficiency, severity = 1): void {
-  const m = simulationMatrix(kind, severity);
   const { decode: dec, encode: enc } = tables();
+  if (kind === 'tritan') {
+    const t = clampSeverity(severity);
+    if (t === 0) return;
+    const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = mixIdentity(TRITAN_PLANES.redPlane, t);
+    const [b0, b1, b2, b3, b4, b5, b6, b7, b8] = mixIdentity(TRITAN_PLANES.cyanPlane, t);
+    const [nx, ny, nz] = TRITAN_PLANES.sepNormal;
+    for (let index = 0; index + 3 < data.length; index += 4) {
+      const r = dec[data[index]!]!;
+      const g = dec[data[index + 1]!]!;
+      const b = dec[data[index + 2]!]!;
+      if (nx * r + ny * g + nz * b >= 0) {
+        data[index] = enc[linearIndex(a0 * r + a1 * g + a2 * b)]!;
+        data[index + 1] = enc[linearIndex(a3 * r + a4 * g + a5 * b)]!;
+        data[index + 2] = enc[linearIndex(a6 * r + a7 * g + a8 * b)]!;
+      } else {
+        data[index] = enc[linearIndex(b0 * r + b1 * g + b2 * b)]!;
+        data[index + 1] = enc[linearIndex(b3 * r + b4 * g + b5 * b)]!;
+        data[index + 2] = enc[linearIndex(b6 * r + b7 * g + b8 * b)]!;
+      }
+    }
+    return;
+  }
+  const m = simulationMatrix(kind, severity);
   const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = m;
   for (let index = 0; index + 3 < data.length; index += 4) {
     const r = dec[data[index]!]!;

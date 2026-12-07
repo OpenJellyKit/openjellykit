@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ToolError } from '@/lib/errors';
+import { SMALL_CANVAS_PIXELS } from '@/lib/files';
 import { encoderQuality, FORMATS, pageFileName, pixelSize, scaleForDpi } from './logic';
 
 describe('scaleForDpi', () => {
@@ -34,6 +35,9 @@ describe('pixelSize', () => {
       );
     }
     expect(() => pixelSize(3000, 3000, 144)).not.toThrow();
+    // Respects a lower browser canvas cap (e.g. iOS Safari 16.7 MP).
+    expect(() => pixelSize(3000, 3000, 144, SMALL_CANVAS_PIXELS)).toThrow(ToolError);
+    expect(() => pixelSize(612, 792, 300, SMALL_CANVAS_PIXELS)).not.toThrow();
   });
 });
 

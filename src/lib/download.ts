@@ -144,6 +144,7 @@ type SaveFileHandle = {
   createWritable: () => Promise<{
     write: (data: Blob) => Promise<void>;
     close: () => Promise<void>;
+    abort?: () => Promise<void>;
   }>;
 };
 type SavePicker = (options: { suggestedName: string }) => Promise<SaveFileHandle>;
@@ -182,8 +183,13 @@ export async function saveAs(
   try {
     const blob = typeof content === 'function' ? await content() : content;
     const writable = await handle.createWritable();
-    await writable.write(blob);
-    await writable.close();
+    try {
+      await writable.write(blob);
+      await writable.close();
+    } catch (error) {
+      await writable.abort?.().catch(() => undefined);
+      throw error;
+    }
     return 'saved';
   } catch {
     return 'failed';

@@ -21,8 +21,9 @@ import {
   useFieldValues,
 } from '@/ui';
 import {
-  analyzePrompt,
+  analyzePromptText,
   buildSummaryReport,
+  computePromptEstimates,
   formatInteger,
   formatUsd,
   formatVisibleToken,
@@ -87,7 +88,31 @@ export default function AiTokenCounter() {
 
   const debouncedText = useDebouncedValue(text, 75);
 
-  const analysis = useMemo(() => analyzePrompt(debouncedText, values), [debouncedText, values]);
+  const textAnalysis = useMemo(
+    () => analyzePromptText(debouncedText, values.tokenizer),
+    [debouncedText, values.tokenizer],
+  );
+
+  const analysis = useMemo(
+    () =>
+      computePromptEstimates(textAnalysis, {
+        contextWindow: values.contextWindow,
+        customContext: values.customContext,
+        expectedOutputTokens: values.expectedOutputTokens,
+        inputRate: values.inputRate,
+        outputRate: values.outputRate,
+        requests: values.requests,
+      }),
+    [
+      textAnalysis,
+      values.contextWindow,
+      values.customContext,
+      values.expectedOutputTokens,
+      values.inputRate,
+      values.outputRate,
+      values.requests,
+    ],
+  );
 
   const activeTokenIndex = hoveredTokenIndex ?? pinnedTokenIndex;
   const selectedToken: TokenSpan | null = useMemo(() => {

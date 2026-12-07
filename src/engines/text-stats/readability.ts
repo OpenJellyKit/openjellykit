@@ -9,8 +9,72 @@ const LATIN_LETTERS = /[^a-z]/g;
 const VOWEL_GROUPS = /[aeiouy]+/g;
 const CONSONANT = /[^aeiou]/;
 
+function isAsciiConsonant(code: number): boolean {
+  return code !== 97 && code !== 101 && code !== 105 && code !== 111 && code !== 117;
+}
+
 /** Estimated syllables in one English word. Never less than 1 for a word with a letter. */
 export function syllables(word: string): number {
+  const len = word.length;
+  let letterCount = 0;
+  let vowelGroups = 0;
+  let inVowel = false;
+  let b3 = 0;
+  let b2 = 0;
+  let b1 = 0;
+  let b0 = 0;
+  let isAscii = true;
+
+  for (let i = 0; i < len; i += 1) {
+    let code = word.charCodeAt(i);
+    if (code >= 0x80) {
+      isAscii = false;
+      break;
+    }
+    if (code >= 65 && code <= 90) code += 32;
+    if (code >= 97 && code <= 122) {
+      letterCount += 1;
+      b3 = b2;
+      b2 = b1;
+      b1 = b0;
+      b0 = code;
+      const vowel =
+        code === 97 || code === 101 || code === 105 || code === 111 || code === 117 || code === 121;
+      if (vowel) {
+        if (!inVowel) {
+          vowelGroups += 1;
+          inVowel = true;
+        }
+      } else {
+        inVowel = false;
+      }
+    }
+  }
+
+  if (isAscii) {
+    if (letterCount === 0) return 0;
+    if (letterCount <= 3) return 1;
+    let count = vowelGroups;
+    if (b0 === 101 && b1 !== 101) {
+      const consonantLe = b1 === 108 && isAsciiConsonant(b2);
+      if (!consonantLe && isAsciiConsonant(b1)) count -= 1;
+    } else if (
+      b0 === 115 &&
+      b1 === 101 &&
+      isAsciiConsonant(b2) &&
+      b2 !== 115 &&
+      b2 !== 120 &&
+      b2 !== 122 &&
+      b2 !== 99 &&
+      b2 !== 103
+    ) {
+      if (!(b2 === 104 && (b3 === 99 || b3 === 115))) count -= 1;
+    } else if (b0 === 100 && b1 === 101 && isAsciiConsonant(b2) && b2 !== 116 && b2 !== 100) {
+      count -= 1;
+    }
+    return count > 1 ? count : 1;
+  }
+
   const decomposed = word.toLowerCase().normalize('NFD');
   if (!/\p{L}/u.test(decomposed)) return 0;
   // A final accented e is spoken (café, résumé), so it must not be dropped as silent.
@@ -56,13 +120,39 @@ export function readabilityCounts(
     polysyllables: 0,
     letters: 0,
   };
-  for (const { word } of tokens) {
-    if (!HAS_LETTER.test(word)) continue;
-    const spoken = syllables(word);
-    counts.words += 1;
-    counts.syllables += spoken;
-    if (spoken >= 3) counts.polysyllables += 1;
-    counts.letters += word.match(LETTER_OR_DIGIT)?.length ?? 0;
+  for (let t = 0; t < tokens.length; t += 1) {
+    const word = tokens[t]!.word;
+    let isAscii = true;
+    let hasAsciiLetter = false;
+    let asciiAlnum = 0;
+    for (let i = 0; i < word.length; i += 1) {
+      const code = word.charCodeAt(i);
+      if (code >= 0x80) {
+        isAscii = false;
+        break;
+      }
+      if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+        hasAsciiLetter = true;
+        asciiAlnum += 1;
+      } else if (code >= 48 && code <= 57) {
+        asciiAlnum += 1;
+      }
+    }
+    if (isAscii) {
+      if (!hasAsciiLetter) continue;
+      const spoken = syllables(word);
+      counts.words += 1;
+      counts.syllables += spoken;
+      if (spoken >= 3) counts.polysyllables += 1;
+      counts.letters += asciiAlnum;
+    } else {
+      if (!HAS_LETTER.test(word)) continue;
+      const spoken = syllables(word);
+      counts.words += 1;
+      counts.syllables += spoken;
+      if (spoken >= 3) counts.polysyllables += 1;
+      counts.letters += word.match(LETTER_OR_DIGIT)?.length ?? 0;
+    }
   }
   return counts;
 }

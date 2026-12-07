@@ -35,8 +35,71 @@ function segmenterWanted(options: SegmentOptions): boolean {
 /** A single hyphen or apostrophe directly between two words keeps them one word. */
 const JOINERS = new Set(['-', '‐', '‑', "'", '’']);
 
+function isAsciiAlnum(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+}
+
+/**
+ * Single-pass ASCII fast path for wordTokens.
+ * Returns null to fall back cleanly on non-ASCII or UAX #29 medial characters
+ * (_, or ./:/,/; between alphanumerics in segmenter mode).
+ */
+function asciiWordTokens(text: string, useSegmenter: boolean): WordToken[] | null {
+  const len = text.length;
+  const tokens: WordToken[] = [];
+  let i = 0;
+
+  while (i < len) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x80) return null;
+    if (useSegmenter && code === 95) return null;
+    if (!isAsciiAlnum(code)) {
+      i += 1;
+      continue;
+    }
+
+    const start = i;
+    i += 1;
+    for (;;) {
+      while (i < len) {
+        const c = text.charCodeAt(i);
+        if (c >= 0x80) return null;
+        if (isAsciiAlnum(c)) {
+          i += 1;
+          continue;
+        }
+        break;
+      }
+      if (i >= len) break;
+      const sep = text.charCodeAt(i);
+      if (sep >= 0x80) return null;
+      if (useSegmenter && sep === 95) return null;
+      if ((sep === 45 || sep === 39) && i + 1 < len) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0x80) return null;
+        if (isAsciiAlnum(next)) {
+          i += 2;
+          continue;
+        }
+      }
+      if (useSegmenter && (sep === 46 || sep === 58 || sep === 44 || sep === 59) && i + 1 < len) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0x80 || isAsciiAlnum(next)) return null;
+      }
+      break;
+    }
+    tokens.push({ start, end: i, word: text.slice(start, i) });
+  }
+  return tokens;
+}
+
 /** Words in reading order, with where each one sits in the text. */
 export function wordTokens(text: string, options: SegmentOptions = {}): WordToken[] {
+  if (!text) return [];
+  const useSegmenter = segmenterWanted(options);
+  const fast = asciiWordTokens(text, useSegmenter);
+  if (fast) return fast;
+
   const tokens: WordToken[] = [];
   const add = (start: number, end: number) => {
     const last = tokens[tokens.length - 1];
@@ -46,7 +109,7 @@ export function wordTokens(text: string, options: SegmentOptions = {}): WordToke
       tokens.push({ start, end, word: '' });
     }
   };
-  if (segmenterWanted(options)) {
+  if (useSegmenter) {
     for (const part of segmenterFor('word').segment(text)) {
       if (part.isWordLike) add(part.index, part.index + part.segment.length);
     }
@@ -74,13 +137,37 @@ export function forEachGrapheme(
 
 /** Characters as a reader counts them: an emoji or an accented letter is one. */
 export function graphemeCount(text: string, options: SegmentOptions = {}): number {
-  if (!text) return 0;
+  const len = text.length;
+  if (len === 0) return 0;
+  const useSegmenter = segmenterWanted(options);
+  let crlfCount = 0;
+  let isAscii = true;
+  for (let i = 0; i < len; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x80) {
+      isAscii = false;
+      break;
+    }
+    if (code === 13 && useSegmenter && i + 1 < len && text.charCodeAt(i + 1) === 10) {
+      crlfCount += 1;
+      i += 1;
+    }
+  }
+  if (isAscii) return len - crlfCount;
+
   let count = 0;
-  if (segmenterWanted(options)) {
+  if (useSegmenter) {
     for (const _ of segmenterFor('grapheme').segment(text)) count += 1;
     return count;
   }
-  for (const _ of text) count += 1;
+  for (let i = 0; i < len; i += 1) {
+    count += 1;
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i += 1;
+    }
+  }
   return count;
 }
 

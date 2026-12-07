@@ -103,6 +103,96 @@ describe('diffJson', () => {
       { kind: 'added', path: [50000], after: expect.any(Map) as unknown },
     ]);
   });
+
+  it('aligns a 3,000-element array with an insertion at index 10 as a single added diff', () => {
+    const base = Array.from({ length: 3000 }, (_, i) => ({ id: i, label: `item-${i}` }));
+    const inserted = [...base.slice(0, 10), { id: -1, label: 'inserted' }, ...base.slice(10)];
+    const result = diffJson(
+      parseJson(JSON.stringify(base)).value,
+      parseJson(JSON.stringify(inserted)).value,
+      'match',
+    );
+    expect(result.fellBack).toBe(false);
+    expect(result.changes).toHaveLength(1);
+    expect(result.changes[0]).toMatchObject({ kind: 'added', path: [10] });
+  });
+
+  it('uses Myers LCS when edits span both ends of a 10,000-element array', () => {
+    const a = Array.from({ length: 10000 }, (_, i) => i);
+    const b = [...a.slice(0, 10), -999, ...a.slice(10, 9990), -888, ...a.slice(9991)];
+    const started = performance.now();
+    const result = diffJson(
+      parseJson(JSON.stringify(a)).value,
+      parseJson(JSON.stringify(b)).value,
+      'match',
+    );
+    expect(result.fellBack).toBe(false);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(
+      result.changes.map((c) => [
+        c.kind,
+        formatPath(c.path),
+        stringifyJson(c.after ?? c.before ?? null),
+      ]),
+    ).toEqual([
+      ['added', '$[10]', '-999'],
+      ['changed', '$[9991]', '-888'],
+    ]);
+  });
+
+  it('memoizes canonical keys across deeply nested array/object subtrees', () => {
+    // Build a deep nested structure where each level contains an array with one edited branch
+    // and several large identical sibling subtrees.
+    const makeTree = (depth: number, leafValue: string): unknown => {
+      if (depth === 0) return { leaf: leafValue, payload: Array.from({ length: 20 }, (_, i) => i) };
+      const unchanged = { branch: 'same', depth, items: Array.from({ length: 10 }, (_, i) => i) };
+      return [unchanged, { nested: makeTree(depth - 1, leafValue) }, unchanged];
+    };
+    const a = parseJson(JSON.stringify(makeTree(40, 'before'))).value;
+    const b = parseJson(JSON.stringify(makeTree(40, 'after'))).value;
+    const result = diffJson(a, b, 'match');
+    expect(result.fellBack).toBe(false);
+    expect(result.changes).toHaveLength(1);
+    expect(result.changes[0]?.kind).toBe('changed');
+    expect(result.changes[0]?.before).toBe('before');
+    expect(result.changes[0]?.after).toBe('after');
+  });
+
+  it('handles empty arrays and completely different arrays cleanly', () => {
+    expect(diff('[]', '[]')).toEqual([]);
+    expect(diff('[1,2]', '[]')).toEqual([
+      ['removed', '$[0]', '1'],
+      ['removed', '$[1]', '2'],
+    ]);
+    expect(diff('["a","b","c"]', '["x","y","z"]')).toEqual([
+      ['changed', '$[0]', '"a"', '"x"'],
+      ['changed', '$[1]', '"b"', '"y"'],
+      ['changed', '$[2]', '"c"', '"z"'],
+    ]);
+    // Completely different arrays exceeding edit-distance cap fall back cleanly.
+    const left = JSON.stringify(Array.from({ length: 1500 }, (_, i) => `a${i}`));
+    const right = JSON.stringify(Array.from({ length: 1500 }, (_, i) => `b${i}`));
+    const bigDiff = diffJson(parseJson(left).value, parseJson(right).value, 'match');
+    expect(bigDiff.fellBack).toBe(true);
+    expect(bigDiff.changes).toHaveLength(1500);
+  });
+
+  it('respects trimmed common suffix when asymmetric arrays trigger fallback', () => {
+    const leftArr = [...Array.from({ length: 2500 }, (_, i) => i), 'S1', 'S2'];
+    const rightArr = [9999, 'S1', 'S2'];
+    const diff = diffJson(
+      parseJson(JSON.stringify(leftArr)).value,
+      parseJson(JSON.stringify(rightArr)).value,
+      'match',
+    );
+    expect(diff.fellBack).toBe(true);
+    expect(diff.changes).toHaveLength(2500);
+    expect(diff.changes[0]).toMatchObject({ kind: 'changed', path: [0] });
+    expect(diff.changes[1]).toMatchObject({ kind: 'removed', path: [1] });
+    expect(diff.changes[2]).toMatchObject({ kind: 'removed', path: [2] });
+    // Trimmed suffix elements 'S1' and 'S2' must never appear in changes.
+    expect(diff.changes.some((c) => c.after === 'S1' || c.after === 'S2')).toBe(false);
+  });
 });
 
 describe('compareDocuments', () => {

@@ -76,6 +76,37 @@ describe('spectrogram', () => {
     }
   });
 
+  it('real-packed FFT spectrum matches a full complex FFT at every bin including DC and Nyquist', () => {
+    const size = 256;
+    const rate = 8000;
+    const samples = Float32Array.from(
+      { length: size },
+      (_, index) =>
+        0.3 +
+        0.4 * Math.sin((2 * Math.PI * 17 * index) / size + 0.5) +
+        0.25 * Math.cos((2 * Math.PI * 73 * index) / size) +
+        0.2 * (index % 2 === 0 ? 1 : -1),
+    );
+    const actual = averageSpectrum(samples, rate, { windowSize: size, window: 'hann' });
+    const win = windowCoefficients('hann', size);
+    let winSum = 0;
+    const re = new Float64Array(size);
+    const im = new Float64Array(size);
+    for (let index = 0; index < size; index += 1) {
+      const coeff = win[index] ?? 0;
+      winSum += coeff;
+      re[index] = (samples[index] ?? 0) * coeff;
+    }
+    fft(re, im);
+    const half = size / 2;
+    const invRef = 4 / (winSum * winSum);
+    for (let bin = 0; bin <= half; bin += 1) {
+      const magSq = (re[bin] ?? 0) ** 2 + (im[bin] ?? 0) ** 2;
+      const expectedDb = Math.max(FLOOR_DB, 10 * Math.log10(Math.max(magSq * invRef, 1e-30)));
+      expect(actual.db[bin]).toBeCloseTo(expectedDb, 4);
+    }
+  });
+
   it('reads silence and empty input as the floor, and clamps the column count', () => {
     const silent = spectrogram(new Float32Array(4096), 8000, { windowSize: 256, columns: 3 });
     expect(Math.max(...silent.data)).toBe(FLOOR_DB);

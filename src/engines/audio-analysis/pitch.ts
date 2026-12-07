@@ -1,4 +1,4 @@
-import { MAX_WINDOW, fft } from './spectrum';
+import { MAX_WINDOW, fft, fftTwiddles } from './spectrum';
 
 /** A detected fundamental: its frequency in hertz and how periodic the sound was, from 0 to 1. */
 export type Pitch = { frequency: number; confidence: number };
@@ -57,24 +57,35 @@ const EDGE_TOLERANCE = 2 ** (0.25 / 12);
 const NEAR_DEEPEST = 1.2;
 
 type Scratch = {
-  aRe: Float64Array;
-  aIm: Float64Array;
-  bRe: Float64Array;
-  bIm: Float64Array;
+  re: Float64Array;
+  im: Float64Array;
+  prodRe: Float64Array;
+  prodIm: Float64Array;
+  invRe: Float64Array;
+  invIm: Float64Array;
+  squares: Float64Array;
+  difference: Float64Array;
+  normalised: Float64Array;
 };
 
-// A tuner calls this many times a second; reusing the buffers keeps the
+// A tuner calls this many times a second; reusing all work buffers keeps the
 // garbage collector out of the way.
 const scratchCache = new Map<number, Scratch>();
 
 function scratchFor(size: number): Scratch {
   let scratch = scratchCache.get(size);
   if (!scratch) {
+    const half = size >> 1;
     scratch = {
-      aRe: new Float64Array(size),
-      aIm: new Float64Array(size),
-      bRe: new Float64Array(size),
-      bIm: new Float64Array(size),
+      re: new Float64Array(size),
+      im: new Float64Array(size),
+      prodRe: new Float64Array(half + 1),
+      prodIm: new Float64Array(half + 1),
+      invRe: new Float64Array(half),
+      invIm: new Float64Array(half),
+      squares: new Float64Array(size + 1),
+      difference: new Float64Array(size),
+      normalised: new Float64Array(size),
     };
     scratchCache.set(size, scratch);
   }
@@ -148,54 +159,98 @@ export function detectPitch(
   if (tauMax - tauMin < 2) return null;
   const width = length - tauMax;
 
-  // r(τ) = Σ_{j<width} x[j]·x[j+τ], as the inverse transform of conj(A)·B,
+  // r(τ) = Σ_{j<width} x[j]·x[j+τ], as the real inverse transform of conj(A)·B,
   // where A is the first `width` samples and B the whole frame. No lag wraps
-  // round, because j + τ < length ≤ size.
+  // round, because j + τ < length ≤ size. Both real inputs are packed into one
+  // complex N-point forward FFT (a + i·b), and the conjugate-symmetric product
+  // is inverted with one N/2-point packed real IFFT.
   const size = nextPowerOfTwo(length);
-  const { aRe, aIm, bRe, bIm } = scratchFor(size);
-  aRe.fill(0);
-  aIm.fill(0);
-  bRe.fill(0);
-  bIm.fill(0);
-  for (let index = 0; index < length; index += 1) {
+  const half = size >> 1;
+  const { re, im, prodRe, prodIm, invRe, invIm, squares, difference, normalised } =
+    scratchFor(size);
+  squares[0] = 0;
+  let runningSq = 0;
+  for (let index = 0; index < width; index += 1) {
     const value = (samples[index] ?? 0) - mean;
-    bRe[index] = value;
-    if (index < width) aRe[index] = value;
+    re[index] = value;
+    im[index] = value;
+    runningSq += value * value;
+    squares[index + 1] = runningSq;
   }
-  fft(aRe, aIm);
-  fft(bRe, bIm);
-  // conj(A)·B, conjugated again so that a forward transform inverts it.
-  for (let bin = 0; bin < size; bin += 1) {
-    const ar = aRe[bin] ?? 0;
-    const ai = aIm[bin] ?? 0;
-    const br = bRe[bin] ?? 0;
-    const bi = bIm[bin] ?? 0;
-    aRe[bin] = ar * br + ai * bi;
-    aIm[bin] = -(ar * bi - ai * br);
+  for (let index = width; index < length; index += 1) {
+    const value = (samples[index] ?? 0) - mean;
+    re[index] = 0;
+    im[index] = value;
+    runningSq += value * value;
+    squares[index + 1] = runningSq;
   }
-  fft(aRe, aIm);
+  if (length < size) {
+    re.fill(0, length);
+    im.fill(0, length);
+  }
+
+  fft(re, im);
+
+  // Unpack A and B from C = A + i·B and form X[k] = conj(A[k])·B[k] for k = 0..N/2.
+  prodRe[0] = re[0]! * im[0]!;
+  prodIm[0] = 0;
+  prodRe[half] = re[half]! * im[half]!;
+  prodIm[half] = 0;
+  for (let bin = 1; bin < half; bin += 1) {
+    const mirror = size - bin;
+    const rk = re[bin]!;
+    const ik = im[bin]!;
+    const rm = re[mirror]!;
+    const imM = im[mirror]!;
+    const ar = 0.5 * (rk + rm);
+    const ai = 0.5 * (ik - imM);
+    const br = 0.5 * (ik + imM);
+    const bi = 0.5 * (rm - rk);
+    prodRe[bin] = ar * br + ai * bi;
+    prodIm[bin] = ar * bi - ai * br;
+  }
+
+  // Pack Hermitian X[0..N/2] into Z[0..N/2-1] of z[m] = r[2m] + i·r[2m+1],
+  // conjugated so a forward N/2-point FFT computes the inverse.
+  const { cos, sin } = fftTwiddles(size);
+  for (let bin = 0; bin < half; bin += 1) {
+    const mirror = half - bin;
+    const x1r = prodRe[bin]!;
+    const x1i = prodIm[bin]!;
+    const x2r = prodRe[mirror]!;
+    const x2i = -prodIm[mirror]!;
+    const er = 0.5 * (x1r + x2r);
+    const ei = 0.5 * (x1i + x2i);
+    const dr = 0.5 * (x1r - x2r);
+    const di = 0.5 * (x1i - x2i);
+    // Multiply D by W_N^{-bin} = cos[bin] - i·sin[bin] (sin holds -sin(2π·bin/N)).
+    const c = cos[bin]!;
+    const s = sin[bin]!;
+    const or = dr * c + di * s;
+    const oi = di * c - dr * s;
+    invRe[bin] = er - oi;
+    invIm[bin] = -(ei + or);
+  }
+  fft(invRe, invIm);
 
   // Running sums of squares give Σ x[j+τ]² over the window for every τ.
-  const squares = new Float64Array(length + 1);
-  for (let index = 0; index < length; index += 1) {
-    const value = (samples[index] ?? 0) - mean;
-    squares[index + 1] = (squares[index] ?? 0) + value * value;
-  }
-  const head = squares[width] ?? 0;
-  const difference = new Float64Array(tauMax + 1);
+  const head = squares[width]!;
+  const invScale = 1 / half;
+  difference[0] = 0;
   for (let tau = 1; tau <= tauMax; tau += 1) {
-    const shifted = (squares[tau + width] ?? 0) - (squares[tau] ?? 0);
-    const product = (aRe[tau] ?? 0) / size;
-    difference[tau] = Math.max(0, head + shifted - 2 * product);
+    const shifted = squares[tau + width]! - squares[tau]!;
+    const product = (tau & 1) === 0 ? invRe[tau >> 1]! * invScale : -invIm[tau >> 1]! * invScale;
+    const diff = head + shifted - 2 * product;
+    difference[tau] = diff > 0 ? diff : 0;
   }
 
   // Cumulative mean normalised difference: 1 where nothing repeats, near 0 at a period.
-  const normalised = new Float64Array(tauMax + 1);
   normalised[0] = 1;
   let running = 0;
   for (let tau = 1; tau <= tauMax; tau += 1) {
-    running += difference[tau] ?? 0;
-    normalised[tau] = running > 0 ? ((difference[tau] ?? 0) * tau) / running : 1;
+    const diff = difference[tau]!;
+    running += diff;
+    normalised[tau] = running > 0 ? (diff * tau) / running : 1;
   }
   const at = (tau: number) => normalised[tau] ?? 1;
 

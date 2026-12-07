@@ -15,7 +15,14 @@ import {
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ToolError } from '@/lib/errors';
 import type { FieldValue } from '@/lib/fields';
-import { canvasToBlob, context2d, createCanvas, readBytes } from '@/lib/files';
+import {
+  canvasToBlob,
+  context2d,
+  createCanvas,
+  readBytes,
+  releaseCanvas,
+  type CanvasLike,
+} from '@/lib/files';
 import { downloadBlob } from '@/lib/download';
 import {
   Badge,
@@ -123,14 +130,16 @@ async function decodeForImport(
   } catch (cause) {
     throw new ToolError(s.unreadable, { cause });
   }
+  let canvas: CanvasLike | null = null;
   try {
     checkImportSize(bitmap.width, bitmap.height);
-    const canvas = createCanvas(bitmap.width, bitmap.height);
+    canvas = createCanvas(bitmap.width, bitmap.height);
     const context = context2d(canvas);
     context.drawImage(bitmap, 0, 0);
     const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
     return { rgba: data, width: bitmap.width, height: bitmap.height };
   } finally {
+    releaseCanvas(canvas);
     bitmap.close();
   }
 }
@@ -364,13 +373,17 @@ export default function PixelArtEditor() {
     run(async () => {
       const rgba = toRgba(flat, present.width, present.height, scale);
       const canvas = createCanvas(present.width * scale, present.height * scale);
-      const context = context2d(canvas);
-      context.putImageData(
-        new ImageData(rgba, present.width * scale, present.height * scale),
-        0,
-        0,
-      );
-      downloadBlob(await canvasToBlob(canvas, 'image/png'), 'pixel-art.png');
+      try {
+        const context = context2d(canvas);
+        context.putImageData(
+          new ImageData(rgba, present.width * scale, present.height * scale),
+          0,
+          0,
+        );
+        downloadBlob(await canvasToBlob(canvas, 'image/png'), 'pixel-art.png');
+      } finally {
+        releaseCanvas(canvas);
+      }
     });
 
   const downloadGif = () =>

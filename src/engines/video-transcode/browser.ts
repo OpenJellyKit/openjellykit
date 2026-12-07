@@ -82,6 +82,14 @@ async function attempt(
         ? shownSize(facts.video.width, facts.video.height, facts.video.rotation)
         : opened;
       const frames = opened.frames(times, { width: shown.width, height: shown.height, signal });
+      close = () => {
+        try {
+          void frames.return(undefined).catch(() => undefined);
+        } catch {
+          // Generator teardown may fail synchronously if already closed.
+        }
+        opened.close();
+      };
       nextFrame = async () => {
         const next = await frames.next();
         if (next.done) return null;

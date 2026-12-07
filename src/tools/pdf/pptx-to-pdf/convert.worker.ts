@@ -1,5 +1,6 @@
 import { loadVendorFont } from '@/engines/pdf-compose';
 import type { ImageFormat } from '@/engines/pptx-slides';
+import { maxCanvasPixels, releaseCanvas } from '@/lib/files';
 import { exposeWorker, transfer } from '@/lib/worker';
 import { convertPresentation, type Conversion } from './logic';
 import type { Options } from './options';
@@ -27,15 +28,18 @@ async function toPng(bytes: Uint8Array, format: ImageFormat): Promise<Uint8Array
   const bitmap = await createImageBitmap(
     new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }),
   );
+  let canvas: OffscreenCanvas | null = null;
   try {
-    if (bitmap.width * bitmap.height > MAX_PIXELS || bitmap.width === 0) return null;
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const maxPixels = Math.min(MAX_PIXELS, maxCanvasPixels());
+    if (bitmap.width * bitmap.height > maxPixels || bitmap.width === 0) return null;
+    canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d');
     if (!context) return null;
     context.drawImage(bitmap, 0, 0);
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     return blob.type === 'image/png' ? new Uint8Array(await blob.arrayBuffer()) : null;
   } finally {
+    releaseCanvas(canvas);
     bitmap.close();
   }
 }

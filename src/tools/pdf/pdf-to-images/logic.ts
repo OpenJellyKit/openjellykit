@@ -22,11 +22,13 @@ export function pixelSize(
   pageWidth: number,
   pageHeight: number,
   dpi: number,
+  maxArea = MAX_AREA,
 ): { width: number; height: number } {
   const scale = scaleForDpi(dpi);
   const width = Math.max(1, Math.floor(pageWidth * scale));
   const height = Math.max(1, Math.floor(pageHeight * scale));
-  if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_AREA) {
+  const areaLimit = Math.min(MAX_AREA, maxArea);
+  if (width > MAX_SIDE || height > MAX_SIDE || width * height > areaLimit) {
     throw new ToolError(s.thisPageIsToo, {
       detail: s.itWouldBePixels(width, height),
     });

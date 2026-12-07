@@ -118,6 +118,34 @@ describe('downscale', () => {
     expect(() => downscale(source, 3, 2)).toThrow(RangeError);
     expect(() => downscale(source, 0, 2)).toThrow(RangeError);
   });
+
+  it('downscales in linear light without darkening edges and round-trips every flat value', () => {
+    const checker = { width: 2, height: 2, channels: 1 as const, data: bytes(0, 255, 255, 0) };
+    // Half linear intensity in sRGB is ~188 (not 128).
+    expect(downscale(checker, 1, 1, { linearLight: true }).data[0]).toBeGreaterThanOrEqual(186);
+    expect(downscale(checker, 1, 1, { linearLight: true }).data[0]).toBeLessThanOrEqual(189);
+
+    for (let value = 0; value <= 255; value += 1) {
+      const flat = {
+        width: 4,
+        height: 4,
+        channels: 1 as const,
+        data: new Uint8Array(16).fill(value),
+      };
+      expect(downscale(flat, 2, 2, { linearLight: true }).data[0]).toBe(value);
+    }
+
+    const rgb = {
+      width: 2,
+      height: 1,
+      channels: 3 as const,
+      data: bytes(0, 128, 255, 255, 128, 255),
+    };
+    const out = downscale(rgb, 1, 1, { linearLight: true }).data;
+    expect(out[0]).toBeGreaterThanOrEqual(186);
+    expect(out[1]).toBe(128);
+    expect(out[2]).toBe(255);
+  });
 });
 
 describe('RGBA conversion', () => {

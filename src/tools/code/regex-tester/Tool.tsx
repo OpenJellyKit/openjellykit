@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { InspectorShell } from '@/shells';
@@ -26,7 +27,7 @@ export default function RegexTester() {
       inspect={async ({ text }, options, { signal }) => {
         // Syntax errors are caught here, where their detail is not lost.
         compileRegex(options);
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           const result = await worker.run((api) => api.runRegex(text, options), limit);
           return regexReadout(text, result);
@@ -37,6 +38,8 @@ export default function RegexTester() {
             });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

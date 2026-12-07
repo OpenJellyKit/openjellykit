@@ -221,4 +221,24 @@ describe('round trip', () => {
     const json = (await csvToJson(csv, read)).output;
     expect((await jsonToCsv(json, write)).output).toBe(csv);
   });
+
+  it('pads earlier rows when later objects introduce new columns, including after empty objects', async () => {
+    expect(await jsonToCsv('[{},{"a":1,"b":2}]', write)).toEqual({
+      output: 'a,b\n,\n1,2',
+      rows: 2,
+      columns: 2,
+      escaped: 0,
+    });
+    expect((await jsonToCsv('[{}]', write)).output).toBe('');
+    expect((await jsonToCsv('[{},{}]', write)).output).toBe('\n');
+  });
+
+  it('keeps the last value of repeated keys without double-counting formula escapes, and quotes edge spaces', async () => {
+    expect(await jsonToCsv('[{"a":"=SUM(1)","a":" ok "}]', write)).toEqual({
+      output: 'a\n" ok "',
+      rows: 1,
+      columns: 1,
+      escaped: 0,
+    });
+  });
 });

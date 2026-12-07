@@ -59,10 +59,11 @@ describe('medianCut', () => {
     expect(result[0]).toMatchObject({ hex: '#0c2238', share: 1 });
   });
 
-  it('averages a group into its mean color', () => {
+  it('averages a group into its perceptual OKLab mean color', () => {
     const samples = samplePixels(image([0, 0, 0, 255, 1], [100, 100, 100, 255, 1]));
+    // In OKLab, L(0) = 0 and L(100) ≈ 0.5032; midpoint L ≈ 0.2516 converts to sRGB (34, 34, 34).
     expect(medianCut(samples, 1)).toEqual([
-      { r: 50, g: 50, b: 50, hex: '#323232', count: 2, share: 1 },
+      { r: 34, g: 34, b: 34, hex: '#222222', count: 2, share: 1 },
     ]);
   });
 
@@ -91,7 +92,7 @@ describe('kMeans', () => {
     );
     const colors = kMeans(samplePixels(data), 3);
     expect(colors.map((c) => [c.hex, c.count])).toEqual([
-      ['#f80d08', 100],
+      ['#f70d07', 100],
       ['#0ac81e', 60],
       ['#1414dc', 40],
     ]);
@@ -187,8 +188,9 @@ describe('hostile and boundary input', () => {
 
   it('averages everything into one color when one is asked', () => {
     const pair = new Uint8Array([0, 0, 0, 255, 255, 255]);
-    expect(medianCut(pair, 1)[0]?.hex).toBe('#808080');
-    expect(kMeans(pair, 1)[0]?.hex).toBe('#808080');
+    // In OKLab, L = 0.5 (linear 0.125) converts to sRGB (99, 99, 99) = #636363.
+    expect(medianCut(pair, 1)[0]?.hex).toBe('#636363');
+    expect(kMeans(pair, 1)[0]?.hex).toBe('#636363');
   });
 
   it('keeps a lone pixel at alpha 128 and drops one at 127', () => {

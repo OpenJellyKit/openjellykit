@@ -1,7 +1,7 @@
 'use client';
 
 import { ToolError } from '@/lib/errors';
-import { canvasToBlob, readBytes } from '@/lib/files';
+import { canvasToBlob, maxCanvasPixels, readBytes, releaseCanvas } from '@/lib/files';
 import { openPdf } from '@/lib/vendor/pdfjs';
 import { FileConverterShell } from '@/shells';
 import { encoderQuality, FORMATS, pageFileName, pixelSize, scaleForDpi } from './logic';
@@ -25,38 +25,42 @@ export default function PdfToImages() {
         const pdf = await openPdf(await readBytes(file));
         try {
           const dpi = Number(options.dpi);
+          const areaLimit = maxCanvasPixels();
           const outputs = [];
           for (let number = 1; number <= pdf.numPages; number += 1) {
             signal.throwIfAborted();
             progress((number - 1) / pdf.numPages, s.pageOf(number, pdf.numPages));
             const page = await pdf.getPage(number);
-            const viewport = page.getViewport({ scale: scaleForDpi(dpi) });
-            const base = page.getViewport({ scale: 1 });
-            const size = pixelSize(base.width, base.height, dpi);
+            let canvas: HTMLCanvasElement | null = null;
+            try {
+              const viewport = page.getViewport({ scale: scaleForDpi(dpi) });
+              const base = page.getViewport({ scale: 1 });
+              const size = pixelSize(base.width, base.height, dpi, areaLimit);
 
-            const canvas = document.createElement('canvas');
-            canvas.width = size.width;
-            canvas.height = size.height;
-            const context = canvas.getContext('2d');
-            if (!context) throw new ToolError(s.thisBrowserCouldNot);
-            // PDF pages have no background of their own; paper is white.
-            context.fillStyle = '#ffffff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvas, canvasContext: context, viewport }).promise;
+              canvas = document.createElement('canvas');
+              canvas.width = size.width;
+              canvas.height = size.height;
+              const context = canvas.getContext('2d');
+              if (!context) throw new ToolError(s.thisBrowserCouldNot);
+              // PDF pages have no background of their own; paper is white.
+              context.fillStyle = '#ffffff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              await page.render({ canvas, canvasContext: context, viewport }).promise;
 
-            const format = FORMATS[options.format];
-            outputs.push({
-              name: pageFileName(file.name, number, pdf.numPages, options.format),
-              blob: await canvasToBlob(
-                canvas,
-                format.mime,
-                encoderQuality(options.format, options.quality),
-              ),
-            });
-            page.cleanup();
-            // Release the pixel buffer right away; large pages add up quickly.
-            canvas.width = 0;
-            canvas.height = 0;
+              const format = FORMATS[options.format];
+              outputs.push({
+                name: pageFileName(file.name, number, pdf.numPages, options.format),
+                blob: await canvasToBlob(
+                  canvas,
+                  format.mime,
+                  encoderQuality(options.format, options.quality),
+                ),
+              });
+            } finally {
+              // Release the pixel buffer and PDF page resources even on abort or error.
+              releaseCanvas(canvas);
+              page.cleanup();
+            }
           }
           return outputs;
         } finally {

@@ -54,7 +54,7 @@ export async function clipStill(
     return worker.run((api) => api.poster(file, maxSide), options.signal);
   }
   if (!playsInElement(file, clip.facts)) return null;
-  const [{ openVideo, scaleSize }, { canvasToBlob }] = await Promise.all([
+  const [{ openVideo, scaleSize }, { canvasToBlob, releaseCanvas }] = await Promise.all([
     import('@/engines/video-frames'),
     import('@/lib/files'),
   ]);
@@ -65,7 +65,11 @@ export async function clipStill(
       ...size,
       signal: options.signal,
     });
-    return await canvasToBlob(canvas, 'image/jpeg', 0.8);
+    try {
+      return await canvasToBlob(canvas, 'image/jpeg', 0.8);
+    } finally {
+      releaseCanvas(canvas);
+    }
   } catch (error) {
     // A still is a nicety: a browser that will not give one leaves the clip without.
     if (options.signal?.aborted) throw error;
@@ -184,7 +188,11 @@ async function attemptConcat(
           return transfer(frame, [bitmap]);
         },
         close() {
-          void frames.return(undefined);
+          try {
+            void frames.return(undefined).catch(() => undefined);
+          } catch {
+            // Generator teardown may fail synchronously if already closed.
+          }
           opened.close();
         },
       };

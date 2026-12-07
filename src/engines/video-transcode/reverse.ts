@@ -13,18 +13,8 @@ import { SampleReader } from './mux';
 import type { PassShape } from './repeat';
 import { s } from './strings';
 import { presentationTime, sampleDuration, TIME_EPSILON } from './timeline';
-import type { PassTools } from './transcode';
+import { MAX_QUEUE, waitForQueue, type PassTools } from './transcode';
 import type { SampleTable, SourceFacts } from './types';
-
-/** Most chunks waiting in the decoder: phones run out of frames. */
-const MAX_QUEUE = 4;
-
-async function until(ready: () => boolean, failed: () => unknown): Promise<void> {
-  while (!ready()) {
-    if (failed()) return;
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-}
 
 /** Groups of pictures as decode-order index ranges, each starting on a keyframe. */
 export function pictureGroups(table: SampleTable): { first: number; last: number }[] {
@@ -80,6 +70,11 @@ export function backwardPass(
     let held: { frame: VideoFrame; time: number; duration: number }[] = [];
     let wanted = new Map<number, { time: number; duration: number }>();
     let failure: unknown = null;
+    const stop = new AbortController();
+    const recordFailure = (error: unknown) => {
+      if (failure === null) failure = error;
+      if (!stop.signal.aborted) stop.abort(error);
+    };
     const decoder = new VideoDecoder({
       output: (frame) => {
         try {
@@ -92,13 +87,13 @@ export function backwardPass(
             });
           }
         } catch (error) {
-          failure ??= error;
+          recordFailure(error);
         } finally {
           frame.close();
         }
       },
       error: (error) => {
-        failure ??= error;
+        recordFailure(error);
       },
     });
     decoder.configure({
@@ -114,7 +109,12 @@ export function backwardPass(
         if (!group) continue;
         wanted = group.frames;
         for (let i = group.first; i <= group.last; i += 1) {
-          await until(() => decoder.decodeQueueSize < MAX_QUEUE, stopped);
+          try {
+            await waitForQueue(decoder, MAX_QUEUE, stopped, stop.signal);
+          } catch (error) {
+            if (!tools.failed()) recordFailure(error);
+            break;
+          }
           if (stopped()) break;
           const data = await reader.read(table.offset[i] ?? 0, table.size[i] ?? 0);
           decoder.decode(
@@ -129,15 +129,24 @@ export function backwardPass(
         if (!stopped()) await decoder.flush();
         const frames = held.sort((a, b) => a.time - b.time);
         held = [];
-        for (const item of frames) {
-          if (stopped()) item.frame.close();
-          else await tools.put(item.frame, item.time, item.duration);
+        let index = 0;
+        try {
+          for (; index < frames.length; index += 1) {
+            const item = frames[index];
+            if (!item) continue;
+            if (stopped()) break;
+            await tools.put(item.frame, item.time, item.duration);
+          }
+        } finally {
+          for (let rest = index; rest < frames.length; rest += 1) {
+            frames[rest]?.frame.close();
+          }
         }
         if (stopped()) break;
         onProgress((g + 1) / groups.length);
       }
     } catch (error) {
-      failure ??= error;
+      recordFailure(error);
     } finally {
       for (const item of held) item.frame.close();
       if (decoder.state !== 'closed') decoder.close();

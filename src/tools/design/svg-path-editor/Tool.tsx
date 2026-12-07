@@ -72,13 +72,17 @@ const FILL_MODE_OPTIONS = (Object.keys(FILL_MODE_LABELS) as FillMode[]).map((val
   label: FILL_MODE_LABELS[value],
 }));
 
+type CanvasViewBox = ReturnType<typeof computeCanvasViewBox>;
+
 interface DragState {
   commandIndex: number;
   role: DragRole;
   pointerId: number;
+  lockedViewBox: CanvasViewBox;
 }
 
 const DEFAULT_PRESET = PRESETS[0]!;
+const UTF8_ENCODER = new TextEncoder();
 
 export default function Tool() {
   const { values, set } = useFieldValues(fields);
@@ -102,7 +106,8 @@ export default function Tool() {
   const extracted = useMemo(() => extractPathData(rawInput), [rawInput]);
   const parsed = useMemo(() => parseSvgPath(extracted.pathData), [extracted.pathData]);
   const analysis = useMemo(() => analyzePath(parsed.commands), [parsed.commands]);
-  const viewBox = useMemo(() => computeCanvasViewBox(analysis.bounds), [analysis.bounds]);
+  const computedViewBox = useMemo(() => computeCanvasViewBox(analysis.bounds), [analysis.bounds]);
+  const viewBox = dragState ? dragState.lockedViewBox : computedViewBox;
 
   const formattedPath = useMemo(
     () => formatPath(parsed.commands, { precision, minify: values.minify }),
@@ -114,10 +119,7 @@ export default function Tool() {
     [formattedPath, analysis.bounds, values.fillMode],
   );
 
-  const formattedBytes = useMemo(
-    () => new TextEncoder().encode(formattedPath).length,
-    [formattedPath],
-  );
+  const formattedBytes = useMemo(() => UTF8_ENCODER.encode(formattedPath).length, [formattedPath]);
 
   const commitCommands = useCallback(
     (
@@ -237,7 +239,7 @@ export default function Tool() {
   const startDrag = (e: React.PointerEvent<SVGGElement>, commandIndex: number, role: DragRole) => {
     e.stopPropagation();
     setSelectedIndex(commandIndex);
-    setDragState({ commandIndex, role, pointerId: e.pointerId });
+    setDragState({ commandIndex, role, pointerId: e.pointerId, lockedViewBox: computedViewBox });
     try {
       svgRef.current?.setPointerCapture(e.pointerId);
     } catch {
@@ -431,6 +433,7 @@ export default function Tool() {
                       onPointerMove={handlePointerMove}
                       onPointerUp={handlePointerUp}
                       onPointerCancel={handlePointerUp}
+                      onLostPointerCapture={handlePointerUp}
                       onClick={() => setSelectedIndex(null)}
                     >
                       {values.showGrid ? (

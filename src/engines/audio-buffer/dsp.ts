@@ -261,9 +261,16 @@ export function concat(clips: readonly AudioData[]): AudioData {
 }
 
 // Windowed-sinc interpolation. The kernel reaches ZEROS zero crossings each
-// side and is tabulated so that the inner loop does no trigonometry.
+// side, tabulated both as a fine 1D kernel (for edges and extreme ratios) and
+// as a normalized polyphase bank so interior samples run a pure dot product
+// with zero trigonometry, zero boundary clamping, and zero per-sample division.
 const ZEROS = 12;
 const TABLE_STEPS = 512;
+const UNITY_PHASES = 256;
+const DOWN_PHASES = 128;
+const MAX_POLYPHASE_TAPS = 256;
+const POLYPHASE_CACHE_LIMIT = 8;
+
 let kernelTable: Float32Array | null = null;
 
 function kernel(): Float32Array {
@@ -282,33 +289,172 @@ function kernel(): Float32Array {
   return table;
 }
 
+type PolyphaseBank = {
+  phases: number;
+  halfTaps: number;
+  taps: number;
+  weights: Float32Array;
+};
+
+let unityBank: PolyphaseBank | null = null;
+const downBankCache = new Map<number, PolyphaseBank>();
+
+function buildPolyphaseBank(cutoff: number, phases: number): PolyphaseBank {
+  const table = kernel();
+  const halfTaps = cutoff === 1 ? ZEROS : Math.ceil(ZEROS / cutoff);
+  const taps = halfTaps * 2;
+  const weights = new Float32Array((phases + 1) * taps);
+  const scale = cutoff * TABLE_STEPS;
+  const maxPos = ZEROS * TABLE_STEPS;
+
+  for (let p = 0; p <= phases; p += 1) {
+    const frac = p / phases;
+    const base = p * taps;
+    let sum = 0;
+    for (let t = 0; t < taps; t += 1) {
+      const dist = Math.abs(t - halfTaps + 1 - frac);
+      const pos = dist * scale;
+      let w = 0;
+      if (pos < maxPos) {
+        const cell = pos | 0;
+        const alpha = pos - cell;
+        w = table[cell]! * (1 - alpha) + table[cell + 1]! * alpha;
+      }
+      weights[base + t] = w;
+      sum += w;
+    }
+    if (sum > 1e-6) {
+      const inv = 1 / sum;
+      for (let t = 0; t < taps; t += 1) {
+        weights[base + t]! *= inv;
+      }
+    }
+  }
+  return { phases, halfTaps, taps, weights };
+}
+
+function polyphaseBankFor(cutoff: number): PolyphaseBank | null {
+  if (cutoff === 1) {
+    unityBank ??= buildPolyphaseBank(1, UNITY_PHASES);
+    return unityBank;
+  }
+  const halfTaps = Math.ceil(ZEROS / cutoff);
+  if (halfTaps * 2 > MAX_POLYPHASE_TAPS) return null;
+  const key = Math.round(cutoff * 1e6);
+  let cached = downBankCache.get(key);
+  if (!cached) {
+    if (downBankCache.size >= POLYPHASE_CACHE_LIMIT) {
+      const oldest = downBankCache.keys().next().value;
+      if (oldest !== undefined) downBankCache.delete(oldest);
+    }
+    cached = buildPolyphaseBank(cutoff, DOWN_PHASES);
+    downBankCache.set(key, cached);
+  }
+  return cached;
+}
+
+function interpolateBoundarySample(
+  source: Float32Array,
+  table: Float32Array,
+  x: number,
+  reach: number,
+  scale: number,
+  last: number,
+): number {
+  const lo = Math.max(0, Math.ceil(x - reach));
+  const hi = Math.min(last, Math.floor(x + reach));
+  let sum = 0;
+  let weights = 0;
+  for (let j = lo; j <= hi; j += 1) {
+    const position = Math.abs(x - j) * scale;
+    const cell = position | 0;
+    const fraction = position - cell;
+    const weight = (table[cell] ?? 0) * (1 - fraction) + (table[cell + 1] ?? 0) * fraction;
+    sum += source[j]! * weight;
+    weights += weight;
+  }
+  // Dividing by the weights keeps a constant signal constant, at the edges too.
+  return weights > 1e-6 ? sum / weights : 0;
+}
+
 /**
  * Reads `source` at positions 0, step, 2·step… producing `length` samples.
  * When step > 1 (reading faster) the kernel is widened so that it also
  * filters out what the new rate cannot hold, instead of letting it alias.
  */
 export function interpolate(source: Float32Array, step: number, length: number): Float32Array {
-  const table = kernel();
   const out = new Float32Array(length);
+  if (length === 0 || source.length === 0) return out;
+
+  const table = kernel();
   const cutoff = Math.min(1, 1 / step);
   const reach = ZEROS / cutoff;
+  const scale = cutoff * TABLE_STEPS;
   const last = source.length - 1;
-  for (let k = 0; k < length; k += 1) {
+  const bank = polyphaseBankFor(cutoff);
+
+  if (bank) {
+    const { phases, halfTaps, taps, weights } = bank;
+    // Closed-form interior range where [i - halfTaps + 1, i + halfTaps] stays in [0, last].
+    let kStart = Math.min(length, Math.max(0, Math.ceil((halfTaps - 1) / step)));
+    while (kStart > 0 && Math.floor((kStart - 1) * step) >= halfTaps - 1) kStart -= 1;
+    while (kStart < length && Math.floor(kStart * step) < halfTaps - 1) kStart += 1;
+
+    let kEnd = Math.min(length, Math.floor((last - halfTaps + 1) / step) + 1);
+    while (kEnd > kStart && Math.floor((kEnd - 1) * step) + halfTaps > last) kEnd -= 1;
+    while (kEnd < length && Math.floor(kEnd * step) + halfTaps <= last) kEnd += 1;
+    if (kEnd < kStart) kEnd = kStart;
+
+    for (let k = 0; k < kStart; k += 1) {
+      out[k] = interpolateBoundarySample(source, table, k * step, reach, scale, last);
+    }
+    for (let k = kStart; k < kEnd; k += 1) {
+      const x = k * step;
+      const i = Math.floor(x);
+      const phase = ((x - i) * phases + 0.5) | 0;
+      const kBase = phase * taps;
+      const sBase = i - halfTaps + 1;
+      let sum = 0;
+      for (let t = 0; t < taps; t += 1) {
+        sum += source[sBase + t]! * weights[kBase + t]!;
+      }
+      out[k] = sum;
+    }
+    for (let k = kEnd; k < length; k += 1) {
+      out[k] = interpolateBoundarySample(source, table, k * step, reach, scale, last);
+    }
+    return out;
+  }
+
+  // Fallback for extreme downsampling ratios (> 10×): still split interior from edges.
+  const halfTaps = Math.ceil(reach);
+  let kStart = Math.min(length, Math.max(0, Math.ceil(halfTaps / step)));
+  while (kStart < length && Math.ceil(kStart * step - reach) < 0) kStart += 1;
+  let kEnd = Math.min(length, Math.floor((last - halfTaps) / step) + 1);
+  while (kEnd > kStart && Math.floor((kEnd - 1) * step + reach) > last) kEnd -= 1;
+  if (kEnd < kStart) kEnd = kStart;
+
+  for (let k = 0; k < kStart; k += 1) {
+    out[k] = interpolateBoundarySample(source, table, k * step, reach, scale, last);
+  }
+  for (let k = kStart; k < kEnd; k += 1) {
     const x = k * step;
-    const lo = Math.max(0, Math.ceil(x - reach));
-    const hi = Math.min(last, Math.floor(x + reach));
+    const lo = Math.ceil(x - reach);
+    const hi = Math.floor(x + reach);
     let sum = 0;
     let weights = 0;
     for (let j = lo; j <= hi; j += 1) {
-      const position = Math.abs(x - j) * cutoff * TABLE_STEPS;
-      const cell = Math.floor(position);
+      const position = Math.abs(x - j) * scale;
+      const cell = position | 0;
       const fraction = position - cell;
-      const weight = (table[cell] ?? 0) * (1 - fraction) + (table[cell + 1] ?? 0) * fraction;
-      sum += (source[j] ?? 0) * weight;
+      const weight = table[cell]! * (1 - fraction) + table[cell + 1]! * fraction;
+      sum += source[j]! * weight;
       weights += weight;
     }
-    // Dividing by the weights keeps a constant signal constant, at the edges too.
     out[k] = weights > 1e-6 ? sum / weights : 0;
+  }
+  for (let k = kEnd; k < length; k += 1) {
+    out[k] = interpolateBoundarySample(source, table, k * step, reach, scale, last);
   }
   return out;
 }

@@ -223,46 +223,35 @@ export function removeAttachments(lib: PdfLib, document: PDFDocument): number {
   return count;
 }
 
-/**
- * JavaScript: the document-level scripts and every action that runs a
- * script (open action, link and field actions, additional actions, chains).
- * Returns how many scripts were removed.
- */
-export function removeJavaScript(lib: PdfLib, document: PDFDocument): number {
-  const { context } = document;
+function makeJavaScriptCleaner(lib: PdfLib, context: PDFContext) {
   const S = lib.PDFName.of('S');
   const JavaScript = lib.PDFName.of('JavaScript');
   const isScript = (value: PDFObject | undefined): boolean => {
     const action = context.lookup(value);
     return action instanceof lib.PDFDict && action.get(S) === JavaScript;
   };
-  let count = 0;
-  const names = catalogNames(lib, document);
-  if (names?.has(JavaScript)) {
-    count += nameTreeSize(lib, context, names.get(JavaScript));
-    names.delete(JavaScript);
-  }
   const single = ['OpenAction', 'A'].map((key) => lib.PDFName.of(key));
   const next = lib.PDFName.of('Next');
   const additional = lib.PDFName.of('AA');
-  forEachDict(lib, context, (dict) => {
+  return (dict: PDFDictType): number => {
+    let removed = 0;
     for (const key of single) {
       if (isScript(dict.get(key))) {
         dict.delete(key);
-        count += 1;
+        removed += 1;
       }
     }
     const chained = dict.get(next);
     if (isScript(chained)) {
       dict.delete(next);
-      count += 1;
+      removed += 1;
     } else {
       const list = context.lookup(chained);
       if (list instanceof lib.PDFArray) {
         for (let i = list.size() - 1; i >= 0; i -= 1) {
           if (isScript(list.get(i))) {
             list.remove(i);
-            count += 1;
+            removed += 1;
           }
         }
       }
@@ -272,11 +261,32 @@ export function removeJavaScript(lib: PdfLib, document: PDFDocument): number {
       for (const [key, value] of triggers.entries()) {
         if (isScript(value)) {
           triggers.delete(key);
-          count += 1;
+          removed += 1;
         }
       }
       if (triggers.keys().length === 0) dict.delete(additional);
     }
+    return removed;
+  };
+}
+
+/**
+ * JavaScript: the document-level scripts and every action that runs a
+ * script (open action, link and field actions, additional actions, chains).
+ * Returns how many scripts were removed.
+ */
+export function removeJavaScript(lib: PdfLib, document: PDFDocument): number {
+  const { context } = document;
+  const JavaScript = lib.PDFName.of('JavaScript');
+  let count = 0;
+  const names = catalogNames(lib, document);
+  if (names?.has(JavaScript)) {
+    count += nameTreeSize(lib, context, names.get(JavaScript));
+    names.delete(JavaScript);
+  }
+  const stripDict = makeJavaScriptCleaner(lib, context);
+  forEachDict(lib, context, (dict) => {
+    count += stripDict(dict);
   });
   return count;
 }
@@ -289,4 +299,37 @@ export function removePrivateData(lib: PdfLib, document: PDFDocument): number {
     if (dict.delete(key)) count += 1;
   });
   return count;
+}
+
+/**
+ * Removes JavaScript actions and/or private application data (/PieceInfo) in a
+ * single pass over indirect objects when either or both are requested.
+ */
+export function cleanDocumentDicts(
+  lib: PdfLib,
+  document: PDFDocument,
+  options: { removeJavaScript?: boolean; removePrivateData?: boolean },
+): { scripts: number; privateData: number } {
+  let scripts = 0;
+  let privateData = 0;
+  const doJs = Boolean(options.removeJavaScript);
+  const doPrivate = Boolean(options.removePrivateData);
+  if (!doJs && !doPrivate) return { scripts, privateData };
+
+  const { context } = document;
+  if (doJs) {
+    const JavaScript = lib.PDFName.of('JavaScript');
+    const names = catalogNames(lib, document);
+    if (names?.has(JavaScript)) {
+      scripts += nameTreeSize(lib, context, names.get(JavaScript));
+      names.delete(JavaScript);
+    }
+  }
+  const stripJs = doJs ? makeJavaScriptCleaner(lib, context) : null;
+  const pieceInfo = doPrivate ? lib.PDFName.of('PieceInfo') : null;
+  forEachDict(lib, context, (dict) => {
+    if (stripJs) scripts += stripJs(dict);
+    if (pieceInfo && dict.delete(pieceInfo)) privateData += 1;
+  });
+  return { scripts, privateData };
 }

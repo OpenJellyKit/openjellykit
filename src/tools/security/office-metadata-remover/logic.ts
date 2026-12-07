@@ -186,22 +186,22 @@ function anonymiseTags(
   alsoName: string[] = [],
 ): string {
   const tag = new RegExp(`<[^>]*?\\s${nameAttr}="([^"]*)"[^>]*>`, 'g');
+  const namePattern = new RegExp(`(\\s${nameAttr}=")[^"]*(")`);
+  const initialsPattern = initialsAttr ? new RegExp(`(\\s${initialsAttr}=")[^"]*(")`) : null;
+  const alsoPatterns = alsoName.map((attr) => new RegExp(`(\\s${attr}=")[^"]*(")`));
   return xml.replace(tag, (whole: string, real: string) => {
     let out = whole.replace(
-      new RegExp(`(\\s${nameAttr}=")[^"]*(")`),
+      namePattern,
       (_m, a: string, b: string) => `${a}${aliases.name(real)}${b}`,
     );
-    if (initialsAttr) {
+    if (initialsPattern) {
       out = out.replace(
-        new RegExp(`(\\s${initialsAttr}=")[^"]*(")`),
+        initialsPattern,
         (_m, a: string, b: string) => `${a}${aliases.initials(real)}${b}`,
       );
     }
-    for (const attr of alsoName) {
-      out = out.replace(
-        new RegExp(`(\\s${attr}=")[^"]*(")`),
-        (_m, a: string, b: string) => `${a}${aliases.name(real)}${b}`,
-      );
+    for (const pattern of alsoPatterns) {
+      out = out.replace(pattern, (_m, a: string, b: string) => `${a}${aliases.name(real)}${b}`);
     }
     return out;
   });
@@ -213,8 +213,7 @@ const ATTACHED_TEMPLATE = /<w:attachedTemplate\b[^>]*\/>/g;
 const TEMPLATE_RELATIONSHIP = /<Relationship\b[^>]*Type="[^"]*\/attachedTemplate"[^>]*\/>/g;
 const PRESENCE = /<w15:presenceInfo\b[^>]*\/>/g;
 const WORD_DATES = /\s+(?:w:date|w16du:dateUtc|w16cex:dateUtc)="[^"]*"/g;
-const ABS_PATH_BLOCK =
-  /<mc:AlternateContent\b[^>]*>(?:(?!<\/mc:AlternateContent>)[\s\S])*?<x15ac:absPath\b(?:(?!<\/mc:AlternateContent>)[\s\S])*<\/mc:AlternateContent>/g;
+const ALTERNATE_CONTENT_BLOCK = /<mc:AlternateContent\b[^>]*>[\s\S]*?<\/mc:AlternateContent>/g;
 const ABS_PATH = /<x15ac:absPath\b[^>]*\/>/g;
 
 /** Applies `pattern` inside start tags only, so text that looks like an attribute is kept. */
@@ -239,7 +238,9 @@ export function cleanWordPart(name: string, xml: string, options: Options, alias
 export function cleanExcelPart(name: string, xml: string, options: Options, aliases: Aliases) {
   let out = xml;
   if (name === 'xl/workbook.xml') {
-    out = out.replace(ABS_PATH_BLOCK, '').replace(ABS_PATH, '');
+    out = out
+      .replace(ALTERNATE_CONTENT_BLOCK, (block) => (block.includes('<x15ac:absPath') ? '' : block))
+      .replace(ABS_PATH, '');
   }
   if (!options.anonymise) return out;
   if (/^xl\/comments[^/]*\.xml$/.test(name)) {

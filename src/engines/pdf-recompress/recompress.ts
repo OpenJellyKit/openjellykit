@@ -13,11 +13,10 @@ import { ToolError } from '@/lib/errors';
 import { lazyLib } from '@/lib/lazy';
 import { code } from '@/lib/strings';
 import {
+  cleanDocumentDicts,
   mergeDuplicateStreams,
   removeAttachments,
-  removeJavaScript,
   removeMetadata,
-  removePrivateData,
   removeThumbnails,
   sweepUnreachable,
   type PdfLib,
@@ -72,6 +71,12 @@ export type RecompressOptions = {
   structure?: StructureOptions;
   /** Re-encode images (lossy). Left out, images are untouched. */
   images?: ImageOptions | null;
+  /**
+   * Reopen the rewritten PDF with pdf-lib to confirm its page count matches.
+   * Default `true`. Set `false` only for intermediate search probes whose winner
+   * will be verified with `reopenPageCount` before being returned.
+   */
+  verify?: boolean;
   signal?: AbortSignal;
   onProgress?: (event: ProgressEvent) => void;
 };
@@ -226,20 +231,25 @@ export async function recompressPdf(
   if (structure.removeMetadata) done.metadata = removeMetadata(lib, document);
   if (structure.removeThumbnails) done.thumbnails = removeThumbnails(lib, document);
   if (structure.removeAttachments) done.attachments = removeAttachments(lib, document);
-  if (structure.removeJavaScript) done.scripts = removeJavaScript(lib, document);
-  if (structure.removePrivateData) done.privateData = removePrivateData(lib, document);
+  const cleaned = cleanDocumentDicts(lib, document, structure);
+  done.scripts = cleaned.scripts;
+  done.privateData = cleaned.privateData;
   // Removals first, so nothing they orphan is merged or re-encoded for nothing.
   done.unusedObjects += sweepUnreachable(lib, document.context);
   if (structure.mergeDuplicates) done.mergedStreams = mergeDuplicateStreams(lib, document.context);
   signal?.throwIfAborted();
 
   const images = options.images;
-  const { candidates, maskUses } = collectImages(lib, fflate, document);
+  const { candidates, maskUses } = collectImages(lib, fflate, document, {
+    measureSizes: Boolean(images),
+  });
   report.images.found = candidates.size;
   if (images) {
     await recompressImages(lib, fflate, document, candidates, maskUses, images, report, options);
-    // Soft masks replaced in place leave nothing behind, but be thorough.
-    done.unusedObjects += sweepUnreachable(lib, document.context);
+    // Soft masks replaced in place leave nothing behind, but re-encoded streams may drop indirect DecodeParms/ColorSpace.
+    if (report.images.recompressed > 0) {
+      done.unusedObjects += sweepUnreachable(lib, document.context);
+    }
   }
   signal?.throwIfAborted();
   return saveAndCheck(document, data, report, options);
@@ -280,22 +290,28 @@ async function recompressImages(
   onProgress?.({ stage: 'images', done: list.length, total: list.length });
 }
 
-/** Saves, then keeps the rewrite only if it reopens with the same pages and is smaller. */
+/** Saves, then keeps the rewrite only if it is smaller (and reopens with the same pages when `verify` is true). */
 async function saveAndCheck(
   document: PDFDocument,
   data: Uint8Array,
   report: RecompressReport,
-  { signal, onProgress }: Pick<RecompressOptions, 'signal' | 'onProgress'>,
+  {
+    signal,
+    onProgress,
+    verify = true,
+  }: Pick<RecompressOptions, 'signal' | 'onProgress' | 'verify'>,
 ): Promise<RecompressResult> {
   onProgress?.({ stage: 'saving' });
   const rewritten = await save(document);
   report.rewrittenBytes = rewritten.length;
   signal?.throwIfAborted();
 
-  onProgress?.({ stage: 'checking' });
-  if ((await reopenPageCount(rewritten)) !== report.pageCount) {
-    report.outcome = 'check-failed';
-    return { bytes: data, report };
+  if (verify) {
+    onProgress?.({ stage: 'checking' });
+    if ((await reopenPageCount(rewritten)) !== report.pageCount) {
+      report.outcome = 'check-failed';
+      return { bytes: data, report };
+    }
   }
   if (rewritten.length >= data.length) {
     report.outcome = 'not-smaller';
@@ -330,13 +346,14 @@ export type RecompressSession = {
   readonly originalWeights: ImageWeights;
   /**
    * The structure pass (done at opening) plus, with `images`, pass 2 at those
-   * settings, then a save checked exactly as `recompressPdf` checks it. The
-   * report and the guarantees are those of `recompressPdf`; `weights` is
-   * measured on the rewrite, whether or not it was kept.
+   * settings, then a save checked as `recompressPdf` checks it (unless
+   * `verify: false` is passed for intermediate search trials). The report and
+   * the guarantees are those of `recompressPdf`; `weights` is measured on the
+   * rewrite, whether or not it was kept.
    */
   run(
     images: ImageOptions | null,
-    options?: Pick<RecompressOptions, 'signal' | 'onProgress'>,
+    options?: Pick<RecompressOptions, 'signal' | 'onProgress' | 'verify'>,
   ): Promise<SessionResult>;
 };
 
@@ -360,8 +377,9 @@ export async function openRecompressSession(
   signal?.throwIfAborted();
 
   onProgress?.({ stage: 'cleaning' });
-  let found = collectImages(lib, fflate, document);
-  const originalWeights = imageWeights(lib, context, found.pages);
+  // Collect page image references cheaply (no content-stream scan) to measure original weights.
+  const initial = collectImages(lib, fflate, document, { measureSizes: false });
+  const originalWeights = imageWeights(lib, context, initial.pages);
   const done: RecompressReport['structure'] = {
     unusedObjects: 0,
     mergedStreams: 0,
@@ -374,14 +392,13 @@ export async function openRecompressSession(
   if (structure.removeMetadata) done.metadata = removeMetadata(lib, document);
   if (structure.removeThumbnails) done.thumbnails = removeThumbnails(lib, document);
   if (structure.removeAttachments) done.attachments = removeAttachments(lib, document);
-  if (structure.removeJavaScript) done.scripts = removeJavaScript(lib, document);
-  if (structure.removePrivateData) done.privateData = removePrivateData(lib, document);
+  const cleaned = cleanDocumentDicts(lib, document, structure);
+  done.scripts = cleaned.scripts;
+  done.privateData = cleaned.privateData;
   done.unusedObjects += sweepUnreachable(lib, context);
   if (structure.mergeDuplicates) done.mergedStreams = mergeDuplicateStreams(lib, context);
-  // Removals and merges can retire images; dropping orphans alone cannot.
-  if (done.mergedStreams + done.attachments + done.scripts + done.privateData > 0) {
-    found = collectImages(lib, fflate, document);
-  }
+  // Measure drawn image sizes once, after structure removals and stream merges settle.
+  const found = collectImages(lib, fflate, document);
   const { candidates, maskUses, pages } = found;
   // Every object a run may replace, as it is now, so each run starts from the original.
   const originals = new Map<PDFRef, PDFObject>();
@@ -461,7 +478,7 @@ export type FlattenReport = {
 export async function pdfFromPageImages(
   pages: readonly PageImage[],
   original: Uint8Array,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; verify?: boolean } = {},
 ): Promise<{ bytes: Uint8Array; report: FlattenReport }> {
   if (pages.length === 0) throw new ToolError(s.noPageImages);
   const lib = await loadPdfLib();
@@ -480,7 +497,7 @@ export async function pdfFromPageImages(
     rewrittenBytes: rewritten.length,
     pageCount: pages.length,
   };
-  if ((await reopenPageCount(rewritten)) !== pages.length) {
+  if ((options.verify ?? true) && (await reopenPageCount(rewritten)) !== pages.length) {
     report.outcome = 'check-failed';
     return { bytes: original, report };
   }

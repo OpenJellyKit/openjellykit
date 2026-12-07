@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { InspectorShell } from '@/shells';
@@ -27,7 +28,7 @@ export default function HtmlValidator() {
       inspect={async ({ text, file }, options, { signal }) => {
         const html = file ? await file.text() : text;
         signal.throwIfAborted();
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           const result = await worker.run((api) => api.lintHtml(html, activeRules(options)), limit);
           return lintReadout(result);
@@ -36,6 +37,8 @@ export default function HtmlValidator() {
             throw new ToolError(s.tooSlow, { detail: s.tooSlowDetail });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

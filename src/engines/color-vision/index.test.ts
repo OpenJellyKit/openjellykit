@@ -122,4 +122,42 @@ describe('simulatePixels', () => {
     expect(performance.now() - start).toBeLessThan(2000);
     expect(big[3]).toBe(128);
   });
+
+  it('keeps neutral grays unchanged under Brettel 1997 tritanopia', () => {
+    for (const v of [0, 0.2, 0.5, 0.8, 1]) {
+      for (const severity of [0, 0.5, 1]) {
+        const out = simulateRgb({ r: v, g: v, b: v }, 'tritan', severity);
+        expect(out.r).toBeCloseTo(v, 4);
+        expect(out.g).toBeCloseTo(v, 4);
+        expect(out.b).toBeCloseTo(v, 4);
+      }
+    }
+    const grays = new Uint8ClampedArray([
+      0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255,
+    ]);
+    const copy = grays.slice();
+    simulatePixels(grays, 'tritan', 1);
+    expect(grays).toEqual(copy);
+  });
+
+  it('uses the 485 nm cyan/blue-green half-plane for cool colors in tritanopia', () => {
+    // Pure blue and teal lie on the cyan/blue-green wing: unlike single-matrix Viénot (where G === B),
+    // Brettel 1997 preserves bluer B > G separation on the 485 nm half-plane.
+    const blue = simulateRgb({ r: 0, g: 0, b: 1 }, 'tritan');
+    expect(blue.b).toBeGreaterThan(blue.g + 0.1);
+    const teal = simulateRgb({ r: 0, g: 0.7, b: 0.7 }, 'tritan');
+    expect(teal.b).toBeGreaterThan(teal.g + 0.05);
+
+    // Pixel path matches simulateRgb on both half-planes (red wing and cyan wing).
+    const data = new Uint8ClampedArray([220, 60, 20, 255, 0, 140, 180, 255]);
+    simulatePixels(data, 'tritan', 0.85);
+    const expectedWarm = simulateRgb({ r: 220 / 255, g: 60 / 255, b: 20 / 255 }, 'tritan', 0.85);
+    const expectedCool = simulateRgb({ r: 0, g: 140 / 255, b: 180 / 255 }, 'tritan', 0.85);
+    expect(Math.abs(data[0]! - expectedWarm.r * 255)).toBeLessThanOrEqual(1);
+    expect(Math.abs(data[1]! - expectedWarm.g * 255)).toBeLessThanOrEqual(1);
+    expect(Math.abs(data[2]! - expectedWarm.b * 255)).toBeLessThanOrEqual(1);
+    expect(Math.abs(data[4]! - expectedCool.r * 255)).toBeLessThanOrEqual(1);
+    expect(Math.abs(data[5]! - expectedCool.g * 255)).toBeLessThanOrEqual(1);
+    expect(Math.abs(data[6]! - expectedCool.b * 255)).toBeLessThanOrEqual(1);
+  });
 });

@@ -85,67 +85,201 @@ export function samplePixels(rgba: Uint8ClampedArray | Uint8Array, options: Samp
   return out.subarray(0, used);
 }
 
-type Box = { start: number; end: number; range: number; channel: number };
+const HIST_BITS = 5;
+const HIST_SHIFT = 8 - HIST_BITS;
+const HIST_SIZE = 1 << (HIST_BITS * 3); // 32,768 bins
 
-function describeBox(samples: Uint8Array, order: Uint32Array, start: number, end: number): Box {
-  const min = [255, 255, 255];
-  const max = [0, 0, 0];
-  for (let i = start; i < end; i += 1) {
-    const at = order[i]! * 3;
-    for (let c = 0; c < 3; c += 1) {
-      const v = samples[at + c]!;
-      if (v < min[c]!) min[c] = v;
-      if (v > max[c]!) max[c] = v;
-    }
-  }
-  let channel = 0;
-  for (let c = 1; c < 3; c += 1) {
-    if (max[c]! - min[c]! > max[channel]! - min[channel]!) channel = c;
-  }
-  return { start, end, range: max[channel]! - min[channel]!, channel };
+const SRGB_TO_LINEAR = new Float64Array(256);
+for (let i = 0; i < 256; i += 1) {
+  const x = i / 255;
+  SRGB_TO_LINEAR[i] = x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
 }
 
-/** Splits a box at the median of its widest channel; both halves are never empty. */
-function splitBox(samples: Uint8Array, order: Uint32Array, box: Box, scratch: Uint32Array) {
-  const { start, end, channel } = box;
-  const histogram = new Uint32Array(256);
-  let top = 0;
-  for (let i = start; i < end; i += 1) {
-    const v = samples[order[i]! * 3 + channel]!;
-    histogram[v]! += 1;
-    if (v > top) top = v;
+function srgbChannelToLinear(c: number): number {
+  const x = c / 255;
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+}
+
+function linearChannelToSrgb(v: number): number {
+  const clamped = v <= 0 ? 0 : v >= 1 ? 1 : v;
+  const srgb = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
+  return Math.min(255, Math.max(0, Math.round(srgb * 255)));
+}
+
+/** Converts sRGB channels (0..255, possibly fractional bin averages) to OKLab [L, a, b]. */
+function rgbToOklab(r: number, g: number, b: number, out: Float64Array, offset: number): void {
+  const lr = Number.isInteger(r) ? SRGB_TO_LINEAR[r]! : srgbChannelToLinear(r);
+  const lg = Number.isInteger(g) ? SRGB_TO_LINEAR[g]! : srgbChannelToLinear(g);
+  const lb = Number.isInteger(b) ? SRGB_TO_LINEAR[b]! : srgbChannelToLinear(b);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s_ = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  out[offset] = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s_;
+  out[offset + 1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s_;
+  out[offset + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s_;
+}
+
+/** Converts an OKLab centroid [L, a, b] back to clamped, rounded sRGB [0..255]. */
+function oklabToSrgb(L: number, a: number, b: number): [number, number, number] {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s__ = s_ * s_ * s_;
+  const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s__;
+  const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s__;
+  const lb = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s__;
+  return [linearChannelToSrgb(lr), linearChannelToSrgb(lg), linearChannelToSrgb(lb)];
+}
+
+type WeightedBins = {
+  /** Number of populated bins. */
+  count: number;
+  /** Packed OKLab coordinates (L, a, b) per bin, length `count * 3`. */
+  lab: Float64Array;
+  /** Pixel count represented by each bin, length `count`. */
+  weights: Uint32Array;
+  /** Total pixels across all bins. */
+  total: number;
+};
+
+/**
+ * Aggregates packed RGB samples into a weighted 5-bit RGB histogram (up to 32,768 bins), keeping
+ * the exact average RGB of each populated bin and converting it once to OKLab.
+ */
+function buildWeightedBins(samples: Uint8Array): WeightedBins {
+  const total = Math.floor(samples.length / 3);
+  if (!total) {
+    return { count: 0, lab: new Float64Array(0), weights: new Uint32Array(0), total: 0 };
   }
-  const half = (end - start) / 2;
-  let cut = 0;
-  for (let running = 0; cut < 256; cut += 1) {
-    running += histogram[cut]!;
+  const slotOf = new Int32Array(HIST_SIZE).fill(-1);
+  const maxBins = Math.min(total, HIST_SIZE);
+  const sumR = new Float64Array(maxBins);
+  const sumG = new Float64Array(maxBins);
+  const sumB = new Float64Array(maxBins);
+  const weights = new Uint32Array(maxBins);
+  let binCount = 0;
+
+  for (let i = 0; i < total; i += 1) {
+    const at = i * 3;
+    const r = samples[at]!;
+    const g = samples[at + 1]!;
+    const b = samples[at + 2]!;
+    const key =
+      ((r >> HIST_SHIFT) << (HIST_BITS * 2)) | ((g >> HIST_SHIFT) << HIST_BITS) | (b >> HIST_SHIFT);
+    let slot = slotOf[key]!;
+    if (slot === -1) {
+      slot = binCount;
+      slotOf[key] = slot;
+      binCount += 1;
+    }
+    sumR[slot]! += r;
+    sumG[slot]! += g;
+    sumB[slot]! += b;
+    weights[slot]! += 1;
+  }
+
+  const lab = new Float64Array(binCount * 3);
+  for (let i = 0; i < binCount; i += 1) {
+    const w = weights[i]!;
+    rgbToOklab(sumR[i]! / w, sumG[i]! / w, sumB[i]! / w, lab, i * 3);
+  }
+  return { count: binCount, lab, weights: weights.subarray(0, binCount), total };
+}
+
+type Box = { start: number; end: number; weight: number; range: number; channel: number };
+
+function describeBox(
+  lab: Float64Array,
+  weights: Uint32Array,
+  order: Uint32Array,
+  start: number,
+  end: number,
+): Box {
+  let min0 = Infinity;
+  let min1 = Infinity;
+  let min2 = Infinity;
+  let max0 = -Infinity;
+  let max1 = -Infinity;
+  let max2 = -Infinity;
+  let weight = 0;
+  for (let i = start; i < end; i += 1) {
+    const idx = order[i]!;
+    weight += weights[idx]!;
+    const at = idx * 3;
+    const v0 = lab[at]!;
+    const v1 = lab[at + 1]!;
+    const v2 = lab[at + 2]!;
+    if (v0 < min0) min0 = v0;
+    if (v0 > max0) max0 = v0;
+    if (v1 < min1) min1 = v1;
+    if (v1 > max1) max1 = v1;
+    if (v2 < min2) min2 = v2;
+    if (v2 > max2) max2 = v2;
+  }
+  const r0 = max0 - min0;
+  const r1 = max1 - min1;
+  const r2 = max2 - min2;
+  let channel = 0;
+  let range = r0;
+  if (r1 > range) {
+    channel = 1;
+    range = r1;
+  }
+  if (r2 > range) {
+    channel = 2;
+    range = r2;
+  }
+  return { start, end, weight, range, channel };
+}
+
+/** Splits a box at the weighted median of its widest OKLab axis; both halves are never empty. */
+function splitBox(
+  lab: Float64Array,
+  weights: Uint32Array,
+  order: Uint32Array,
+  box: Box,
+): [Box, Box] {
+  const { start, end, channel } = box;
+  order.subarray(start, end).sort((a, b) => lab[a * 3 + channel]! - lab[b * 3 + channel]! || a - b);
+
+  const half = box.weight / 2;
+  let running = 0;
+  let mid = start;
+  while (mid < end - 1) {
+    running += weights[order[mid]!]!;
+    mid += 1;
     if (running >= half) break;
   }
-  // Values up to `cut` go left. If the median is the largest value, move the cut down to the
-  // largest value below it, which exists because the box has a range.
-  if (cut >= top) {
-    cut = top - 1;
-    while (cut > 0 && histogram[cut] === 0) cut -= 1;
+
+  const cutVal = lab[order[mid - 1]! * 3 + channel]!;
+  const topVal = lab[order[end - 1]! * 3 + channel]!;
+  if (cutVal >= topVal) {
+    // Move the split below the maximum value so both halves remain non-empty.
+    while (mid > start + 1 && lab[order[mid - 1]! * 3 + channel]! >= topVal) {
+      mid -= 1;
+    }
+  } else {
+    // Keep bins sharing the exact cut value on the left side.
+    while (mid < end - 1 && lab[order[mid]! * 3 + channel]! <= cutVal) {
+      mid += 1;
+    }
   }
-  let left = start;
-  let right = end;
-  for (let i = start; i < end; i += 1) {
-    const index = order[i]!;
-    if (samples[index * 3 + channel]! <= cut) scratch[left++] = index;
-    else scratch[--right] = index;
-  }
-  order.set(scratch.subarray(start, end), start);
-  return [describeBox(samples, order, start, left), describeBox(samples, order, left, end)];
+
+  return [describeBox(lab, weights, order, start, mid), describeBox(lab, weights, order, mid, end)];
 }
 
-function finish(sums: Float64Array, counts: Uint32Array, total: number): Swatch[] {
+function finishOklab(sums: Float64Array, counts: Uint32Array, total: number): Swatch[] {
   const out: Swatch[] = [];
   for (let k = 0; k < counts.length; k += 1) {
     const count = counts[k]!;
     if (!count) continue;
-    const r = Math.round(sums[k * 3]! / count);
-    const g = Math.round(sums[k * 3 + 1]! / count);
-    const b = Math.round(sums[k * 3 + 2]! / count);
+    const [r, g, b] = oklabToSrgb(
+      sums[k * 3]! / count,
+      sums[k * 3 + 1]! / count,
+      sums[k * 3 + 2]! / count,
+    );
     out.push({ r, g, b, hex: toHex(r, g, b), count, share: count / total });
   }
   return mergeSame(out, total).sort(
@@ -173,87 +307,107 @@ function checkCount(count: number): number {
   return count;
 }
 
-function medianCutBoxes(samples: Uint8Array, count: number) {
-  const n = samples.length / 3;
-  const order = new Uint32Array(n);
-  for (let i = 0; i < n; i += 1) order[i] = i;
-  const scratch = new Uint32Array(n);
-  const boxes = n ? [describeBox(samples, order, 0, n)] : [];
+function medianCutBins(bins: WeightedBins, count: number) {
+  const { count: m, lab, weights } = bins;
+  const order = new Uint32Array(m);
+  for (let i = 0; i < m; i += 1) order[i] = i;
+  const boxes = m ? [describeBox(lab, weights, order, 0, m)] : [];
   while (boxes.length < count) {
-    // Split where it helps most: many pixels spread over a wide range.
+    // Split where it helps most: high pixel weight spread over a wide perceptual range.
     let best = -1;
     let bestScore = 0;
-    boxes.forEach((box, index) => {
-      const score = box.range * (box.end - box.start);
+    for (let index = 0; index < boxes.length; index += 1) {
+      const box = boxes[index]!;
+      if (box.end - box.start <= 1) continue;
+      const score = box.range * box.weight;
       if (score > bestScore) {
         bestScore = score;
         best = index;
       }
-    });
+    }
     if (best < 0) break;
-    const [a, b] = splitBox(samples, order, boxes[best]!, scratch);
-    boxes.splice(best, 1, a!, b!);
+    const [a, b] = splitBox(lab, weights, order, boxes[best]!);
+    boxes.splice(best, 1, a, b);
   }
-  return { boxes, order };
+  const sums = new Float64Array(boxes.length * 3);
+  const counts = new Uint32Array(boxes.length);
+  for (let k = 0; k < boxes.length; k += 1) {
+    const box = boxes[k]!;
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    for (let i = box.start; i < box.end; i += 1) {
+      const idx = order[i]!;
+      const w = weights[idx]!;
+      const at = idx * 3;
+      s0 += lab[at]! * w;
+      s1 += lab[at + 1]! * w;
+      s2 += lab[at + 2]! * w;
+    }
+    sums[k * 3] = s0;
+    sums[k * 3 + 1] = s1;
+    sums[k * 3 + 2] = s2;
+    counts[k] = box.weight;
+  }
+  return { sums, counts };
 }
 
 /**
- * Median cut: repeatedly halves the group of pixels with the widest spread, along its widest
- * channel, until there are `count` groups; each color is its group's mean. Deterministic.
+ * Median cut in OKLab: aggregates samples into weighted 5-bit RGB bins, repeatedly halves the
+ * group with the widest perceptual spread along its widest axis, until there are `count` groups;
+ * each color is its group's weighted OKLab centroid converted back to sRGB. Deterministic.
  */
 export function medianCut(samples: Uint8Array, count: number): Swatch[] {
   checkCount(count);
-  const n = samples.length / 3;
-  const { boxes, order } = medianCutBoxes(samples, count);
-  const sums = new Float64Array(boxes.length * 3);
-  const counts = new Uint32Array(boxes.length);
-  boxes.forEach((box, k) => {
-    for (let i = box.start; i < box.end; i += 1) {
-      const at = order[i]! * 3;
-      sums[k * 3]! += samples[at]!;
-      sums[k * 3 + 1]! += samples[at + 1]!;
-      sums[k * 3 + 2]! += samples[at + 2]!;
-    }
-    counts[k] = box.end - box.start;
-  });
-  return finish(sums, counts, n);
+  const bins = buildWeightedBins(samples);
+  if (!bins.count) return [];
+  const { sums, counts } = medianCutBins(bins, count);
+  return finishOklab(sums, counts, bins.total);
 }
 
 /**
- * K-means in RGB, started from the median-cut colors (so it is deterministic and starts close),
- * then refined: each pixel joins its nearest color and each color moves to the mean of its
- * pixels, until nothing moves or `iterations` passes are done.
+ * Weighted k-means in OKLab, started from the median-cut centroids (so it is deterministic and
+ * starts close), then refined over the weighted histogram bins until nothing moves or `iterations`
+ * passes are done.
  */
 export function kMeans(samples: Uint8Array, count: number, iterations = 16): Swatch[] {
   checkCount(count);
-  const n = samples.length / 3;
-  const start = medianCut(samples, count);
-  const k = start.length;
+  const bins = buildWeightedBins(samples);
+  if (!bins.count) return [];
+  const initial = medianCutBins(bins, count);
+  const k = initial.counts.length;
   if (!k) return [];
+
   const centers = new Float64Array(k * 3);
-  start.forEach((swatch, index) => {
-    centers[index * 3] = swatch.r;
-    centers[index * 3 + 1] = swatch.g;
-    centers[index * 3 + 2] = swatch.b;
-  });
-  const assigned = new Int32Array(n).fill(-1);
+  for (let c = 0; c < k; c += 1) {
+    const size = initial.counts[c]!;
+    centers[c * 3] = initial.sums[c * 3]! / size;
+    centers[c * 3 + 1] = initial.sums[c * 3 + 1]! / size;
+    centers[c * 3 + 2] = initial.sums[c * 3 + 2]! / size;
+  }
+
+  const { count: m, lab, weights } = bins;
+  const assigned = new Int32Array(m).fill(-1);
   const sums = new Float64Array(k * 3);
   const counts = new Uint32Array(k);
-  for (let pass = 0; pass < Math.max(1, iterations); pass += 1) {
+  const maxPasses = Math.max(1, iterations);
+
+  for (let pass = 0; pass < maxPasses; pass += 1) {
     let moved = 0;
     sums.fill(0);
     counts.fill(0);
-    for (let i = 0; i < n; i += 1) {
-      const r = samples[i * 3]!;
-      const g = samples[i * 3 + 1]!;
-      const b = samples[i * 3 + 2]!;
+    for (let i = 0; i < m; i += 1) {
+      const at = i * 3;
+      const l = lab[at]!;
+      const a = lab[at + 1]!;
+      const b = lab[at + 2]!;
       let best = 0;
       let bestDistance = Infinity;
       for (let c = 0; c < k; c += 1) {
-        const dr = r - centers[c * 3]!;
-        const dg = g - centers[c * 3 + 1]!;
+        const dl = l - centers[c * 3]!;
+        const da = a - centers[c * 3 + 1]!;
         const db = b - centers[c * 3 + 2]!;
-        const distance = dr * dr + dg * dg + db * db;
+        const distance = dl * dl + da * da + db * db;
         if (distance < bestDistance) {
           bestDistance = distance;
           best = c;
@@ -263,10 +417,11 @@ export function kMeans(samples: Uint8Array, count: number, iterations = 16): Swa
         assigned[i] = best;
         moved += 1;
       }
-      sums[best * 3]! += r;
-      sums[best * 3 + 1]! += g;
-      sums[best * 3 + 2]! += b;
-      counts[best]! += 1;
+      const w = weights[i]!;
+      sums[best * 3]! += l * w;
+      sums[best * 3 + 1]! += a * w;
+      sums[best * 3 + 2]! += b * w;
+      counts[best]! += w;
     }
     for (let c = 0; c < k; c += 1) {
       const size = counts[c]!;
@@ -277,7 +432,7 @@ export function kMeans(samples: Uint8Array, count: number, iterations = 16): Swa
     }
     if (!moved) break;
   }
-  return finish(sums, counts, n);
+  return finishOklab(sums, counts, bins.total);
 }
 
 /** Samples the opaque pixels of RGBA bytes and finds their `count` main colors. */

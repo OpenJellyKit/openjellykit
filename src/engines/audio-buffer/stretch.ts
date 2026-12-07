@@ -26,10 +26,10 @@ function guideOf(audio: AudioData): Float32Array {
   if (audio.channels.length === 1) return first;
   const length = first.length;
   const mono = new Float32Array(length);
-  const count = audio.channels.length;
+  const invCount = 1 / audio.channels.length;
   for (const channel of audio.channels) {
     for (let index = 0; index < length; index += 1) {
-      mono[index] = (mono[index] ?? 0) + (channel[index] ?? 0) / count;
+      mono[index]! += channel[index]! * invCount;
     }
   }
   return mono;
@@ -38,33 +38,75 @@ function guideOf(audio: AudioData): Float32Array {
 /** Every `factor` samples averaged into one: a cheap low-pass and decimation for the coarse search. */
 function decimate(source: Float32Array, factor: number): Float32Array {
   if (factor === 1) return source;
-  const out = new Float32Array(Math.ceil(source.length / factor));
-  for (let index = 0; index < source.length; index += 1) {
-    const cell = Math.floor(index / factor);
-    out[cell] = (out[cell] ?? 0) + (source[index] ?? 0) / factor;
+  const len = source.length;
+  const outLen = Math.ceil(len / factor);
+  const out = new Float32Array(outLen);
+  const invFactor = 1 / factor;
+  for (let cell = 0; cell < outLen; cell += 1) {
+    const start = cell * factor;
+    const end = Math.min(len, start + factor);
+    let sum = 0;
+    for (let i = start; i < end; i += 1) {
+      sum += source[i]!;
+    }
+    out[cell] = sum * invFactor;
   }
   return out;
 }
 
+/** Prefix sum of squared samples: `prefix[b] - prefix[a]` is the energy in `[a, b)` in O(1). */
+function energyPrefixOf(signal: Float32Array): Float64Array {
+  const len = signal.length;
+  const prefix = new Float64Array(len + 1);
+  let sum = 0;
+  for (let i = 0; i < len; i += 1) {
+    const v = signal[i]!;
+    sum += v * v;
+    prefix[i + 1] = sum;
+  }
+  return prefix;
+}
+
 /**
  * Similarity of `length` samples at `candidate` to those at `target`,
- * normalised by the candidate's energy so that loud passages do not win
- * simply by being loud. Reads outside the signal count as silence.
+ * normalised by the candidate's energy (via O(1) prefix-sum lookup) so that
+ * loud passages do not win simply by being loud. Reads outside the signal count
+ * as silence.
  */
-function similarity(signal: Float32Array, target: number, candidate: number, length: number) {
+function similarity(
+  signal: Float32Array,
+  energyPrefix: Float64Array,
+  target: number,
+  candidate: number,
+  length: number,
+): number {
+  const sigLen = signal.length;
+  const cStart = candidate < 0 ? 0 : candidate > sigLen ? sigLen : candidate;
+  const cEndRaw = candidate + length;
+  const cEnd = cEndRaw < 0 ? 0 : cEndRaw > sigLen ? sigLen : cEndRaw;
+  const energy = cEnd > cStart ? energyPrefix[cEnd]! - energyPrefix[cStart]! : 0;
+  if (!(energy > 0)) return 0;
+
+  let startIdx = 0;
+  if (-target > startIdx) startIdx = -target;
+  if (-candidate > startIdx) startIdx = -candidate;
+  let endIdx = length;
+  const maxT = sigLen - target;
+  if (maxT < endIdx) endIdx = maxT;
+  const maxC = sigLen - candidate;
+  if (maxC < endIdx) endIdx = maxC;
+
   let dot = 0;
-  let energy = 0;
-  for (let index = 0; index < length; index += 1) {
-    const b = signal[candidate + index] ?? 0;
-    dot += (signal[target + index] ?? 0) * b;
-    energy += b * b;
+  for (let index = startIdx; index < endIdx; index += 1) {
+    dot += signal[target + index]! * signal[candidate + index]!;
   }
-  return energy > 0 ? dot / Math.sqrt(energy) : 0;
+  return dot / Math.sqrt(energy);
 }
 
 /** The start in [from, to] most similar to `target`; ties go to the one nearest `prefer`. */
 function bestStart(
   signal: Float32Array,
+  energyPrefix: Float64Array,
   target: number,
   from: number,
   to: number,
@@ -74,7 +116,7 @@ function bestStart(
   let best = prefer;
   let bestScore = -Infinity;
   for (let candidate = from; candidate <= to; candidate += 1) {
-    const score = similarity(signal, target, candidate, length);
+    const score = similarity(signal, energyPrefix, target, candidate, length);
     if (
       score > bestScore + 1e-9 ||
       (Math.abs(score - bestScore) <= 1e-9 &&
@@ -113,8 +155,11 @@ export function timeStretch(audio: AudioData, tempo: number): AudioData {
   );
 
   const guide = guideOf(audio);
+  const guideEnergy = energyPrefixOf(guide);
   const coarse = decimate(guide, factor);
+  const coarseEnergy = factor === 1 ? guideEnergy : energyPrefixOf(coarse);
   const coarseLength = Math.max(1, Math.floor(hop / factor));
+  const numChannels = audio.channels.length;
   const out = audio.channels.map(() => new Float32Array(outLength));
   const weight = new Float32Array(outLength);
 
@@ -131,6 +176,7 @@ export function timeStretch(audio: AudioData, tempo: number): AudioData {
         factor *
         bestStart(
           coarse,
+          coarseEnergy,
           Math.round(target / factor),
           Math.floor((nominal - search) / factor),
           Math.ceil((nominal + search) / factor),
@@ -139,6 +185,7 @@ export function timeStretch(audio: AudioData, tempo: number): AudioData {
         );
       start = bestStart(
         guide,
+        guideEnergy,
         target,
         Math.max(nominal - search, roughly - factor + 1),
         Math.min(nominal + search, roughly + factor - 1),
@@ -146,23 +193,32 @@ export function timeStretch(audio: AudioData, tempo: number): AudioData {
         roughly,
       );
     }
-    for (let index = 0; index < size; index += 1) {
-      const at = position + index;
-      if (at < 0 || at >= outLength) continue;
-      const w = window[index] ?? 0;
-      weight[at] = (weight[at] ?? 0) + w;
-      out.forEach((target, channel) => {
-        const source = audio.channels[channel];
-        target[at] = (target[at] ?? 0) + w * (source?.[start + index] ?? 0);
-      });
+
+    const idxStart = position < 0 ? -position : 0;
+    const idxEnd = position + size > outLength ? outLength - position : size;
+    for (let index = idxStart; index < idxEnd; index += 1) {
+      weight[position + index]! += window[index]!;
+    }
+    const srcIdxStart = -start > idxStart ? -start : idxStart;
+    const srcIdxEnd = length - start < idxEnd ? length - start : idxEnd;
+    if (srcIdxStart < srcIdxEnd) {
+      // Channel-outer, sample-inner loop so memory writes stride contiguously.
+      for (let ch = 0; ch < numChannels; ch += 1) {
+        const source = audio.channels[ch]!;
+        const target = out[ch]!;
+        for (let index = srcIdxStart; index < srcIdxEnd; index += 1) {
+          target[position + index]! += window[index]! * source[start + index]!;
+        }
+      }
     }
     previous = start;
   }
 
-  for (const channel of out) {
+  for (let ch = 0; ch < numChannels; ch += 1) {
+    const channel = out[ch]!;
     for (let index = 0; index < outLength; index += 1) {
-      const w = weight[index] ?? 0;
-      channel[index] = w > 1e-6 ? (channel[index] ?? 0) / w : 0;
+      const w = weight[index]!;
+      channel[index] = w > 1e-6 ? channel[index]! / w : 0;
     }
   }
   return { sampleRate: rate, channels: out };

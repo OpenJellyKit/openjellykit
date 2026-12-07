@@ -114,13 +114,14 @@ class Reader {
   }
 }
 
-/** The sub-blocks from `start` to the end of a file that stops inside them, the last one partial. */
-function partialBlocks(bytes: Uint8Array, start: number): Uint8Array {
+/** The sub-blocks from `start` to the terminator or end of a truncated file, the last one partial. */
+export function partialBlocks(bytes: Uint8Array, start: number): Uint8Array {
   const out = new Uint8Array(Math.max(0, bytes.length - start));
   let length = 0;
   let at = start;
   while (at < bytes.length) {
     const size = bytes[at] ?? 0;
+    if (size === 0) break;
     const part = bytes.subarray(at + 1, Math.min(bytes.length, at + 1 + size));
     out.set(part, length);
     length += part.length;

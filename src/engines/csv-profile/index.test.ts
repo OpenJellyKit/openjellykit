@@ -232,4 +232,40 @@ describe('profileColumns', () => {
     expect(numeric?.stdDev).toBeCloseTo(Math.sqrt(2 / 3) * 1e308, -300);
     expect(numeric?.histogram.reduce((sum, bin) => sum + bin.count, 0)).toBe(4);
   });
+
+  it('validates ISO date fractional seconds and compact timezone offsets accurately', () => {
+    expect(readDate('2024-01-01T10:30:00+0200')).toBe(Date.UTC(2024, 0, 1, 8, 30));
+    expect(readDate('2024-01-01T10:30:00.123456789Z')).toBe(Date.UTC(2024, 0, 1, 10, 30, 0, 123));
+    expect(readDate('2024-01-01T10:30:00.1234567890Z')).toBeNull();
+    expect(readDate('2024-01-01T10:30:00.')).toBeNull();
+    expect(readDate('2024-01-01T10:30+24:00')).toBeNull();
+    expect(readDate('2024-01-01T10:30+02:60')).toBeNull();
+    expect(readDate('2024-02-30')).toBeNull();
+    expect(readDate('2024-00-10')).toBeNull();
+    expect(readDate('2024-01-00')).toBeNull();
+  });
+
+  it('preserves first-seen tie-breaking in topValues on high-cardinality columns', () => {
+    const rows: string[][] = [
+      ['alpha'],
+      ['beta'],
+      ['gamma'],
+      ['beta'],
+      ['delta'],
+      ['gamma'],
+      ['alpha'],
+      ...Array.from({ length: 10_000 }, (_, i) => [`id_${i}`]),
+      ['top'],
+      ['top'],
+      ['top'],
+    ];
+    const table: Table = { headers: ['id'], rows, columns: 1, delimiter: 'comma', ragged: 0 };
+    const [col] = profileColumns(table, { ...options, topValues: 3 });
+    expect(col?.unique).toBe(10_005);
+    expect(col?.top).toEqual([
+      { value: 'top', count: 3 },
+      { value: 'alpha', count: 2 },
+      { value: 'beta', count: 2 },
+    ]);
+  });
 });

@@ -1,38 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { cx } from '@/lib/cx';
 import type { FieldValues } from '@/lib/fields';
 import { formatNumber } from '@/lib/format';
 import { GeneratorShell } from '@/shells';
 import { entropyBits, generatePassword, strengthOf } from './logic';
+import { fields } from './options';
 import { estimateCrackTime } from './strength';
 import { s } from './strings';
-import { fields } from './options';
 
 const BAR_TONE = { danger: 'bg-danger', warn: 'bg-warn', ok: 'bg-ok' } as const;
 
-function StrengthDetail({
-  password,
-  options,
-}: {
-  password: string;
-  options: FieldValues<typeof fields>;
-}) {
+function StrengthDetail({ options }: { options: FieldValues<typeof fields> }) {
   const bits = entropyBits(options);
   const strength = strengthOf(bits);
-  const [estimate, setEstimate] = useState<{ password: string; text: string } | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    estimateCrackTime(password).then(
-      (text) => alive && setEstimate({ password, text }),
-      () => alive && setEstimate({ password, text: s.unavailable }),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [password]);
+  const crackTime = estimateCrackTime(bits);
 
   return (
     <div className="flex flex-col gap-2">
@@ -62,10 +44,7 @@ function StrengthDetail({
         ))}
       </div>
       <p className="text-[13px] text-ink-soft">
-        {s.estimatedTimeToCrackOffline}{' '}
-        <span className="font-medium text-ink">
-          {estimate?.password === password ? estimate.text : s.calculating}
-        </span>
+        {s.estimatedTimeToCrackOffline} <span className="font-medium text-ink">{crackTime}</span>
       </p>
     </div>
   );
@@ -82,7 +61,7 @@ export default function PasswordGenerator() {
       headline={(passwords, options) =>
         s.made(passwords.length, options.length, formatNumber(entropyBits(options), 0))
       }
-      detail={(password, options) => <StrengthDetail password={password} options={options} />}
+      detail={(_password, options) => <StrengthDetail options={options} />}
     />
   );
 }

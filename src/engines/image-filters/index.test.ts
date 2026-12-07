@@ -423,14 +423,18 @@ describe('blur', () => {
     expect(pixel(flat, 10, 10)).toEqual([12, 34, 56, 255]);
     expect(pixel(flat, 0, 0)).toEqual([12, 34, 56, 255]);
   });
-  it('spreads a line like a Gaussian: energy kept, symmetric, σ as asked', () => {
+  it('spreads a line like a Gaussian in linear light: energy kept, symmetric, σ as asked', () => {
     const size = 61;
     const p = image(size, 9, (x) => (x === 30 ? [255, 255, 255, 255] : [0, 0, 0, 255]));
     run(p, { kind: 'blur', radius: 3 });
+    const toLinear = (c: number) => {
+      const x = c / 255;
+      return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
     let total = 0;
     let moment = 0;
     for (let x = 0; x < size; x++) {
-      const v = pixel(p, x, 4)[0];
+      const v = toLinear(pixel(p, x, 4)[0]) * 255;
       total += v;
       moment += v * (x - 30) ** 2;
     }
@@ -440,6 +444,20 @@ describe('blur', () => {
     expect(pixel(p, 30, 4)[0]).toBeGreaterThan(pixel(p, 31, 4)[0]);
     expect(pixel(p, 31, 4)[0]).toBeGreaterThan(pixel(p, 33, 4)[0]);
     expect(pixel(p, 30, 0)).toEqual(pixel(p, 30, 8));
+  });
+  it('blends saturated red and green into bright linear-light yellow rather than muddy brown', () => {
+    const p = image(40, 4, (x) => (x < 20 ? [255, 0, 0, 255] : [0, 255, 0, 255]));
+    run(p, { kind: 'blur', radius: 4 });
+    // Pixels right beside the boundary receive ~50% red and ~50% green linear light:
+    // linear (0.5, 0.5, 0) -> sRGB (~188, ~188, 0), far brighter than gamma-sRGB (~128, ~128, 0).
+    const left = pixel(p, 19, 2);
+    const right = pixel(p, 20, 2);
+    const avgR = (left[0] + right[0]) / 2;
+    const avgG = (left[1] + right[1]) / 2;
+    expect(avgR).toBeGreaterThan(175);
+    expect(avgG).toBeGreaterThan(175);
+    expect(left[2]).toBe(0);
+    expect(right[2]).toBe(0);
   });
   it('does not darken colour next to transparency', () => {
     const p = image(10, 1, (x) => (x < 5 ? [255, 0, 0, 255] : [0, 0, 0, 0]));

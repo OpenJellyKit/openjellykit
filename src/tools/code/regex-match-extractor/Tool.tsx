@@ -1,5 +1,6 @@
 'use client';
 
+import { withTimeoutSignal } from '@/lib/abort';
 import { ToolError } from '@/lib/errors';
 import { createWorkerClient } from '@/lib/worker';
 import { TextTransformShell } from '@/shells';
@@ -33,7 +34,7 @@ export default function RegexMatchExtractor() {
       transform={async (input, options, signal) => {
         // Pattern and group errors are raised here, where their detail survives.
         prepare(options);
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]);
+        const { signal: limit, dispose } = withTimeoutSignal(signal, TIME_LIMIT_MS);
         try {
           const result = await worker.run((api) => api.extract(input, options), limit);
           if (result.count === 0) {
@@ -54,6 +55,8 @@ export default function RegexMatchExtractor() {
             throw new ToolError(s.tooSlow, { detail: s.tooSlowDetail });
           }
           throw error;
+        } finally {
+          dispose();
         }
       }}
     />

@@ -162,6 +162,39 @@ describe('saveAs', () => {
       }),
     ).resolves.toBe('failed');
   });
+
+  it('aborts the writable stream when writing fails so no swap file is left behind', async () => {
+    const abort = vi.fn(async () => undefined);
+    const close = vi.fn(async () => undefined);
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        write: async () => {
+          throw new DOMException('stand-in', 'QuotaExceededError');
+        },
+        close,
+        abort,
+      }),
+    });
+    await expect(saveAs('a.zip', new Blob(['x']))).resolves.toBe('failed');
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+
+    // Still resolves to failed even if abort itself rejects.
+    const failingAbort = vi.fn(async () => {
+      throw new Error('abort failed');
+    });
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        write: async () => {
+          throw new Error('write failed');
+        },
+        close,
+        abort: failingAbort,
+      }),
+    });
+    await expect(saveAs('a.zip', new Blob(['x']))).resolves.toBe('failed');
+    expect(failingAbort).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('setDragDownload', () => {
