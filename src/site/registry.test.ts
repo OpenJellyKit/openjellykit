@@ -221,7 +221,9 @@ describe('a category, split into its own tools and its presets', () => {
 
   it('puts the tool with the most presets first, and shelves a host from another category', () => {
     const image = presetShelvesInCategory('image');
-    expect(toolId(image[0]!.host!)).toBe('image/image-converter');
+    // Image Effects opens nineteen routes, one for each of its effects but the looks' default.
+    expect(toolId(image[0]!.host!)).toBe('image/image-effects');
+    expect(image[0]!.presets).toHaveLength(19);
     const sizes = image.map((shelf) => shelf.presets.length);
     expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
     // "Strip Image Metadata" is an image route that opens a security tool.

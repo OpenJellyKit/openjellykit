@@ -5,9 +5,9 @@ export default defineTool({
   category: 'text',
   title: 'Case Converter',
   description:
-    'Change text to UPPERCASE, lowercase, Title Case, sentence case, camelCase, snake_case and more, line by line for whole lists at once.',
+    'Change text to UPPERCASE, lowercase, Title Case, sentence case, camelCase, snake_case, dot.case and more, line by line for whole lists at once.',
   intro:
-    'Switch text between writing styles and programming conventions without retyping. Fix a headline that was typed with caps lock on, turn a phrase into a variable name, or convert a column of labels to snake_case in one paste.\n\nProgramming styles work line by line, so a list of names becomes a list of identifiers. Accented letters and non-Latin scripts are handled correctly.',
+    'Switch text between writing styles and programming conventions without retyping. Fix a headline that was typed with caps lock on, turn a phrase into a variable name, or convert a column of labels to snake_case in one paste.\n\nProgramming styles work line by line, so a list of names becomes a list of identifiers: camelCase, PascalCase, snake_case, kebab-case, CONSTANT_CASE, dot.case for config keys and path/case for routes. Accented letters and non-Latin scripts are handled correctly.',
   keywords: [
     'uppercase',
     'lowercase',
@@ -18,6 +18,8 @@ export default defineTool({
     'snake case',
     'kebab case',
     'constant case',
+    'dot case',
+    'path case',
     'capitalize',
     'caps lock',
     'slug',

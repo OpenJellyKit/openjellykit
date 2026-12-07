@@ -25,7 +25,6 @@ export default defineTool({
     'image/emboss-effect',
     'image/image-effects',
   ],
-  flags: { needsWorker: true },
   howItWorks: [
     'The photo is converted to grayscale with the Rec. 601 brightness weights.',
     'A negative of that grayscale copy is blurred with a Gaussian of the pencil width.',
@@ -42,20 +41,21 @@ export default defineTool({
     },
     {
       q: 'Is there a size limit?',
-      a: 'Each file can be up to 200 MB and up to 40 megapixels (about 7,700 × 5,200), or less on browsers whose canvas is smaller, such as Safari on iPhone at about 16.7 megapixels. Larger pictures are refused with a message before any work starts.',
+      a: 'One picture at a time, up to 100 MB and 40 megapixels (about 7,700 × 5,200), or less on browsers whose canvas is smaller, such as Safari on iPhone at about 16.7 megapixels. A larger picture is refused with a message before any work starts.',
     },
     {
       q: 'Are my images uploaded?',
-      a: 'No. The image is decoded, changed and saved by your browser, in a background worker on your own device. Nothing is sent anywhere, and closing the tab discards it.',
+      a: 'No. The image is decoded, changed and saved by your browser, on your own device. Nothing is sent anywhere, and closing the tab discards it.',
     },
   ],
   accepts: {
     kinds: ['image:raster'],
+    maxFiles: 1,
     action: 'Turn into a sketch',
     intent: 'edit',
     relevance: 20,
     demoteWhen: ['undecodable'],
   },
-  produces: { kinds: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] },
-  limits: { maxInputBytes: 200 * 1024 * 1024, maxFiles: 300, warnBytes: 50 * 1024 * 1024 },
+  produces: { kinds: ['image/png', 'image/jpeg', 'image/webp'] },
+  preset: { of: 'image/image-effects', values: { effect: 'sketch' } },
 });

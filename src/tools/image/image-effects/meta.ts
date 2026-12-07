@@ -5,9 +5,9 @@ export default defineTool({
   category: 'image',
   title: 'Image Effects',
   description:
-    'Apply a photo look, blur, tint, duotone, edge outline, emboss, film grain, vignette, gamma or black and white to a picture, with a live preview.',
+    'Apply one of 19 effects to a picture with a live preview: photo looks, blur, sharpen, sepia, duotone, pixel art, pencil sketch, film grain, vignette and more.',
   intro:
-    'Pick an effect, move its sliders and watch the preview change. Ten effects share one page: five ready-made photo looks with an intensity control, a smooth blur, a single-colour tint, a two-colour duotone, an edge outline, an embossed relief, film grain, a vignette that darkens or lightens the edges, a gamma curve for the mid-tones and a black and white conversion with a choice of channel weights.\n\nThe result is the same size as your picture and can be saved as PNG, JPEG or WebP. Every pixel is computed in your browser, large pictures in a background thread, and nothing is uploaded.',
+    'Pick an effect, move its sliders and watch the preview change. Nineteen effects share one page, and only the controls of the one you pick are shown. For focus: a smooth blur and an unsharp-mask sharpen. For colour and tone: five photo looks, tint, duotone, sepia, black and white with a choice of channel weights, a pure black and white threshold with dithering, hue shift, invert, gamma, posterize and solarize. For style: an edge outline, emboss, pencil sketch, pixel art with an optional palette, film grain and a vignette.\n\nThe result is the same size as your picture and can be saved as PNG, JPEG or WebP. Every pixel is computed in your browser, large pictures in a background thread, and nothing is uploaded.',
   keywords: [
     'photo filter',
     'picture filter',
@@ -22,6 +22,15 @@ export default defineTool({
     'black and white',
     'monochrome',
     'vignette',
+    'sepia',
+    'sharpen',
+    'invert colours',
+    'hue',
+    'posterize',
+    'solarize',
+    'threshold',
+    'pixelate',
+    'pencil sketch',
   ],
   related: [
     'image/image-filters',
@@ -29,6 +38,7 @@ export default defineTool({
     'image/grayscale-image',
     'image/duotone-effect',
     'image/vignette-effect',
+    'image/sharpen-image',
     'image/image-resizer',
     'image/image-converter',
   ],
@@ -37,6 +47,7 @@ export default defineTool({
     'Your picture is decoded by the browser, upright, at its full size, and its pixels are read from a canvas.',
     'The chosen effect is computed pixel by pixel on that data. Pictures over one megapixel are handed to a background worker so the page stays responsive; moving a slider again stops the old run.',
     'Blur is three box blurs in a row, a close approximation of a Gaussian that takes the same time at any radius. Edges and emboss use the Sobel gradient of brightness.',
+    'Sharpen is an unsharp mask built on the same blur, and the pencil sketch divides a gray copy by its own blurred negative. Pixel art averages square blocks and can repaint them from a median-cut palette; the threshold can pick its cutoff by Otsu’s method.',
     'The result is drawn back to the canvas and saved in the format you click. Transparency is kept in PNG and WebP.',
   ],
   faq: [

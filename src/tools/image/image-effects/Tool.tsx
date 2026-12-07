@@ -1,12 +1,18 @@
 'use client';
 
 import { decodeBitmap, maxCanvasPixels } from '@/engines/image-canvas';
-import { applyEffect, type Pixels } from '@/engines/image-filters';
 import { isAbortError } from '@/lib/errors';
 import { createWorkerClient, transfer } from '@/lib/worker';
 import { VisualShell } from '@/shells';
 import type { EffectsWorkerApi } from './effects.worker';
-import { checkPictureSize, effectFor, fileName, MAIN_THREAD_PIXELS } from './logic';
+import {
+  checkPictureSize,
+  effectFor,
+  fileName,
+  MAIN_THREAD_PIXELS,
+  runEffect,
+  type Pixels,
+} from './logic';
 import { fields, type Options } from './options';
 import { s } from './strings';
 
@@ -31,9 +37,10 @@ async function paint(
   context.drawImage(source, 0, 0, width, height);
   const image = context.getImageData(0, 0, width, height);
   const effect = effectFor(values);
+  const pixels: Pixels = { data: image.data, width, height };
   if (width * height <= MAIN_THREAD_PIXELS) {
-    applyEffect(image, effect);
-    context.putImageData(image, 0, 0);
+    const result = runEffect(pixels, effect);
+    context.putImageData(new ImageData(result.data, width, height), 0, 0);
     return;
   }
   // Until the worker answers, show nothing rather than the untouched picture, so a download
@@ -41,7 +48,6 @@ async function paint(
   context.clearRect(0, 0, width, height);
   const controller = new AbortController();
   running = controller;
-  const pixels: Pixels = { data: image.data, width, height };
   let result: Pixels;
   try {
     result = await worker.run(

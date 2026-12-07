@@ -21,7 +21,7 @@ export default defineTool({
   faq: [
     {
       q: 'Can I get backslashes for Windows paths?',
-      a: 'Yes. Choose Backslash under Join words with. The same control also offers dots, for config and translation keys.',
+      a: 'Not directly: this page joins words with forward slashes only. Convert here, then swap the slashes for backslashes with the find and replace tool. For dots, as config and translation keys use, pick dot.case under Convert to.',
     },
     {
       q: 'Does it keep the slashes already in my text?',
@@ -40,5 +40,5 @@ export default defineTool({
     relevance: 20,
   },
   produces: { kinds: ['text/plain'] },
-  preset: { of: 'text/dot-case', values: { separator: 'slash' } },
+  preset: { of: 'text/case-converter', values: { style: 'path' } },
 });

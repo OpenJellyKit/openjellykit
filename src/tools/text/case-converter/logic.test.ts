@@ -164,6 +164,103 @@ describe('programming styles', () => {
   });
 });
 
+describe('dot.case and path/case', () => {
+  it('turns phrases and identifiers in any style into dot.case', () => {
+    expect(convertCase('user profile settings', 'dot')).toBe('user.profile.settings');
+    expect(convertCase('userProfileLabel', 'dot')).toBe('user.profile.label');
+    expect(convertCase('user_profile_label', 'dot')).toBe('user.profile.label');
+    expect(convertCase('MAX_RETRY_COUNT', 'dot')).toBe('max.retry.count');
+    expect(convertCase('background-color', 'dot')).toBe('background.color');
+    expect(convertCase('Total order value (USD)', 'dot')).toBe('total.order.value.usd');
+  });
+
+  it('turns them into path/case with forward slashes', () => {
+    expect(convertCase('Account Billing History', 'path')).toBe('account/billing/history');
+    expect(convertCase('accountBillingHistory', 'path')).toBe('account/billing/history');
+    expect(convertCase('src Components Button', 'path')).toBe('src/components/button');
+    expect(convertCase('Total order value (USD)', 'path')).toBe('total/order/value/usd');
+  });
+
+  it('keeps an acronym as one word and starts the next at its last capital', () => {
+    expect(convertCase('parseHTTPResponse', 'dot')).toBe('parse.http.response');
+    expect(convertCase('apiBaseURL', 'dot')).toBe('api.base.url');
+    expect(convertCase('XMLHttpRequest', 'path')).toBe('xml/http/request');
+    expect(convertCase('getURLAndIDFromXMLDoc', 'path')).toBe('get/url/and/id/from/xml/doc');
+    expect(convertCase('html5Video v2api', 'dot')).toBe('html5.video.v2api');
+  });
+
+  it('treats separators already in the text as word breaks and collapses runs of them', () => {
+    expect(convertCase('src/UserProfile', 'path')).toBe('src/user/profile');
+    expect(convertCase('app.user..profile', 'dot')).toBe('app.user.profile');
+    expect(convertCase('C:\\Program Files\\App', 'path')).toBe('c/program/files/app');
+    expect(convertCase('a -- b __ c', 'dot')).toBe('a.b.c');
+  });
+
+  it('leaves nothing at either end', () => {
+    expect(convertCase('  .hidden file.  ', 'dot')).toBe('hidden.file');
+    expect(convertCase('/var/log/', 'path')).toBe('var/log');
+    expect(convertCase('...', 'dot')).toBe('');
+    expect(convertCase('   ', 'path')).toBe('');
+  });
+
+  it('removes an apostrophe without splitting the word', () => {
+    expect(convertCase('user’s name', 'dot')).toBe('users.name');
+    expect(convertCase("don't stop", 'path')).toBe('dont/stop');
+  });
+
+  it('converts line by line, keeps blank lines and reads Windows line ends', () => {
+    expect(convertCase('first name\n\nlast-name\n', 'dot')).toBe('first.name\n\nlast.name\n');
+    expect(convertCase('Home Page\r\nUser Settings', 'path')).toBe('home/page\nuser/settings');
+    // A separator at the end of one line never joins it to the next.
+    expect(convertCase('one two.\n.three', 'dot')).toBe('one.two\nthree');
+  });
+
+  it('keeps accented and non-Latin letters, lowercased by Unicode rules', () => {
+    expect(convertCase('Crème Brûlée recipe', 'dot')).toBe('crème.brûlée.recipe');
+    expect(convertCase('Ελληνικό ΚΕΙΜΕΝΟ', 'dot')).toBe('ελληνικό.κειμενο');
+    expect(convertCase('ÉCOLEName ЯНДЕКСКарты', 'path')).toBe('école/name/яндекс/карты');
+    expect(convertCase('re\u{301}sume\u{301} cafe\u{301}', 'dot')).toBe(
+      're\u{301}sume\u{301}.cafe\u{301}',
+    );
+    expect(convertCase('नमस्ते दुनिया', 'path')).toBe('नमस्ते/दुनिया');
+    expect(convertCase('I \u{2764}\u{FE0F} tea 🎉', 'dot')).toBe('i.tea');
+  });
+
+  it('finds the same words as snake_case and kebab-case do', () => {
+    const lines = [
+      'parseHTTPResponse',
+      'version2Beta',
+      'user_id-2  value',
+      'E\u{301}COLEName',
+      "it's a kind of magic!",
+      'ABc',
+      '',
+    ];
+    for (const line of lines) {
+      const snake = convertCase(line, 'snake');
+      expect(convertCase(line, 'dot'), line).toBe(snake.replaceAll('_', '.'));
+      expect(convertCase(line, 'path'), line).toBe(snake.replaceAll('_', '/'));
+    }
+  });
+
+  it('handles a large list quickly', () => {
+    const input = 'someLongVariableName\n'.repeat(200_000);
+    const started = performance.now();
+    const dotted = convertCase(input, 'dot');
+    const elapsed = performance.now() - started;
+    expect(dotted.startsWith('some.long.variable.name\n')).toBe(true);
+    expect(dotted).toHaveLength('some.long.variable.name\n'.length * 200_000);
+    expect(elapsed).toBeLessThan(3000);
+  });
+
+  it('stays linear on one very long run of capitals', () => {
+    const run = 'ACGT'.repeat(60_000);
+    const started = performance.now();
+    expect(convertCase(run, 'path')).toBe(run.toLowerCase());
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
+
 describe('edge cases', () => {
   it('returns empty output for empty input in every style', () => {
     for (const style of [
@@ -176,6 +273,8 @@ describe('edge cases', () => {
       'snake',
       'kebab',
       'constant',
+      'dot',
+      'path',
     ] as const) {
       expect(convertCase('', style)).toBe('');
     }

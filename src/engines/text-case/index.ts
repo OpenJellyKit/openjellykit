@@ -2,8 +2,8 @@
  * Text-case engine: finds the words in a phrase or an identifier and joins
  * them again in a delimited naming style (dot.case, path/case and the like).
  *
- * Used by text/dot-case and its presets. Pure and synchronous; every pattern
- * here runs in linear time, so a pasted multi-megabyte list is safe.
+ * Used by text/case-converter for its dot.case and path/case styles. Pure and synchronous; every
+ * pattern here runs in linear time, so a pasted multi-megabyte list is safe.
  */
 
 /** How the letters of each word are cased when the words are joined. */

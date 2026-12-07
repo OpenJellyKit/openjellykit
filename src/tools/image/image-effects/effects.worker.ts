@@ -1,9 +1,9 @@
-import { applyEffect, type Effect, type Pixels } from '@/engines/image-filters';
 import { exposeWorker, transfer } from '@/lib/worker';
+import { runEffect, type Effect, type Pixels } from './logic';
 
 const api = {
   apply(pixels: Pixels, effect: Effect): Pixels {
-    const result = applyEffect(pixels, effect);
+    const result = runEffect(pixels, effect);
     return transfer(result, [result.data.buffer]);
   },
 };

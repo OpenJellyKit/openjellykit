@@ -7,7 +7,7 @@ export default defineTool({
   description:
     'Rotate the colours of an image around the colour wheel by any angle, keeping its brightness and saturation.',
   intro:
-    "Turn a red jacket green, a blue sky purple, or try a whole range of colourways for a graphic. Every pixel's hue is turned by the angle you choose, from −180° to 180°; its saturation and lightness stay as they were, so the picture keeps its shading and grays stay gray.\n\nA shift of 120° turns the primaries round, red to green, green to blue and blue to red; −120° turns them the other way. Process one image or a whole batch; each keeps its format where your browser can write it.",
+    "Turn a red jacket green, a blue sky purple, or try a whole range of colourways for a graphic. Every pixel's hue is turned by the angle you choose, from −180° to 180°; its saturation and lightness stay as they were, so the picture keeps its shading and grays stay gray.\n\nA shift of 120° turns the primaries round, red to green, green to blue and blue to red; −120° turns them the other way. Drag the slider and the preview follows, so you can try colourways until one fits.",
   keywords: [
     'change colour',
     'recolor',
@@ -25,7 +25,6 @@ export default defineTool({
     'image/duotone-effect',
     'image/image-effects',
   ],
-  flags: { needsWorker: true },
   howItWorks: [
     'Each pixel is converted from RGB to hue, saturation and lightness (HSL).',
     'The hue is turned by your angle and wrapped round the circle; saturation and lightness are left exactly as they were, then the colour is converted back to RGB.',
@@ -46,16 +45,17 @@ export default defineTool({
     },
     {
       q: 'Is there a size limit?',
-      a: 'Each file can be up to 200 MB and up to 40 megapixels (about 7,700 × 5,200), or less on browsers whose canvas is smaller, such as Safari on iPhone at about 16.7 megapixels. Larger pictures are refused with a message before any work starts.',
+      a: 'One picture at a time, up to 100 MB and 40 megapixels (about 7,700 × 5,200), or less on browsers whose canvas is smaller, such as Safari on iPhone at about 16.7 megapixels. A larger picture is refused with a message before any work starts.',
     },
   ],
   accepts: {
     kinds: ['image:raster'],
+    maxFiles: 1,
     action: 'Shift hue',
     intent: 'edit',
     relevance: 20,
     demoteWhen: ['undecodable'],
   },
-  produces: { kinds: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] },
-  limits: { maxInputBytes: 200 * 1024 * 1024, maxFiles: 300, warnBytes: 50 * 1024 * 1024 },
+  produces: { kinds: ['image/png', 'image/jpeg', 'image/webp'] },
+  preset: { of: 'image/image-effects', values: { effect: 'hue' } },
 });

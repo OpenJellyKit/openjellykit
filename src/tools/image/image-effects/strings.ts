@@ -4,13 +4,22 @@ export const s = defineStrings('image/image-effects', {
   effect: 'Effect',
   look: 'Photo look',
   blur: 'Blur',
+  sharpen: 'Sharpen',
   colorize: 'Tint',
   duotone: 'Duotone',
+  sepia: 'Sepia',
+  grayscale: 'Black and white',
+  thresholdEffect: 'Black and white threshold',
+  hue: 'Hue shift',
+  invertEffect: 'Invert colours',
+  gamma: 'Gamma',
+  posterize: 'Posterize',
+  solarize: 'Solarize',
   edges: 'Edge detection',
   emboss: 'Emboss',
+  sketch: 'Pencil sketch',
+  pixelate: 'Pixel art',
   grain: 'Film grain',
-  gamma: 'Gamma',
-  grayscale: 'Black and white',
   vignette: 'Vignette',
 
   lookName: 'Look',
@@ -73,6 +82,37 @@ export const s = defineStrings('image/image-effects', {
   vignetteTone: 'Edges',
   vignetteDark: 'Darken',
   vignetteLight: 'Lighten',
+
+  sharpenThresholdHelp: 'Differences up to this are left alone, keeping smooth areas clean.',
+
+  cutoffMode: 'Cutoff',
+  cutoffFixed: 'Fixed',
+  cutoffAuto: 'Automatic',
+  cutoff: 'Brightness cutoff',
+  cutoffHelp: 'Brightness at or above this becomes white.',
+  dither: 'Dithering',
+  ditherNone: 'None',
+  ditherDiffusion: 'Error diffusion (Floyd–Steinberg)',
+  ditherOrdered: 'Ordered (Bayer)',
+
+  hueAngle: 'Hue angle',
+  hueAngleHelp: 'How far every colour turns round the colour wheel: 120° turns red to green.',
+
+  invertAlpha: 'Invert transparency too',
+  invertAlphaHelp: 'Transparent areas become solid and solid areas transparent.',
+
+  levels: 'Levels per channel',
+  levelsHelp: 'Fewer levels give fewer, flatter colours.',
+
+  solarizeThresholdHelp: 'Values above this are inverted. Lower reverses more of the picture.',
+
+  pencilWidth: 'Pencil width',
+  pencilWidthHelp: 'Larger values give broader, darker strokes.',
+
+  block: 'Block size',
+  palette: 'Palette',
+  allColors: 'All colours',
+  colorCount: (count: number) => `${count} colours`,
 
   chooseAnImage: 'Choose an image',
   chooseHint: 'JPEG, PNG, WebP and other formats your browser opens. It stays on your device.',

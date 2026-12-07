@@ -7,7 +7,7 @@ export default defineTool({
   description:
     'Give any picture a retro pixel-art look by turning it into large square blocks, with an optional limited colour palette.',
   intro:
-    'Turn a photo, an avatar or a game screenshot into chunky retro pixel art. The picture is divided into square blocks of the size you choose, each block is filled with its average colour, and the image keeps its original dimensions with hard, unsmoothed block edges.\n\nFor a more authentic 8-bit or 16-bit feel, limit the palette: the tool picks the best few colours for that picture by median cut and repaints every block with the nearest one. Results are saved as PNG, which keeps the blocks perfectly crisp.',
+    'Turn a photo, an avatar or a game screenshot into chunky retro pixel art. The picture is divided into square blocks of the size you choose, each block is filled with its average colour, and the image keeps its original dimensions with hard, unsmoothed block edges.\n\nFor a more authentic 8-bit or 16-bit feel, limit the palette: the tool picks the best few colours for that picture by median cut and repaints every block with the nearest one. Save the result as PNG, which keeps the blocks perfectly crisp.',
   keywords: [
     'pixelate',
     '8-bit',
@@ -27,12 +27,11 @@ export default defineTool({
     'image/image-to-ascii',
     'image/image-effects',
   ],
-  flags: { needsWorker: true },
   howItWorks: [
     'The image is divided into blocks of the chosen size starting at the top-left corner; blocks on the right and bottom edges may be smaller.',
     "Each block's colour is the average of its pixels, weighted by opacity so transparent pixels do not darken it.",
     'With a palette limit, median cut picks that many colours from the block averages and each block takes the nearest one.',
-    'Blocks are filled back at full size, with no smoothing, and saved as PNG.',
+    'Blocks are filled back at full size, with no smoothing. PNG saves their edges exactly; JPEG and WebP soften them a little.',
   ],
   faq: [
     {
@@ -49,16 +48,17 @@ export default defineTool({
     },
     {
       q: 'Is there a size limit?',
-      a: 'Each file can be up to 200 MB and up to 40 megapixels (about 7,700 × 5,200), or less on browsers whose canvas is smaller, such as Safari on iPhone at about 16.7 megapixels. Larger pictures are refused with a message before any work starts.',
+      a: 'One picture at a time, up to 100 MB and 40 megapixels (about 7,700 × 5,200), or less on browsers whose canvas is smaller, such as Safari on iPhone at about 16.7 megapixels. A larger picture is refused with a message before any work starts.',
     },
   ],
   accepts: {
     kinds: ['image:raster'],
+    maxFiles: 1,
     action: 'Pixelate',
     intent: 'edit',
     relevance: 20,
     demoteWhen: ['undecodable'],
   },
-  produces: { kinds: ['image/png'] },
-  limits: { maxInputBytes: 200 * 1024 * 1024, maxFiles: 300, warnBytes: 50 * 1024 * 1024 },
+  produces: { kinds: ['image/png', 'image/jpeg', 'image/webp'] },
+  preset: { of: 'image/image-effects', values: { effect: 'pixelate' } },
 });

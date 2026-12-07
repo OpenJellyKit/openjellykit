@@ -1,7 +1,18 @@
+import { toDelimitedLines } from '@/engines/text-case';
 import { s } from './strings';
 
 export type CaseStyle =
-  'sentence' | 'lower' | 'upper' | 'title' | 'camel' | 'pascal' | 'snake' | 'kebab' | 'constant';
+  | 'sentence'
+  | 'lower'
+  | 'upper'
+  | 'title'
+  | 'camel'
+  | 'pascal'
+  | 'snake'
+  | 'kebab'
+  | 'constant'
+  | 'dot'
+  | 'path';
 
 export const CASE_LABELS: Record<CaseStyle, string> = {
   sentence: s.sentenceCase,
@@ -13,6 +24,8 @@ export const CASE_LABELS: Record<CaseStyle, string> = {
   snake: 'snake_case',
   kebab: 'kebab-case',
   constant: 'CONSTANT_CASE',
+  dot: 'dot.case',
+  path: 'path/case',
 };
 
 const SMALL_WORDS = new Set([
@@ -140,6 +153,12 @@ export function convertCase(text: string, style: CaseStyle): string {
       return sentenceCase(text);
     case 'title':
       return titleCase(text);
+    // The delimited styles are the text-case engine's: the same words as the identifier styles
+    // below, lowercased and joined, one name a line.
+    case 'dot':
+      return toDelimitedLines(text, '.', 'lower');
+    case 'path':
+      return toDelimitedLines(text, '/', 'lower');
     default:
       // Identifier styles treat every line as one name, so lists convert cleanly.
       return text
